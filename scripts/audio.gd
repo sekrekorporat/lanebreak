@@ -1,5 +1,6 @@
 extends Node
-# LANEBREAK — procedural SFX synthesized at runtime (no external assets).
+# LANEBREAK — audio: Music / SFX / UI buses, procedural SFX synthesized at runtime,
+# plus a few Kenney CC0 sounds (assets/audio, see CREDITS.md) and a generated music loop.
 
 const SR := 22050
 var _streams := {}
@@ -17,11 +18,59 @@ func _ready() -> void:
 	_streams["death"] = _make(0.40, Callable(self, "_v_death"))
 	_streams["ui"]    = _make(0.05, Callable(self, "_v_ui"))
 	_streams["reload"]= _make(0.12, Callable(self, "_v_reload"))
-	for i in 12:
+	_streams["dash"] = _streams["ability"]
+	_streams["slide"] = _streams["reload"]
+	_streams["zap"] = _streams["crit"]
+	_streams["shoot_heavy"] = _streams["shoot"]
+	_streams["buy"] = _streams["soul"]
+	_streams["upgrade"] = _streams["soul"]
+	# CC0 files override the synthesized versions where present
+	for n in ["hit","crit","shield","dash","tower","ult","zap","shoot_heavy","buy","upgrade","ui","slide","win","lose"]:
+		var path := "res://assets/audio/%s.ogg" % n
+		if ResourceLoader.exists(path):
+			_streams[n] = load(path)
+	_setup_buses()
+	for i in 16:
 		var p := AudioStreamPlayer.new()
-		p.bus = "Master"
+		p.bus = "SFX"
 		add_child(p)
 		_pool.append(p)
+	music = AudioStreamPlayer.new()
+	music.bus = "Music"
+	if ResourceLoader.exists("res://assets/audio/music_loop.ogg"):
+		var st = load("res://assets/audio/music_loop.ogg")
+		if st is AudioStreamOggVorbis: st.loop = true
+		music.stream = st
+	add_child(music)
+
+var music: AudioStreamPlayer
+
+func _setup_buses() -> void:
+	for b in [["Music", -13.0], ["SFX", -2.0], ["UI", -4.0]]:
+		if AudioServer.get_bus_index(b[0]) == -1:
+			AudioServer.add_bus()
+			var i := AudioServer.bus_count - 1
+			AudioServer.set_bus_name(i, b[0])
+			AudioServer.set_bus_send(i, "Master")
+			AudioServer.set_bus_volume_db(i, b[1])
+	# gentle glue on the SFX bus so dense fights don't clip
+	var sfx := AudioServer.get_bus_index("SFX")
+	if AudioServer.get_bus_effect_count(sfx) == 0:
+		var c := AudioEffectCompressor.new()
+		c.threshold = -14.0
+		c.ratio = 3.0
+		AudioServer.add_bus_effect(sfx, c)
+	var lim := AudioEffectHardLimiter.new()
+	AudioServer.add_bus_effect(0, lim)
+
+func play_music(on := true) -> void:
+	if music.stream == null: return
+	if on and not music.playing: music.play()
+	elif not on: music.stop()
+
+func set_bus_volume(bus: String, linear: float) -> void:
+	var i := AudioServer.get_bus_index(bus)
+	if i >= 0: AudioServer.set_bus_volume_db(i, linear_to_db(maxf(linear, 0.001)))
 
 func play(name: String, vol_db := -6.0, pitch := 1.0) -> void:
 	if not _streams.has(name):

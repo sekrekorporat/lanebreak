@@ -1,21 +1,23 @@
 extends CharacterBody3D
 class_name Hero
-# LANEBREAK — third-person hero controller: movement, over-shoulder camera, hitscan gun, 4 abilities.
+# LANEBREAK — third-person hero controller: movement (stamina dash / slide / double jump / out-of-combat sprint),
+# over-shoulder camera, hitscan gun, two original kits (Vess, Sable), ability upgrades, item actives.
 
 const WORLD := 1
 const UNIT := 2
 
+var hero_id := "vess"
+var kit: Dictionary = {}
 var team := 0
 var hp := 620.0
 var max_hp := 620.0
 var shield := 0.0
-var regen := 5.0
+var regen := 4.0
 var alive := true
 
 # tuning (recomputed by apply_items)
-var base_speed := 7.2
-var sprint_mult := 1.34
-var move_speed := 7.2
+var base_speed := 6.8
+var move_speed := 6.8
 var gun_damage := 26.0
 var gun_fire_rate := 7.5
 var gun_mag := 24
@@ -24,180 +26,222 @@ var gun_range := 60.0
 var gun_spread := 0.012
 var spirit := 1.0        # ability power multiplier
 var lifesteal := 0.0
+var spirit_lifesteal := 0.0
 var cdr := 0.0
+var crit_mult := 1.6
+var dmg_reduction := 0.0
+var stamina_max := 3
 
 var souls := 0
+var souls_earned := 0
+var ap := 0               # unspent ability points
+var ap_earned := 0
+var ab_level := [0, 0, 0, 0]
 var ammo := 24
 var _fire_cd := 0.0
 var _reloading := false
 var _reload_t := 0.0
 var _speed_buff_t := 0.0
 var _speed_buff := 1.0
+var _overclock_t := 0.0
+var _capacitor_t := 0.0
+var _heal_t := 0.0
+var kills := 0
+var deaths := 0
+
+# movement feel (tuned against the reference footage, see FEEL.md)
+const ACCEL := 60.0
+const DECEL := 45.0
+const AIR_CONTROL := 0.35
+const GRAVITY := 24.0
+const JUMP_V := 8.6
+const OOC_SPRINT_DELAY := 4.0     # seconds out of combat before the free sprint kicks in
+const OOC_SPRINT_ADD := 2.2
+const DASH_SPEED := 16.0
+const DASH_TIME := 0.18
+const DASHJUMP_WINDOW := 0.28
+const SLIDE_MIN_SPEED := 5.0
+const SLIDE_BOOST := 3.0
+const SLIDE_FRICTION := 5.0
+const STAMINA_REGEN := 4.5        # seconds per pip
+var stamina := 3.0
+var _dash_t := 0.0
+var _dash_dir := Vector3.ZERO
+var _since_dash := 9.0
+var _sliding := false
+var _slide_t := 0.0
+var _combat_t := 9.0              # seconds since last shot / damage
+var _air_jumps := 0
+var sprinting := false
 
 # abilities cooldown timers
 var ab_cd := [0.0, 0.0, 0.0, 0.0]
 var ab_max := [6.0, 9.0, 14.0, 70.0]
+# item actives
+var item_cd := {}                 # item id -> remaining
+var items_owned: Array = []
 
-# camera
+# camera — measured against the match footage: hero sits left of centre, head just under the crosshair
 var yaw := 0.0
-var pitch := -0.18
-var cam_dist := 4.2
-var fov_base := 74.0
+var pitch := -0.06
+const CAM_PIVOT_Y := 1.62
+const CAM_SHOULDER := 0.78
+const CAM_UP := 0.12
+var cam_dist := 2.75
+var fov_base := 62.0              # vertical FOV (≈ 90° horizontal at 16:9)
+var _cam_low := 0.0
 
 # nodes
 var cam_yaw: Node3D
 var cam_pitch: Node3D
 var cam: Camera3D
 var muzzle: Marker3D
-var body_mesh: MeshInstance3D
-var gun_mesh: MeshInstance3D
+var model: CharModel
 var muzzle_light: OmniLight3D
+var _col: CollisionShape3D
 
-# demo autopilot
+# demo autopilot / net puppets
 var bot_mode := false
 var want_move := Vector3.ZERO   # world-space desired horizontal dir
 var want_fire := false
-var items_owned: Array = []
+var want_dash := false
+var want_jump := false
+var want_slide := false
 
 signal died
 signal souls_changed(v)
 signal stats_changed
+signal ap_gained(n)
 
 func _ready() -> void:
 	add_to_group("unit")
 	add_to_group("hero")
 	collision_layer = UNIT
 	collision_mask = WORLD
-	var shape := CollisionShape3D.new()
+	_col = CollisionShape3D.new()
 	var cap := CapsuleShape3D.new()
-	cap.radius = 0.55
-	cap.height = 1.9
-	shape.shape = cap
-	shape.position.y = 0.95
-	add_child(shape)
+	cap.radius = 0.45
+	cap.height = 1.85
+	_col.shape = cap
+	_col.position.y = 0.925
+	add_child(_col)
 	_build_visual()
 	_build_camera()
 	_apply_hero()
 
+func set_hero(id: String) -> void:
+	hero_id = id
+	if is_inside_tree():
+		if model: model.queue_free()
+		_build_visual()
+		_apply_hero()
+
 func _apply_hero() -> void:
-	var h = Data.HERO
-	max_hp = h.max_health
+	kit = Data.hero(hero_id)
+	max_hp = kit.max_health
 	hp = max_hp
-	regen = h.health_regen
-	base_speed = h.move_speed
-	sprint_mult = h.sprint_mult
-	gun_damage = h.gun_damage
-	gun_fire_rate = h.gun_fire_rate
-	gun_mag = h.gun_mag
-	gun_reload = h.gun_reload
-	gun_range = h.gun_range
-	gun_spread = h.gun_spread
 	for i in 4:
-		ab_max[i] = Data.ABILITIES[i].cd
-	ammo = gun_mag
+		ab_max[i] = kit.abilities[i].cd
+	ammo = kit.gun_mag
 	apply_items()
+	ammo = gun_mag
+
+func hero_name() -> String:
+	return "%s, %s" % [Data.hero(hero_id).name, Data.hero(hero_id).title]
 
 func _build_visual() -> void:
-	body_mesh = MeshInstance3D.new()
-	var cm := CapsuleMesh.new()
-	cm.radius = 0.55
-	cm.height = 1.9
-	body_mesh.mesh = cm
-	body_mesh.position.y = 0.95
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = Data.team_color(team)
-	mat.roughness = 0.5
-	mat.metallic = 0.25
-	mat.emission_enabled = true
-	mat.emission = Data.team_color(team) * 0.35
-	mat.emission_energy_multiplier = 0.6
-	body_mesh.material_override = mat
-	add_child(body_mesh)
-	# a "head" ring + simple gun box so forward is readable
-	var head := MeshInstance3D.new()
-	var sph := SphereMesh.new()
-	sph.radius = 0.32
-	sph.height = 0.64
-	head.mesh = sph
-	head.position.y = 1.85
-	head.material_override = mat
-	add_child(head)
-	gun_mesh = MeshInstance3D.new()
-	var box := BoxMesh.new()
-	box.size = Vector3(0.18, 0.18, 0.9)
-	gun_mesh.mesh = box
-	gun_mesh.position = Vector3(0.45, 1.3, -0.5)
-	var gmat := StandardMaterial3D.new()
-	gmat.albedo_color = Color(0.15,0.15,0.18)
-	gmat.metallic = 0.8
-	gmat.roughness = 0.35
-	gun_mesh.material_override = gmat
-	add_child(gun_mesh)
-	muzzle = Marker3D.new()
-	muzzle.position = Vector3(0.45, 1.3, -1.0)
-	add_child(muzzle)
-	muzzle_light = OmniLight3D.new()
-	muzzle_light.light_color = Color(1.0, 0.75, 0.35)
-	muzzle_light.omni_range = 5.0
-	muzzle_light.light_energy = 0.0
-	muzzle_light.position = Vector3(0.45, 1.3, -1.0)
-	add_child(muzzle_light)
+	var k := Data.hero(hero_id)
+	model = CharModel.new()
+	add_child(model)
+	model.build(k.color, k.accent, Data.team_color(team), 1.0, true, 0.75 if hero_id == "sable" else 0.5)
+	if muzzle == null:
+		muzzle = Marker3D.new()
+		muzzle.position = Vector3(0.35, 1.35, -0.8)
+		add_child(muzzle)
+		muzzle_light = OmniLight3D.new()
+		muzzle_light.light_color = Color(1.0, 0.75, 0.35)
+		muzzle_light.omni_range = 5.0
+		muzzle_light.light_energy = 0.0
+		muzzle_light.position = Vector3(0.35, 1.35, -0.8)
+		add_child(muzzle_light)
 
 func _build_camera() -> void:
 	cam_yaw = Node3D.new()
-	cam_yaw.position = Vector3(0, 1.5, 0)
+	cam_yaw.position = Vector3(0, CAM_PIVOT_Y, 0)
 	add_child(cam_yaw)
 	cam_pitch = Node3D.new()
 	cam_yaw.add_child(cam_pitch)
 	cam = Camera3D.new()
-	cam.position = Vector3(0.55, 0.15, cam_dist)  # over-shoulder, behind (local +Z = back)
+	cam.position = Vector3(CAM_SHOULDER, CAM_UP, cam_dist)  # over the right shoulder, behind (local +Z = back)
 	cam.fov = fov_base
+	cam.near = 0.08
 	cam.current = true
 	cam_pitch.add_child(cam)
 
 func set_look(y: float, p: float) -> void:
 	yaw = y
-	pitch = clampf(p, -1.25, 0.65)
+	pitch = clampf(p, -1.25, 0.9)
 
 func _unhandled_input(event: InputEvent) -> void:
 	if bot_mode or not alive:
 		return
 	if event is InputEventMouseMotion and Input.get_mouse_mode() == Input.MOUSE_MODE_CAPTURED:
 		yaw -= event.relative.x * 0.0022
-		pitch = clampf(pitch - event.relative.y * 0.0022, -1.25, 0.65)
+		pitch = clampf(pitch - event.relative.y * 0.0022, -1.25, 0.9)
+
+func in_combat() -> bool:
+	return _combat_t < OOC_SPRINT_DELAY
 
 func _physics_process(delta: float) -> void:
 	if not alive:
 		return
-	# --- regen ---
+	# --- regen / buffs ---
 	if hp < max_hp:
-		hp = min(max_hp, hp + regen * delta)
+		hp = min(max_hp, hp + regen * delta * (0.5 if in_combat() else 1.0))
+	if _heal_t > 0.0:
+		_heal_t -= delta
+		heal(260.0 / 3.0 * delta)
 	if _speed_buff_t > 0.0:
 		_speed_buff_t -= delta
 		if _speed_buff_t <= 0.0:
 			_speed_buff = 1.0
+	if _overclock_t > 0.0: _overclock_t -= delta
+	if _capacitor_t > 0.0: _capacitor_t -= delta
+	_combat_t += delta
+	_since_dash += delta
+	if stamina < stamina_max:
+		stamina = min(float(stamina_max), stamina + delta / STAMINA_REGEN)
 	# --- cooldowns ---
 	for i in 4:
 		if ab_cd[i] > 0.0:
 			ab_cd[i] = max(0.0, ab_cd[i] - delta)
+	for k in item_cd.keys():
+		item_cd[k] = max(0.0, item_cd[k] - delta)
 	if _fire_cd > 0.0:
 		_fire_cd -= delta
 	# --- camera rig ---
 	cam_yaw.rotation.y = yaw
 	cam_pitch.rotation.x = pitch
+	_cam_low = lerp(_cam_low, -0.55 if _sliding else 0.0, delta * 10.0)
+	cam_yaw.position.y = CAM_PIVOT_Y + _cam_low
 	_resolve_cam_collision()
-	# body faces camera yaw (strafe controller)
-	rotation.y = yaw
+	rotation.y = yaw          # body faces camera yaw (strafe controller)
 	cam.h_offset = Juice.shake_offset().x
 	cam.v_offset = Juice.shake_offset().y
 
-	# --- movement ---
+	# --- input ---
 	var wish := Vector3.ZERO
-	var sprinting := false
+	var do_dash := false
+	var do_jump := false
+	var hold_slide := false
+	var fwd_in := 0.0
 	if bot_mode:
 		wish = want_move
-		if wish.length() > 0.01:
-			wish = wish.normalized()
+		if wish.length() > 0.01: wish = wish.normalized()
+		do_dash = want_dash; want_dash = false
+		do_jump = want_jump; want_jump = false
+		hold_slide = want_slide
+		fwd_in = 1.0
 	else:
 		var iv := Input.get_vector("move_left","move_right","move_fwd","move_back")
 		var fwd := -cam_yaw.global_basis.z
@@ -205,26 +249,87 @@ func _physics_process(delta: float) -> void:
 		var right := cam_yaw.global_basis.x
 		right.y = 0; right = right.normalized()
 		wish = (right * iv.x + fwd * -iv.y)
-		if wish.length() > 1.0:
-			wish = wish.normalized()
-		sprinting = Input.is_action_pressed("sprint") and iv.y < -0.1
+		if wish.length() > 1.0: wish = wish.normalized()
+		fwd_in = -iv.y
+		do_dash = Input.is_action_just_pressed("dash")
+		do_jump = Input.is_action_just_pressed("jump")
+		hold_slide = Input.is_action_pressed("slide")
+	var on_floor := is_on_floor()
+	if on_floor: _air_jumps = 0
+
+	# --- dash (stamina) ---
+	if do_dash and _dash_t <= 0.0 and stamina >= 1.0:
+		stamina -= 1.0
+		_dash_t = DASH_TIME
+		_since_dash = 0.0
+		_dash_dir = wish if wish.length() > 0.1 else -global_basis.z
+		_dash_dir.y = 0; _dash_dir = _dash_dir.normalized()
+		Audio.play("dash", -10.0)
+		Juice.shake(0.05)
+	# --- slide (Ctrl while moving fast on the ground) ---
+	var hspeed := Vector2(velocity.x, velocity.z).length()
+	if hold_slide and on_floor and not _sliding and hspeed > SLIDE_MIN_SPEED:
+		_sliding = true
+		_slide_t = 0.0
+		var hv := Vector3(velocity.x, 0, velocity.z).normalized()
+		velocity.x += hv.x * SLIDE_BOOST
+		velocity.z += hv.z * SLIDE_BOOST
+		Audio.play("slide", -12.0)
+	if _sliding:
+		_slide_t += delta
+		if not hold_slide or hspeed < 2.5 or _slide_t > 1.6 or not on_floor:
+			_sliding = false
+	_col.shape.height = 1.1 if _sliding else 1.85
+	_col.position.y = 0.55 if _sliding else 0.925
+
+	# --- ground speed ---
+	sprinting = not in_combat() and fwd_in > 0.1 and not _sliding
 	var spd := move_speed * _speed_buff
-	if sprinting:
-		spd *= sprint_mult
+	if sprinting: spd += OOC_SPRINT_ADD
 	var target := wish * spd
-	var accel := 48.0 if wish.length() > 0.01 else 36.0
-	velocity.x = move_toward(velocity.x, target.x, accel * delta)
-	velocity.z = move_toward(velocity.z, target.z, accel * delta)
-	if not is_on_floor():
-		velocity.y -= 24.0 * delta
+	if _dash_t > 0.0:
+		_dash_t -= delta
+		velocity.x = _dash_dir.x * DASH_SPEED
+		velocity.z = _dash_dir.z * DASH_SPEED
+	elif _sliding:
+		velocity.x = move_toward(velocity.x, 0, SLIDE_FRICTION * delta)
+		velocity.z = move_toward(velocity.z, 0, SLIDE_FRICTION * delta)
+		# a little steering while sliding
+		velocity.x += wish.x * 4.0 * delta
+		velocity.z += wish.z * 4.0 * delta
 	else:
-		if not bot_mode and Input.is_action_just_pressed("jump"):
-			velocity.y = 9.5
+		var a := (ACCEL if wish.length() > 0.01 else DECEL) * (1.0 if on_floor else AIR_CONTROL)
+		# keep momentum above walk speed in the air (dash-jumps carry)
+		if not on_floor and hspeed > spd and wish.length() > 0.01:
+			a *= 0.15
+		velocity.x = move_toward(velocity.x, target.x, a * delta)
+		velocity.z = move_toward(velocity.z, target.z, a * delta)
+	# --- jump / double jump / dash-jump ---
+	if do_jump:
+		if on_floor or _sliding:
+			velocity.y = JUMP_V
+			if _since_dash < DASHJUMP_WINDOW:
+				# dash-jump: long, low leap that keeps the dash speed
+				var d := _dash_dir if _dash_dir.length() > 0.1 else -global_basis.z
+				velocity.x = d.x * DASH_SPEED * 0.95
+				velocity.z = d.z * DASH_SPEED * 0.95
+				velocity.y = JUMP_V * 0.8
+				_dash_t = 0.0
+			_sliding = false
 			Audio.play("ui", -16.0, 0.6)
-	# fov kick on sprint
-	var tfov := fov_base + (6.0 if sprinting else 0.0)
+		elif _air_jumps < 1 and stamina >= 1.0:
+			stamina -= 1.0
+			_air_jumps += 1
+			velocity.y = JUMP_V * 0.9
+			Audio.play("ui", -16.0, 0.8)
+	if not on_floor:
+		velocity.y -= GRAVITY * delta
+	# fov kick on sprint / dash
+	var tfov := fov_base + (5.0 if sprinting else 0.0) + (6.0 if _dash_t > 0.0 else 0.0)
 	cam.fov = lerp(cam.fov, tfov, delta * 8.0)
 	move_and_slide()
+	if model:
+		model.locomotion(Vector2(velocity.x, velocity.z).length(), is_on_floor(), _sliding, move_speed + 0.8, _fire_cd > 0.0)
 
 	# --- firing / reload ---
 	if _reloading:
@@ -234,26 +339,32 @@ func _physics_process(delta: float) -> void:
 			ammo = gun_mag
 			emit_signal("stats_changed")
 	var firing := want_fire if bot_mode else Input.is_action_pressed("fire")
-	if firing and alive:
+	if firing and alive and not _sliding:
 		_try_fire()
 	if not bot_mode:
 		if Input.is_action_just_pressed("reload"):
 			start_reload()
+		var alt := Input.is_key_pressed(KEY_ALT)
 		for i in 4:
 			if Input.is_action_just_pressed("ability_%d" % (i+1)):
-				try_ability(i)
+				if alt: upgrade_ability(i)
+				else: try_ability(i)
+		for k in 3:
+			if Input.is_action_just_pressed("item_%d" % (k+1)):
+				use_active(k)
 
 func _resolve_cam_collision() -> void:
 	var from := cam_pitch.global_position
-	var desired := cam_pitch.to_global(Vector3(0.55, 0.15, cam_dist))
+	var desired := cam_pitch.to_global(Vector3(CAM_SHOULDER, CAM_UP, cam_dist))
 	var sp := get_world_3d().direct_space_state
 	var q := PhysicsRayQueryParameters3D.create(from, desired, WORLD)
 	var hit := sp.intersect_ray(q)
 	if hit:
-		var d := from.distance_to(hit.position) - 0.3
-		cam.position.z = clampf(d, 1.2, cam_dist)
+		var d := from.distance_to(hit.position) - 0.25
+		var t := clampf(d / from.distance_to(desired), 0.2, 1.0)
+		cam.position = Vector3(CAM_SHOULDER * t, CAM_UP, cam_dist * t)
 	else:
-		cam.position.z = cam_dist
+		cam.position = Vector3(CAM_SHOULDER, CAM_UP, cam_dist)
 
 func start_reload() -> void:
 	if _reloading or ammo == gun_mag:
@@ -261,6 +372,10 @@ func start_reload() -> void:
 	_reloading = true
 	_reload_t = gun_reload
 	Audio.play("reload", -8.0)
+	if model: model.one_shot("Pistol_Reload", 0.5)
+
+func reload_progress() -> float:
+	return 1.0 - clampf(_reload_t / gun_reload, 0.0, 1.0) if _reloading else -1.0
 
 func _try_fire() -> void:
 	if _reloading or _fire_cd > 0.0 or not alive:
@@ -268,20 +383,47 @@ func _try_fire() -> void:
 	if ammo <= 0:
 		start_reload()
 		return
-	_fire_cd = 1.0 / gun_fire_rate
+	var rate := gun_fire_rate * (1.6 if _overclock_t > 0.0 else 1.0) * (1.4 if _capacitor_t > 0.0 else 1.0)
+	_fire_cd = 1.0 / rate
 	ammo -= 1
+	_combat_t = 0.0
 	emit_signal("stats_changed")
-	Audio.play("shoot", -8.0)
+	Audio.play("shoot_heavy" if hero_id == "sable" else "shoot", -8.0, randf_range(0.95, 1.05))
 	muzzle_light.light_energy = 2.2
 	var tw := create_tween()
 	tw.tween_property(muzzle_light, "light_energy", 0.0, 0.07)
-	Juice.shake(0.06)
-	# aim ray from camera center with small spread
+	Juice.shake(0.10 if hero_id == "sable" else 0.05)
+	pitch = clampf(pitch + (0.018 if hero_id == "sable" else 0.004), -1.25, 0.9)   # recoil kick
 	var origin := cam.global_position
 	var dir := -cam.global_basis.z
 	dir = dir.rotated(Vector3.UP, randf_range(-gun_spread,gun_spread))
 	dir = dir.rotated(cam.global_basis.x, randf_range(-gun_spread,gun_spread))
 	var to := origin + dir * gun_range
+	var hit := _ray(origin, to)
+	var endp := to
+	if hit:
+		endp = hit.position
+		var col = hit.collider
+		if col and col.is_in_group("orb"):
+			col.secure(self)
+			_hitmark(false)
+		elif col and col.is_in_group("unit") and col.has_method("take_damage"):
+			if col.get("team") != team:
+				var crit: bool = col.is_in_group("hero") or col.is_in_group("creep")
+				crit = crit and hit.position.y > (col.global_position.y + (1.45 if col.is_in_group("hero") else 1.0))
+				var dmg := gun_damage * (crit_mult if crit else 1.0)
+				col.take_damage(dmg, team, crit, hit.position)
+				if _capacitor_t > 0.0:
+					var bonus := 22.0 * spirit * ab_power(2)
+					col.take_damage(bonus, team, false, hit.position)
+					_spark(hit.position)
+				if lifesteal > 0.0:
+					heal(dmg * lifesteal)
+				_hitmark(crit)
+	var from := model.muzzle_tip.global_position if model and model.muzzle_tip else muzzle.global_position
+	_tracer(from, endp, Color(0.6, 0.95, 1.0) if hero_id == "sable" else Color(1.0, 0.85, 0.5))
+
+func _ray(origin: Vector3, to: Vector3) -> Dictionary:
 	var sp := get_world_3d().direct_space_state
 	var exclude := [get_rid()]
 	for u in get_tree().get_nodes_in_group("unit"):
@@ -289,61 +431,84 @@ func _try_fire() -> void:
 			exclude.append(u.get_rid())
 	var q := PhysicsRayQueryParameters3D.create(origin, to, WORLD | UNIT | 4)
 	q.exclude = exclude
-	var hit := sp.intersect_ray(q)
-	var endp := to
-	if hit:
-		endp = hit.position
-		var col = hit.collider
-		if col and col.is_in_group("orb"):
-			col.secure(self)
-			_hitmark()
-		elif col and col.is_in_group("unit") and col.has_method("take_damage"):
-			if col.get("team") != team:
-				var crit: bool = hit.position.y > (col.global_position.y + 1.4)
-				var dmg := gun_damage * (1.6 if crit else 1.0)
-				col.take_damage(dmg, team, crit, hit.position)
-				if lifesteal > 0.0:
-					heal(dmg * lifesteal)
-				_hitmark()
-	_tracer(muzzle.global_position, endp)
+	return sp.intersect_ray(q)
 
-func _hitmark() -> void:
-	if has_node("/root/Main"):
-		get_node("/root/Main").hud_hitmark()
+func _hitmark(crit: bool) -> void:
+	var m = get_node_or_null("/root/Main")
+	if m: m.hud_hitmark(crit)
 
-func _tracer(a: Vector3, b: Vector3) -> void:
+func _tracer(a: Vector3, b: Vector3, c: Color) -> void:
 	var im := MeshInstance3D.new()
 	var st := ImmediateMesh.new()
 	im.mesh = st
 	var mat := StandardMaterial3D.new()
 	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.albedo_color = Color(1.0, 0.85, 0.5)
-	mat.emission_enabled = true
-	mat.emission = Color(1.0, 0.8, 0.4)
-	mat.vertex_color_use_as_albedo = true
+	mat.albedo_color = c
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	st.surface_begin(Mesh.PRIMITIVE_LINES, mat)
 	st.surface_add_vertex(a)
 	st.surface_add_vertex(b)
 	st.surface_end()
 	get_tree().current_scene.add_child(im)
 	var tw := create_tween()
-	tw.tween_property(mat, "albedo_color:a", 0.0, 0.08)
+	tw.tween_property(mat, "albedo_color:a", 0.0, 0.09)
 	tw.tween_callback(im.queue_free)
+
+func _spark(p: Vector3) -> void:
+	Juice.damage_number(p + Vector3(0, 0.4, 0), 0, Color(0.6, 0.95, 1.0))
+
+# ---------- ability upgrades ----------
+func ab_power(i: int) -> float:
+	var l: int = ab_level[i]
+	return 1.0 + (0.3 if l >= 1 else 0.0) + (0.6 if l >= 3 else 0.0)
+
+func ab_cd_mult(i: int) -> float:
+	return 0.75 if ab_level[i] >= 2 else 1.0
+
+func upgrade_cost(i: int) -> int:
+	return Data.AP_COST[ab_level[i]] if ab_level[i] < 3 else 999
+
+func upgrade_ability(i: int) -> bool:
+	if ab_level[i] >= 3 or ap < upgrade_cost(i):
+		return false
+	ap -= upgrade_cost(i)
+	ab_level[i] += 1
+	Audio.play("upgrade", -6.0)
+	emit_signal("stats_changed")
+	return true
+
+func _check_ap() -> void:
+	var got := 0
+	while ap_earned < Data.AP_THRESHOLDS.size() and souls_earned >= Data.AP_THRESHOLDS[ap_earned]:
+		ap_earned += 1
+		ap += 1
+		got += 1
+	if got > 0:
+		emit_signal("ap_gained", got)
 
 # ---------- abilities ----------
 func try_ability(i: int) -> bool:
 	if not alive or ab_cd[i] > 0.0:
 		return false
-	ab_cd[i] = ab_max[i] * (1.0 - cdr)
-	match i:
-		0: _ab_dash()
-		1: _ab_bloom()
-		2: _ab_ward()
-		3: _ab_ult()
+	ab_cd[i] = ab_max[i] * (1.0 - cdr) * ab_cd_mult(i)
+	_combat_t = 0.0
+	if model: model.one_shot("Spell_Simple_Shoot", 0.35)
+	if hero_id == "sable":
+		match i:
+			0: _ab_arcstep()
+			1: _ab_chain()
+			2: _ab_capacitor()
+			3: _ab_thunder()
+	else:
+		match i:
+			0: _ab_dash()
+			1: _ab_bloom()
+			2: _ab_ward()
+			3: _ab_ult()
 	emit_signal("stats_changed")
 	return true
 
-func _aim_point(dist: float) -> Vector3:
+func aim_point(dist: float) -> Vector3:
 	var origin := cam.global_position
 	var dir := -cam.global_basis.z
 	var to := origin + dir * dist
@@ -353,33 +518,54 @@ func _aim_point(dist: float) -> Vector3:
 	var hit := sp.intersect_ray(q)
 	return hit.position if hit else to
 
+func enemies_near(p: Vector3, r: float) -> Array:
+	var out := []
+	for u in get_tree().get_nodes_in_group("unit"):
+		if u == self or not is_instance_valid(u): continue
+		if u.get("team") == team or u.get("alive") == false: continue
+		if u.is_in_group("tower"): continue
+		if p.distance_to(u.global_position) < r and u.has_method("take_damage"):
+			out.append(u)
+	return out
+
+func spirit_hit(u, amount: float, crit := false) -> void:
+	u.take_damage(amount, team, crit, u.global_position + Vector3(0, 1, 0))
+	if spirit_lifesteal > 0.0: heal(amount * spirit_lifesteal)
+
+# --- Vess ---
 func _ab_dash() -> void:
 	Audio.play("ability", -6.0)
 	var fwd := -global_basis.z
 	fwd.y = 0; fwd = fwd.normalized()
-	velocity = fwd * 26.0
+	var far := 1.35 if ab_level[0] >= 3 else 1.0
+	velocity = fwd * 26.0 * far
 	velocity.y = 4.0
 	Juice.shake(0.12)
-	# burning trail
+	var life := 5.0 if ab_level[0] >= 3 else 2.5
 	for k in 5:
-		var pos := global_position + fwd * (2.0 + k * 2.0)
+		var pos := global_position + fwd * (2.0 + k * 2.0) * far
 		get_tree().create_timer(k * 0.05).timeout.connect(func():
-			_spawn_fire_patch(pos, 2.2, 22.0 * spirit, 2.5))
+			_spawn_fire_patch(pos, 2.2, 22.0 * spirit * ab_power(0), life))
 
 func _ab_bloom() -> void:
 	Audio.play("ability", -5.0, 0.9)
-	var tgt := _aim_point(45.0)
+	var tgt := aim_point(45.0)
 	var proj = preload("res://scripts/projectile.gd").new()
 	get_tree().current_scene.add_child(proj)
-	proj.setup(muzzle.global_position, (tgt - muzzle.global_position).normalized(), team, 0.0, 34.0, Color(1.0,0.5,0.2), true)
+	var from := muzzle.global_position
+	proj.setup(from, (tgt - from).normalized(), team, 0.0, 34.0, Color(1.0,0.5,0.2), true)
+	var r := 3.4 * (1.6 if ab_level[1] >= 3 else 1.0)
+	var dmg := 90.0 * spirit * ab_power(1)
 	proj.on_impact = func(pos):
-		_spawn_fire_patch(pos, 3.4, 90.0 * spirit, 0.3)
+		_spawn_fire_patch(pos, r, dmg, 0.3)
 		Juice.shake(0.1)
 		Audio.play("ult", -10.0, 1.4)
 
 func _ab_ward() -> void:
 	Audio.play("ability", -6.0, 1.2)
-	shield += 220.0 * spirit
+	var s := 220.0 * spirit * ab_power(2)
+	shield += s
+	if ab_level[2] >= 3: heal(s * 0.4)
 	_speed_buff = 1.4
 	_speed_buff_t = 4.0
 	Juice.flash(Color(0.4,0.8,1.0), 0.25)
@@ -390,37 +576,172 @@ func _ab_ult() -> void:
 	Juice.shake(0.7)
 	Juice.flash(Color(1.0,0.55,0.2), 0.5)
 	Juice.hitstop(0.08)
-	_spawn_fire_patch(global_position, 7.5, 260.0 * spirit, 0.25)
-	# knock + damage all enemies in radius now
-	for u in get_tree().get_nodes_in_group("unit"):
-		if u == self or not is_instance_valid(u): continue
-		if u.get("team") == team: continue
-		if global_position.distance_to(u.global_position) < 8.0 and u.has_method("take_damage"):
-			u.take_damage(260.0 * spirit, team, true, u.global_position)
-			if u is CharacterBody3D:
-				var away = (u.global_position - global_position).normalized()
-				u.velocity += away * 14.0 + Vector3.UP * 5.0
+	var dmg := 260.0 * spirit * ab_power(3)
+	_spawn_fire_patch(global_position, 7.5, dmg, 4.0 if ab_level[3] >= 3 else 0.25)
+	for u in enemies_near(global_position, 8.0):
+		spirit_hit(u, dmg, true)
+		if u is CharacterBody3D:
+			var away = (u.global_position - global_position).normalized()
+			u.velocity += away * 14.0 + Vector3.UP * 5.0
+
+# --- Sable ---
+func _ab_arcstep() -> void:
+	Audio.play("zap", -5.0)
+	var dist := 18.0 if ab_level[0] >= 3 else 9.0
+	var fwd := -cam.global_basis.z
+	fwd.y = clampf(fwd.y, -0.2, 0.35)
+	fwd = fwd.normalized()
+	var from := global_position + Vector3(0, 1.0, 0)
+	var sp := get_world_3d().direct_space_state
+	var q := PhysicsRayQueryParameters3D.create(from, from + fwd * dist, WORLD)
+	var hit := sp.intersect_ray(q)
+	var dest: Vector3 = (hit.position - fwd * 0.8) if hit else (from + fwd * dist)
+	_zap_line(from, dest)
+	global_position = dest - Vector3(0, 1.0, 0)
+	velocity = Vector3(fwd.x, 0.15, fwd.z) * 6.0
+	Juice.flash(Color(0.5, 0.9, 1.0), 0.15)
+	for u in enemies_near(global_position, 4.0):
+		spirit_hit(u, 70.0 * spirit * ab_power(0))
+
+func _ab_chain() -> void:
+	Audio.play("zap", -4.0, 1.2)
+	var jumps := 7 if ab_level[1] >= 3 else 4
+	var dmg := 85.0 * spirit * ab_power(1)
+	var origin := cam.global_position
+	var hit := _ray(origin, origin - cam.global_basis.z * 50.0)
+	var first = null
+	if hit and hit.collider and hit.collider.is_in_group("unit") and hit.collider.get("team") != team:
+		first = hit.collider
+	else:
+		# nearest enemy to the aim line within 6 m of the aim point
+		var ap3 := aim_point(40.0)
+		var best := 6.0
+		for u in enemies_near(ap3, 6.0):
+			var d := ap3.distance_to(u.global_position)
+			if d < best: best = d; first = u
+	var src := muzzle.global_position
+	if first == null:
+		_zap_line(src, aim_point(40.0))
+		return
+	var done := []
+	var cur = first
+	for k in jumps:
+		if cur == null: break
+		_zap_line(src, cur.global_position + Vector3(0, 1.0, 0))
+		spirit_hit(cur, dmg * pow(0.9, k))
+		done.append(cur)
+		src = cur.global_position + Vector3(0, 1.0, 0)
+		var nxt = null
+		var bd := 7.0
+		for u in enemies_near(cur.global_position, 7.0):
+			if u in done: continue
+			var d: float = cur.global_position.distance_to(u.global_position)
+			if d < bd: bd = d; nxt = u
+		cur = nxt
+
+func _ab_capacitor() -> void:
+	Audio.play("zap", -6.0, 0.7)
+	_capacitor_t = 8.0 if ab_level[2] >= 3 else 5.0
+	Juice.flash(Color(0.5, 0.9, 1.0), 0.2)
+
+func _ab_thunder() -> void:
+	Audio.play("ult", -2.0, 1.3)
+	Juice.flash(Color(0.6, 0.85, 1.0), 0.4)
+	var center := aim_point(60.0)
+	var r := 14.0 * (1.5 if ab_level[3] >= 3 else 1.0)
+	var dmg := 70.0 * spirit * ab_power(3)
+	for k in 6:
+		get_tree().create_timer(0.6 + k * 0.35).timeout.connect(func():
+			if not is_instance_valid(self): return
+			Juice.shake(0.25)
+			Audio.play("zap", -6.0, randf_range(0.8, 1.1))
+			for u in enemies_near(center, r):
+				_zap_line(u.global_position + Vector3(0, 12, 0), u.global_position)
+				spirit_hit(u, dmg))
+
+func _zap_line(a: Vector3, b: Vector3) -> void:
+	var im := MeshInstance3D.new()
+	var st := ImmediateMesh.new()
+	im.mesh = st
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.albedo_color = Color(0.65, 0.95, 1.0)
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	st.surface_begin(Mesh.PRIMITIVE_LINE_STRIP, mat)
+	var n := 8
+	for i in n + 1:
+		var t := float(i) / n
+		var p := a.lerp(b, t)
+		if i > 0 and i < n:
+			p += Vector3(randf_range(-0.35, 0.35), randf_range(-0.35, 0.35), randf_range(-0.35, 0.35))
+		st.surface_add_vertex(p)
+	st.surface_end()
+	get_tree().current_scene.add_child(im)
+	var tw := im.create_tween()
+	tw.tween_property(mat, "albedo_color:a", 0.0, 0.25)
+	tw.tween_callback(im.queue_free)
 
 func _spawn_fire_patch(pos: Vector3, radius: float, dps: float, life: float) -> void:
 	var patch = preload("res://scripts/fire_patch.gd").new()
 	get_tree().current_scene.add_child(patch)
 	patch.setup(pos, radius, dps, life, team)
 
+# ---------- item actives ----------
+func actives() -> Array:
+	var out := []
+	for it in items_owned:
+		if it.has("active"): out.append(it)
+	return out
+
+func use_active(slot: int) -> bool:
+	var acts := actives()
+	if slot >= acts.size() or not alive: return false
+	var it: Dictionary = acts[slot]
+	if item_cd.get(it.id, 0.0) > 0.0: return false
+	item_cd[it.id] = it.active.cd
+	match it.active.kind:
+		"heal":
+			_heal_t = 3.0
+			Audio.play("soul", -6.0, 0.8)
+		"blink":
+			var fwd := -global_basis.z
+			var from := global_position + Vector3(0, 1, 0)
+			var sp := get_world_3d().direct_space_state
+			var hit := sp.intersect_ray(PhysicsRayQueryParameters3D.create(from, from + fwd * 10.0, WORLD))
+			global_position = ((hit.position - fwd * 0.8) if hit else (from + fwd * 10.0)) - Vector3(0, 1, 0)
+			Audio.play("zap", -8.0, 1.4)
+		"pulse":
+			Juice.flash(Color(0.75, 0.55, 1.0), 0.2)
+			Audio.play("ult", -8.0, 1.6)
+			for u in enemies_near(global_position, 6.0):
+				spirit_hit(u, 160.0 * spirit)
+		"overclock":
+			_overclock_t = 5.0
+			Audio.play("upgrade", -8.0, 1.3)
+	emit_signal("stats_changed")
+	return true
+
 # ---------- damage ----------
 func take_damage(amount: float, from_team: int, crit := false, hit_pos := Vector3.ZERO) -> void:
 	if not alive or from_team == team:
 		return
+	amount *= (1.0 - dmg_reduction)
+	_combat_t = 0.0
 	if shield > 0.0:
 		var absorbed = min(shield, amount)
 		shield -= absorbed
 		amount -= absorbed
 	hp -= amount
-	Juice.damage_number(global_position + Vector3(0,1.8,0), amount, Color(1,0.4,0.4), crit)
+	if bot_mode or not is_multiplayer_authority_view():
+		Juice.damage_number(global_position + Vector3(0,1.9,0), amount, Color(1,0.4,0.4), crit)
 	if not bot_mode:
 		Juice.flash(Color(0.6,0,0), clampf(amount/160.0, 0.08, 0.4))
 	emit_signal("stats_changed")
 	if hp <= 0.0:
 		_die(from_team)
+
+func is_multiplayer_authority_view() -> bool:
+	return cam != null and cam.current
 
 func heal(a: float) -> void:
 	hp = min(max_hp, hp + a)
@@ -428,12 +749,16 @@ func heal(a: float) -> void:
 
 func add_souls(v: int) -> void:
 	souls += v
+	souls_earned += v
+	_check_ap()
 	emit_signal("souls_changed", souls)
 
 func _die(from_team: int) -> void:
 	alive = false
+	deaths += 1
 	Audio.play("death", -4.0)
 	visible = false
+	_sliding = false
 	emit_signal("died")
 
 func respawn(at: Vector3) -> void:
@@ -442,47 +767,86 @@ func respawn(at: Vector3) -> void:
 	hp = max_hp
 	shield = 0.0
 	ammo = gun_mag
+	stamina = stamina_max
 	global_position = at
 	velocity = Vector3.ZERO
 	emit_signal("stats_changed")
 
 func apply_items() -> void:
-	var h = Data.HERO
+	var h := Data.hero(hero_id)
 	max_hp = h.max_health
 	regen = h.health_regen
 	move_speed = h.move_speed
+	base_speed = h.move_speed
 	gun_damage = h.gun_damage
 	gun_fire_rate = h.gun_fire_rate
 	gun_mag = h.gun_mag
+	gun_reload = h.gun_reload
+	gun_range = h.gun_range
+	gun_spread = h.gun_spread
+	stamina_max = h.stamina
 	spirit = 1.0
 	lifesteal = 0.0
+	spirit_lifesteal = 0.0
 	cdr = 0.0
+	crit_mult = 1.6
+	dmg_reduction = 0.0
 	var dmg_pct := 0.0
 	var fr_pct := 0.0
+	var mag_pct := 0.0
+	var rl_pct := 0.0
 	for it in items_owned:
 		var e = it.effect
 		if e.has("gun_damage_pct"): dmg_pct += e.gun_damage_pct
 		if e.has("fire_rate_pct"): fr_pct += e.fire_rate_pct
-		if e.has("mag_add"): gun_mag += int(e.mag_add)
+		if e.has("mag_pct"): mag_pct += e.mag_pct
+		if e.has("reload_pct"): rl_pct += e.reload_pct
 		if e.has("max_health_add"): max_hp += e.max_health_add
 		if e.has("regen_add"): regen += e.regen_add
 		if e.has("move_speed_add"): move_speed += e.move_speed_add
+		if e.has("stamina_add"): stamina_max += int(e.stamina_add)
 		if e.has("spirit_pct"): spirit += e.spirit_pct
 		if e.has("lifesteal"): lifesteal += e.lifesteal
+		if e.has("spirit_lifesteal"): spirit_lifesteal += e.spirit_lifesteal
 		if e.has("cdr"): cdr += e.cdr
+		if e.has("crit_add"): crit_mult += e.crit_add
+		if e.has("damage_reduction"): dmg_reduction += e.damage_reduction
 	gun_damage *= (1.0 + dmg_pct)
 	gun_fire_rate *= (1.0 + fr_pct)
+	gun_mag = int(round(gun_mag * (1.0 + mag_pct)))
+	gun_reload *= (1.0 + rl_pct)
 	cdr = min(cdr, 0.6)
+	dmg_reduction = min(dmg_reduction, 0.6)
 	hp = min(hp if hp > 0 else max_hp, max_hp)
 	emit_signal("stats_changed")
 
+func owns(id: String) -> bool:
+	for it in items_owned:
+		if it.id == id: return true
+	return false
+
 func buy_item(item: Dictionary) -> bool:
-	if souls < item.cost:
+	if souls < item.cost or owns(item.id) or items_owned.size() >= Data.MAX_ITEMS:
+		return false
+	if item.has("active") and actives().size() >= Data.ACTIVE_KEYS.size():
 		return false
 	souls -= item.cost
 	items_owned.append(item)
 	apply_items()
 	ammo = min(ammo, gun_mag)
-	Audio.play("soul", -4.0, 1.3)
+	Audio.play("buy", -4.0, 1.0)
 	emit_signal("souls_changed", souls)
 	return true
+
+func sell_item(item: Dictionary) -> void:
+	if not owns(item.id): return
+	for i in items_owned.size():
+		if items_owned[i].id == item.id:
+			items_owned.remove_at(i); break
+	souls += int(item.cost * 0.5)
+	apply_items()
+	emit_signal("souls_changed", souls)
+
+var respawn_timer := 0.0
+func respawn_left() -> float:
+	return max(0.0, respawn_timer)

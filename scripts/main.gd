@@ -1,207 +1,264 @@
 extends Node3D
-# LANEBREAK — game manager: builds the world + HUD, runs the core loop, menu/pause/shop, demo autopilot.
+# LANEBREAK — game manager: builds the two-lane map, runs the match loop (waves, jungle, objectives,
+# Patron), hero select, HUD/shop/pause, kill feed, demo autopilot (--demo) and self-test (--selftest).
 
 enum S { MENU, PLAY, PAUSE, SHOP, OVER }
 var state: int = S.MENU
 
 var player: Hero
-var bot: BotHero
-var hud: CanvasLayer
+var bots: Array = []
+var hud: GameHUD
 var menu: CanvasLayer
 var overlay: CanvasLayer
-var h := {}            # hud node refs
+var _panel: CanvasLayer
 
 var wave_t := 3.0
-var wave_interval := 14.0
+var wave_interval := 20.0
 var trickle_t := 0.0
-var _hitmark_t := 0.0
+var match_time := 0.0
+var team_kills := [0, 0]
 var secured := 0
-var red_guardian: Tower
-var red_walker: Tower
 var creep_kills := 0
+var towers := {}          # "team:kind:lane" -> Tower
+var patrons := {}         # team -> Tower
+var _camp_respawn := {}   # camp index -> seconds left
+var picked_hero := "vess"
 
-# demo
 var demo := false
+var selftest := false
 var safe_gfx := false
+var net_mode := ""        # "", "host", "join"
 var demo_t := 0.0
 var demo_phase := 0
 var _last_log := 0.0
 
+const TEX := "res://assets/textures/"
+
 func _ready() -> void:
 	randomize()
-	for a in OS.get_cmdline_user_args():
-		if a == "--demo": demo = true
-	if "--demo" in OS.get_cmdline_args():
-		demo = true
-	if "--safegfx" in OS.get_cmdline_args() or "--safegfx" in OS.get_cmdline_user_args():
-		safe_gfx = true
-	if demo:
-		safe_gfx = true
+	var args := OS.get_cmdline_args() + OS.get_cmdline_user_args()
+	demo = "--demo" in args
+	selftest = "--selftest" in args
+	safe_gfx = "--safegfx" in args or demo
+	for a in args:
+		if a.begins_with("--hero="): picked_hero = a.substr(7)
 	_build_world()
 	_build_overlay()
-	_build_hud()
+	hud = GameHUD.new()
+	add_child(hud)
+	hud.setup(self, player)
+	hud.visible = false
 	_build_menu()
-	if demo:
-		_start_match(true)
+	if selftest:
+		_run_selftest()
+	elif demo:
+		_start_match()
 	else:
 		_show_menu()
 
 # ---------------- world ----------------
+func _mat(tex: String, tint := Color(1, 1, 1), uv := 0.25, rough := 0.9) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_color = tint
+	m.roughness = rough
+	var base := TEX + tex + "/"
+	if ResourceLoader.exists(base + "albedo.jpg"):
+		m.albedo_texture = load(base + "albedo.jpg")
+		if ResourceLoader.exists(base + "normal.jpg") and not safe_gfx:
+			m.normal_enabled = true
+			m.normal_texture = load(base + "normal.jpg")
+		m.uv1_triplanar = true
+		m.uv1_world_triplanar = true
+		m.uv1_scale = Vector3(uv, uv, uv)
+	return m
+
 func _build_world() -> void:
 	var env := WorldEnvironment.new()
 	var e := Environment.new()
 	if safe_gfx:
 		# llvmpipe/software-GL safe path (recording on this headless box).
-		# Avoids ProceduralSky radiance + glow/adjustment post passes that
-		# crash the render thread under llvmpipe. The exported game (real GPU)
-		# uses the full path below.
 		e.background_mode = Environment.BG_COLOR
-		e.background_color = Color(0.07, 0.08, 0.13)
+		e.background_color = Color(0.36, 0.44, 0.56)
 		e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-		e.ambient_light_color = Color(0.42, 0.46, 0.62)
-		e.ambient_light_energy = 0.7
+		e.ambient_light_color = Color(0.62, 0.64, 0.72)
+		e.ambient_light_energy = 0.75
 		e.fog_enabled = true
 		e.fog_mode = Environment.FOG_MODE_EXPONENTIAL
-		e.fog_light_color = Color(0.09, 0.10, 0.17)
-		e.fog_density = 0.010
+		e.fog_light_color = Color(0.48, 0.52, 0.6)
+		e.fog_density = 0.008
 		e.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	else:
 		var sky := Sky.new()
 		var sm := ProceduralSkyMaterial.new()
-		sm.sky_top_color = Color(0.05, 0.07, 0.13)
-		sm.sky_horizon_color = Color(0.14, 0.12, 0.18)
-		sm.ground_bottom_color = Color(0.03, 0.03, 0.05)
-		sm.ground_horizon_color = Color(0.12, 0.10, 0.15)
-		sm.sun_angle_max = 30.0
+		sm.sky_top_color = Color(0.22, 0.32, 0.5)
+		sm.sky_horizon_color = Color(0.62, 0.6, 0.6)
+		sm.ground_bottom_color = Color(0.1, 0.09, 0.08)
+		sm.ground_horizon_color = Color(0.5, 0.48, 0.46)
 		sky.sky_material = sm
 		e.background_mode = Environment.BG_SKY
 		e.sky = sky
 		e.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-		e.ambient_light_energy = 0.5
+		e.ambient_light_energy = 0.7
 		e.fog_enabled = true
-		e.fog_light_color = Color(0.1, 0.11, 0.18)
-		e.fog_density = 0.012
-		e.fog_sky_affect = 0.4
+		e.fog_light_color = Color(0.55, 0.56, 0.62)
+		e.fog_density = 0.006
+		e.fog_sky_affect = 0.3
 		e.tonemap_mode = Environment.TONE_MAPPER_ACES
+		e.ssao_enabled = false
 		e.glow_enabled = true
-		e.glow_intensity = 0.5
-		e.glow_bloom = 0.15
+		e.glow_intensity = 0.35
 		e.adjustment_enabled = true
-		e.adjustment_saturation = 1.12
-		e.adjustment_contrast = 1.06
+		e.adjustment_saturation = 1.08
+		e.adjustment_contrast = 1.05
 	env.environment = e
 	add_child(env)
 
 	var sun := DirectionalLight3D.new()
-	sun.rotation_degrees = Vector3(-52, 40, 0)
-	sun.light_color = Color(1.0, 0.86, 0.72)
-	sun.light_energy = 1.1
+	sun.rotation_degrees = Vector3(-50, 35, 0)
+	sun.light_color = Color(1.0, 0.9, 0.78)
+	sun.light_energy = 1.25
 	sun.shadow_enabled = not safe_gfx
 	add_child(sun)
 	var fill := DirectionalLight3D.new()
 	fill.rotation_degrees = Vector3(-30, -150, 0)
-	fill.light_color = Color(0.4, 0.5, 0.8)
-	fill.light_energy = 0.3
+	fill.light_color = Color(0.5, 0.6, 0.85)
+	fill.light_energy = 0.35
 	add_child(fill)
 
-	# ground
-	var ground := StaticBody3D.new()
-	ground.collision_layer = 1
-	var gcs := CollisionShape3D.new()
-	var gshape := BoxShape3D.new(); gshape.size = Vector3(60, 2, 120)
-	gcs.shape = gshape; gcs.position.y = -1
-	ground.add_child(gcs)
-	var gm := MeshInstance3D.new()
-	var gp := PlaneMesh.new(); gp.size = Vector2(60, 120)
-	gm.mesh = gp
-	var gmat := StandardMaterial3D.new()
-	gmat.albedo_color = Color(0.09, 0.10, 0.13)
-	gmat.roughness = 0.95
-	gm.material_override = gmat
-	ground.add_child(gm)
-	add_child(ground)
+	# ground (plaster-ish plaza) + two cobbled lanes + base plazas
+	_slab(Vector3(0, -1, 0), Vector3(84, 2, 136), _mat("cobblestone_floor_08", Color(0.7, 0.68, 0.64), 0.12), true)
+	for lx in Data.LANES:
+		_slab(Vector3(lx, 0.01, 0), Vector3(Data.LANE_HALF_WIDTH * 2 + 1, 0.04, 108), _mat("cobblestone_05", Color(0.95, 0.92, 0.86), 0.3), false)
+	for t in [Data.BLUE, Data.RED]:
+		var bz := Data.base_z(t)
+		_slab(Vector3(0, 0.02, bz), Vector3(40, 0.06, 12), _mat("cobblestone_05", Color(0.95, 0.92, 0.86), 0.3), false)
+		_platform(Vector3(0, 0, Data.PATRON_Z * (1 if t == Data.BLUE else -1)), Data.team_color(t))
+	# outer walls (blocks) and inner blocks between lanes (jungle streets)
+	for z in range(-48, 50, 12):
+		_building(Vector3(-27, 0, z), randf_range(7, 15))
+		_building(Vector3(27, 0, z), randf_range(7, 15))
+	for z in [-38, -26, 26, 38]:
+		_building(Vector3(-4, 0, z), randf_range(6, 11), Vector3(7, 0, 8))
+		_building(Vector3(5, 0, z), randf_range(6, 11), Vector3(6, 0, 8))
+	for z in [-18, 18]:
+		_building(Vector3(0, 0, z), randf_range(5, 8), Vector3(10, 0, 5))
+	# cover in lanes
+	for lx in Data.LANES:
+		var side := 1
+		for z in [-30, -14, -4, 4, 14, 30]:
+			_cover(Vector3(lx + 3.2 * side, 0, z))
+			side = -side
+	# jungle camp rings
+	for c in Data.JUNGLE_CAMPS:
+		var ring := MeshInstance3D.new()
+		var cm := CylinderMesh.new(); cm.top_radius = 4.0; cm.bottom_radius = 4.2; cm.height = 0.08
+		ring.mesh = cm
+		ring.material_override = _mat("rustic_stone_wall", Color(0.8, 0.75, 0.6), 0.4)
+		ring.position = c + Vector3(0, 0.04, 0)
+		add_child(ring)
 
-	# lane strip
-	var lane := MeshInstance3D.new()
-	var lp := PlaneMesh.new(); lp.size = Vector2(Data.LANE_HALF_WIDTH*2, 100)
-	lane.mesh = lp
-	lane.position.y = 0.02
-	var lmat := StandardMaterial3D.new()
-	lmat.albedo_color = Color(0.17, 0.16, 0.20)
-	lmat.roughness = 0.8
-	lane.material_override = lmat
-	add_child(lane)
+	# objectives: Guardian + Walker per team per lane, Patron per base
+	for t in [Data.BLUE, Data.RED]:
+		var sgn := 1.0 if t == Data.BLUE else -1.0
+		for l in Data.LANES.size():
+			var lx: float = Data.LANES[l]
+			towers["%d:Guardian:%d" % [t, l]] = _make_tower(t, "Guardian", l, Vector3(lx + 4.5, 0, Data.GUARDIAN_Z * sgn))
+			towers["%d:Walker:%d" % [t, l]] = _make_tower(t, "Walker", l, Vector3(lx - 4.5, 0, Data.WALKER_Z * sgn))
+		patrons[t] = _make_tower(t, "Patron", -1, Vector3(0, 0, Data.PATRON_Z * sgn))
 
-	# bases
-	_platform(Vector3(0,0,Data.BLUE_BASE_Z), Data.team_color(Data.BLUE))
-	_platform(Vector3(0,0,Data.RED_BASE_Z), Data.team_color(Data.RED))
-
-	# flanking "buildings" blockout + cover
-	for z in range(-38, 40, 11):
-		var hgt := randf_range(6, 16)
-		_building(Vector3(-11, 0, z), hgt)
-		_building(Vector3(11, 0, z), randf_range(6,16))
-	var side := 1
-	for z in [-16, -5, 5, 16]:
-		_cover(Vector3(4.2*side, 0, z))
-		side = -side
-
-	# towers: blue defends high +Z, red defends high -Z. Order from mid outward.
-	var t_blue_g := _make_tower(Data.BLUE, "Guardian", Vector3(0,0,24))
-	var t_blue_w := _make_tower(Data.BLUE, "Walker", Vector3(0,0,38))
-	red_guardian = _make_tower(Data.RED, "Guardian", Vector3(0,0,-24))
-	red_walker = _make_tower(Data.RED, "Walker", Vector3(0,0,-38))
-	if demo:
-		# demo pacing: Guardian falls within clip length for a visible climax
-		red_guardian.max_hp = 950.0; red_guardian.hp = 950.0
-
-	# player + bot
+	# heroes
 	player = Hero.new()
 	player.team = Data.BLUE
+	player.hero_id = picked_hero
 	add_child(player)
-	player.global_position = Vector3(0, 0, 40)
-	player.add_souls(Data.SOUL_START)
-	player.souls_changed.connect(_on_souls)
-	player.stats_changed.connect(_refresh_hud)
+	player.global_position = spawn_point(Data.BLUE, 0)
+	player.souls_changed.connect(func(_v): pass)
 	player.died.connect(_on_player_died)
+	player.ap_gained.connect(func(n): _toast("+%d Ability Point%s — Alt+1-4 or the shop to upgrade" % [n, "s" if n > 1 else ""]))
+	_spawn_bots()
+	for i in Data.JUNGLE_CAMPS.size():
+		_spawn_camp(i)
 
-	bot = BotHero.new()
-	add_child(bot)
-	bot.global_position = Vector3(0,0,-40)
-	bot.home = Vector3(0,0,-40)
-	bot.push_target = Vector3(0,0,40)
+func _spawn_bots() -> void:
+	for b in bots:
+		if is_instance_valid(b): b.queue_free()
+	bots.clear()
+	var other := "sable" if picked_hero == "vess" else "vess"
+	# ally in the right lane; one enemy per lane
+	bots.append(_make_bot(Data.BLUE, 1, other))
+	bots.append(_make_bot(Data.RED, 0, other))
+	bots.append(_make_bot(Data.RED, 1, picked_hero))
+
+func _make_bot(t: int, lane: int, hid: String) -> BotHero:
+	var b := BotHero.new()
+	b.setup(t, lane, hid)
+	add_child(b)
+	b.home = spawn_point(t, lane)
+	b.global_position = b.home
+	return b
+
+func spawn_point(t: int, lane: int) -> Vector3:
+	var sgn := 1.0 if t == Data.BLUE else -1.0
+	return Vector3(Data.LANES[lane] * 0.6, 0, 46.0 * sgn)
+
+func _slab(pos: Vector3, size: Vector3, mat: Material, collide: bool) -> void:
+	var m := MeshInstance3D.new()
+	var bm := BoxMesh.new(); bm.size = size
+	m.mesh = bm
+	m.material_override = mat
+	m.position = pos
+	if collide:
+		var sb := StaticBody3D.new(); sb.collision_layer = 1
+		var cs := CollisionShape3D.new(); var bs := BoxShape3D.new(); bs.size = size
+		cs.shape = bs; sb.add_child(cs); sb.position = pos
+		add_child(sb)
+	add_child(m)
 
 func _platform(pos: Vector3, c: Color) -> void:
 	var m := MeshInstance3D.new()
-	var cyl := CylinderMesh.new(); cyl.top_radius = 7; cyl.bottom_radius = 7.5; cyl.height = 0.6
+	var cyl := CylinderMesh.new(); cyl.top_radius = 8; cyl.bottom_radius = 8.6; cyl.height = 0.5; cyl.radial_segments = 8
 	m.mesh = cyl
-	m.position = pos + Vector3(0,0.3,0)
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = Color(0.1,0.1,0.13)
+	m.position = pos + Vector3(0, 0.25, 0)
+	var mat := _mat("medieval_blocks_02", Color(0.8, 0.8, 0.85), 0.35)
 	mat.emission_enabled = true
 	mat.emission = c
-	mat.emission_energy_multiplier = 0.25
+	mat.emission_energy_multiplier = 0.12
 	m.material_override = mat
 	add_child(m)
 
-func _building(pos: Vector3, hgt: float) -> void:
+var _wall_mats: Array = []
+var _roof_mat: Material
+
+func _building(pos: Vector3, hgt: float, footprint := Vector3(8, 0, 10)) -> void:
+	if _wall_mats.is_empty():
+		_wall_mats = [_mat("worn_plaster_wall", Color(0.95, 0.9, 0.82), 0.22), _mat("rustic_stone_wall", Color(0.9, 0.88, 0.85), 0.25), _mat("medieval_blocks_02", Color(0.85, 0.82, 0.78), 0.25)]
+		_roof_mat = _mat("roof_slates_02", Color(0.75, 0.7, 0.72), 0.35)
+	var sz := Vector3(footprint.x, hgt, footprint.z)
 	var sb := StaticBody3D.new()
 	sb.collision_layer = 1
 	var cs := CollisionShape3D.new()
-	var bs := BoxShape3D.new(); bs.size = Vector3(6, hgt, 8)
-	cs.shape = bs; cs.position.y = hgt/2
+	var bs := BoxShape3D.new(); bs.size = sz
+	cs.shape = bs; cs.position.y = hgt / 2
 	sb.add_child(cs)
 	var m := MeshInstance3D.new()
-	var bm := BoxMesh.new(); bm.size = Vector3(6, hgt, 8)
-	m.mesh = bm; m.position.y = hgt/2
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = Color(0.11,0.11,0.14).lightened(randf_range(0,0.08))
-	mat.roughness = 0.85
-	mat.emission_enabled = true
-	mat.emission = Color(0.9,0.75,0.4)
-	mat.emission_energy_multiplier = randf_range(0.02,0.06)
-	m.material_override = mat
+	var bm := BoxMesh.new(); bm.size = sz
+	m.mesh = bm; m.position.y = hgt / 2
+	m.material_override = _wall_mats[randi() % _wall_mats.size()]
 	sb.add_child(m)
+	# pitched roof
+	var roof := MeshInstance3D.new()
+	var pm := PrismMesh.new(); pm.size = Vector3(sz.x + 0.6, 2.2, sz.z + 0.6)
+	roof.mesh = pm; roof.position.y = hgt + 1.1
+	roof.material_override = _roof_mat
+	sb.add_child(roof)
+	# a lit window strip
+	var win := MeshInstance3D.new()
+	var wq := BoxMesh.new(); wq.size = Vector3(sz.x * 0.6, 0.6, sz.z + 0.05)
+	win.mesh = wq; win.position.y = hgt * 0.62
+	var wm := StandardMaterial3D.new(); wm.albedo_color = Color(0.1, 0.08, 0.05)
+	wm.emission_enabled = true; wm.emission = Color(1.0, 0.75, 0.4); wm.emission_energy_multiplier = randf_range(0.2, 0.8)
+	win.material_override = wm
+	sb.add_child(win)
 	sb.position = pos
 	add_child(sb)
 
@@ -209,341 +266,276 @@ func _cover(pos: Vector3) -> void:
 	var sb := StaticBody3D.new()
 	sb.collision_layer = 1
 	var cs := CollisionShape3D.new()
-	var bs := BoxShape3D.new(); bs.size = Vector3(2.4, 1.6, 2.4)
-	cs.shape = bs; cs.position.y = 0.8
+	var bs := BoxShape3D.new(); bs.size = Vector3(2.2, 1.4, 2.2)
+	cs.shape = bs; cs.position.y = 0.7
 	sb.add_child(cs)
 	var m := MeshInstance3D.new()
-	var bm := BoxMesh.new(); bm.size = Vector3(2.4,1.6,2.4)
-	m.mesh = bm; m.position.y = 0.8
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = Color(0.15,0.14,0.16)
-	mat.roughness = 0.9
-	m.material_override = mat
+	var bm := BoxMesh.new(); bm.size = Vector3(2.2, 1.4, 2.2)
+	m.mesh = bm; m.position.y = 0.7
+	m.material_override = _mat("medieval_blocks_02", Color(0.8, 0.78, 0.74), 0.5)
 	sb.add_child(m)
 	sb.position = pos
 	add_child(sb)
 
-func _make_tower(team: int, kind: String, pos: Vector3) -> Tower:
+func _make_tower(team: int, kind: String, lane: int, pos: Vector3) -> Tower:
 	var t := Tower.new()
-	t.setup(team, kind)
+	t.setup(team, kind, lane)
 	add_child(t)
 	t.global_position = pos
 	return t
 
+func _spawn_camp(i: int) -> void:
+	var c: Vector3 = Data.JUNGLE_CAMPS[i]
+	for k in 2:
+		var cr := Creep.new()
+		cr.setup(Data.NEUTRAL, false, Vector3.FORWARD)
+		cr.set_meta("camp", i)
+		add_child(cr)
+		cr.global_position = c + Vector3(-1.4 + k * 2.8, 0, 0)
+		cr.home = cr.global_position
+
+# ---------------- queries used by bots / HUD / towers ----------------
+func all_heroes() -> Array:
+	var out: Array = [player]
+	out.append_array(bots)
+	return out
+
+func player_lane() -> int:
+	return 0 if player.global_position.x < 0 else 1
+
+func front_objective(team: int, lane: int):
+	for k in ["Guardian", "Walker"]:
+		var t = towers.get("%d:%s:%d" % [team, k, lane])
+		if t and is_instance_valid(t) and t.alive:
+			return t
+	var p = patrons.get(team)
+	return p if p and is_instance_valid(p) and p.alive else null
+
+func patron_locked(team: int) -> bool:
+	for l in Data.LANES.size():
+		var w = towers.get("%d:Walker:%d" % [team, l])
+		if w == null or not is_instance_valid(w) or not w.alive:
+			return false
+	return true
+
+func lane_status(lane: int) -> String:
+	var o = front_objective(Data.RED, lane)
+	return ("▸ " + o.kind) if o else "▸ —"
+
 # ---------------- match flow ----------------
-func _start_match(from_demo := false) -> void:
+func _start_match() -> void:
 	state = S.PLAY
 	get_tree().paused = false
 	if menu: menu.visible = false
 	hud.visible = true
+	player.add_souls(Data.SOUL_START)
+	hud.refresh_items()
+	Audio.play_music(true)
 	if demo:
 		player.bot_mode = true
 		Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 	else:
 		Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
-	_refresh_hud()
-	_toast("Destroy the enemy WALKER. Last-hit troopers for Souls.")
+	_toast("Push your lane. Last-hit Souls orbs. Break a Walker to expose the enemy PATRON.")
 
 func _process(delta: float) -> void:
-	if _hitmark_t > 0.0:
-		_hitmark_t -= delta
-		h.hitmark.visible = _hitmark_t > 0.0
-	if state == S.PLAY:
-		_update_hud_dynamic()
-		if demo:
-			_demo_step(delta)
+	if state == S.PLAY or state == S.OVER:
+		hud.update(delta)
+	if state == S.PLAY and demo:
+		_demo_step(delta)
 
 func _physics_process(delta: float) -> void:
 	if state != S.PLAY:
 		return
+	match_time += delta
 	wave_t -= delta
 	if wave_t <= 0.0:
 		wave_t = wave_interval
-		_spawn_wave(Data.BLUE)
-		_spawn_wave(Data.RED)
+		for l in Data.LANES.size():
+			_spawn_wave(Data.BLUE, l)
+			_spawn_wave(Data.RED, l)
 	trickle_t += delta
 	if trickle_t >= 1.0:
 		trickle_t -= 1.0
 		if player.alive:
 			player.add_souls(Data.SOUL_TRICKLE)
+	for k in _camp_respawn.keys():
+		_camp_respawn[k] -= delta
+		if _camp_respawn[k] <= 0.0:
+			_camp_respawn.erase(k)
+			_spawn_camp(k)
+	if not player.alive:
+		player.respawn_timer -= delta
+		if player.respawn_timer <= 0.0:
+			player.respawn(spawn_point(Data.BLUE, 0))
+			_toast("Back in the fight.")
 
-func _spawn_wave(team: int) -> void:
-	var from_z := Data.BLUE_BASE_Z - 6 if team == Data.BLUE else Data.RED_BASE_Z + 6
-	var dir := Vector3(0,0,-1) if team == Data.BLUE else Vector3(0,0,1)
-	for i in 4:
+func _spawn_wave(team: int, lane: int) -> void:
+	var lx: float = Data.LANES[lane]
+	var from_z := Data.BLUE_BASE_Z - 4 if team == Data.BLUE else Data.RED_BASE_Z + 4
+	var dir := Vector3(0, 0, -1) if team == Data.BLUE else Vector3(0, 0, 1)
+	for i in 3:
 		var c := Creep.new()
-		c.setup(team, false, dir)
+		c.setup(team, false, dir, lx)
 		add_child(c)
-		c.global_position = Vector3(randf_range(-2.5,2.5), 0, from_z - dir.z*i*1.6)
+		c.global_position = Vector3(lx + randf_range(-2.0, 2.0), 0, from_z - dir.z * i * 1.6)
 	var r := Creep.new()
-	r.setup(team, true, dir)
+	r.setup(team, true, dir, lx)
 	add_child(r)
-	r.global_position = Vector3(randf_range(-2,2), 0, from_z + dir.z*2)
+	r.global_position = Vector3(lx + randf_range(-1.5, 1.5), 0, from_z + dir.z * 2)
 
-# ---------------- rewards / objectives ----------------
+# ---------------- rewards / events ----------------
 func award_souls(amount: int, lasthit: bool, pos: Vector3) -> void:
 	if not player.alive: return
 	player.add_souls(amount)
 	creep_kills += 1
 	if lasthit:
 		secured += 1
-		_floating_text(pos, "+%d SECURED" % amount, Color(0.6,0.9,1.0))
+		_floating_text(pos, "+%d" % amount, Color(0.45, 1.0, 0.9))
 	else:
-		_floating_text(pos, "+%d" % amount, Color(0.6,0.7,0.8))
+		_floating_text(pos, "+%d" % amount, Color(0.6, 0.7, 0.8))
 
-func on_bot_killed(by_team: int, pos: Vector3) -> void:
-	if by_team == Data.BLUE:
+func on_creep_died(c, _by: int) -> void:
+	if c.neutral and c.has_meta("camp"):
+		var i: int = c.get_meta("camp")
+		var alive_left := 0
+		for o in get_tree().get_nodes_in_group("creep"):
+			if o != c and is_instance_valid(o) and o.neutral and o.alive and o.has_meta("camp") and o.get_meta("camp") == i:
+				alive_left += 1
+		if alive_left == 0:
+			_camp_respawn[i] = 45.0
+
+func _hero_label(hh) -> String:
+	return "You" if hh == player else Data.hero(hh.hero_id).name
+
+func on_hero_killed(victim, by_team: int) -> void:
+	if by_team == Data.BLUE or by_team == Data.RED:
+		team_kills[by_team] += 1
+	var killer = _nearest_hero_of(by_team, victim.global_position)
+	if killer: killer.kills += 1
+	var kname := _hero_label(killer) if killer else ("Troopers" if by_team != Data.NEUTRAL else "Jungle")
+	hud.feed("%s  ✖  %s" % [kname, _hero_label(victim)], Data.team_color(by_team) if by_team != Data.NEUTRAL else Color(0.9, 0.85, 0.6))
+	if by_team == Data.BLUE and victim.team == Data.RED and player.alive:
 		player.add_souls(Data.SOUL_HERO_KILL)
-		_toast("You killed %s  (+%d Souls)" % [bot.hero_name, Data.SOUL_HERO_KILL])
-		_floating_text(pos + Vector3(0,2,0), "HERO KILL +%d" % Data.SOUL_HERO_KILL, Color(1,0.85,0.3))
+		_floating_text(victim.global_position + Vector3(0, 2, 0), "HERO KILL +%d" % Data.SOUL_HERO_KILL, Color(1, 0.85, 0.3))
+
+func _nearest_hero_of(team: int, pos: Vector3):
+	var best = null; var bd := 40.0
+	for hh in all_heroes():
+		if is_instance_valid(hh) and hh.team == team and hh.alive:
+			var d := pos.distance_to(hh.global_position)
+			if d < bd: bd = d; best = hh
+	return best
 
 func on_tower_down(tw: Tower, by_team: int) -> void:
-	var reward := Data.SOUL_WALKER if tw.kind == "Walker" else Data.SOUL_GUARDIAN
-	if tw.team == Data.RED and by_team == Data.BLUE:
+	var lane_txt := "" if tw.lane < 0 else " (%s lane)" % Data.LANE_NAMES[tw.lane]
+	hud.feed("%s %s destroyed%s" % [Data.team_name(tw.team), tw.kind, lane_txt], Data.team_color(by_team))
+	if tw.team == Data.RED and by_team == Data.BLUE and tw.kind != "Patron":
+		var reward := Data.SOUL_WALKER if tw.kind == "Walker" else Data.SOUL_GUARDIAN
 		player.add_souls(reward)
-		_toast("Enemy %s destroyed!  (+%d Souls)" % [tw.kind, reward])
-	if tw.team == Data.RED and tw.kind == "Walker":
-		_end(true)
-	elif tw.team == Data.BLUE and tw.kind == "Walker":
-		_end(false)
+		_toast("Enemy %s down! +%d Souls" % [tw.kind, reward])
+	if tw.kind == "Walker":
+		_toast("%s PATRON is now vulnerable!" % ("Enemy" if tw.team == Data.RED else "Your"))
+	if tw.kind == "Patron":
+		_end(tw.team == Data.RED)
 
 func _on_player_died() -> void:
-	_toast("You were slain — respawning...")
-	await get_tree().create_timer(5.0).timeout
-	if state == S.PLAY:
-		player.respawn(Vector3(0,0,40))
-		_toast("Respawned at base.")
-
-func _on_souls(_v) -> void:
-	_refresh_hud()
+	player.respawn_timer = 6.0 + match_time / 60.0 * 1.5
+	_toast("You were slain — respawning in %d s" % int(player.respawn_timer))
+	var by := Data.RED
+	on_hero_killed(player, by)
 
 func _end(win: bool) -> void:
 	if state == S.OVER: return
 	state = S.OVER
+	Audio.play_music(false)
+	Audio.play("win" if win else "lose", -2.0)
 	_show_result(win)
+	print("[match] over win=%s t=%.1f kills=%s" % [win, match_time, str(team_kills)])
 	if demo:
 		await get_tree().create_timer(3.0).timeout
 		get_tree().quit()
 
-# ---------------- overlay / hud ----------------
+# ---------------- overlay ----------------
 func _build_overlay() -> void:
 	overlay = CanvasLayer.new()
 	overlay.layer = 20
 	add_child(overlay)
 	Juice.register(player.cam, overlay)
 
-func _label(parent: Control, txt: String, size := 20, col := Color(1,1,1)) -> Label:
-	var l := Label.new()
-	l.text = txt
-	l.add_theme_font_size_override("font_size", size)
-	l.add_theme_color_override("font_color", col)
-	l.add_theme_color_override("font_outline_color", Color(0,0,0,0.9))
-	l.add_theme_constant_override("outline_size", 5)
-	parent.add_child(l)
-	return l
-
-func _build_hud() -> void:
-	hud = CanvasLayer.new()
-	hud.layer = 10
-	hud.visible = false
-	add_child(hud)
-	var root := Control.new()
-	root.set_anchors_preset(Control.PRESET_FULL_RECT)
-	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	hud.add_child(root)
-
-	# crosshair
-	var ch := Control.new()
-	ch.set_anchors_preset(Control.PRESET_CENTER)
-	root.add_child(ch)
-	for d in [Vector2(-10,0),Vector2(10,0),Vector2(0,-10),Vector2(0,10)]:
-		var r := ColorRect.new()
-		r.color = Color(0.9,1.0,1.0,0.85)
-		if d.x != 0:
-			r.size = Vector2(8,2); r.position = Vector2(d.x + (-8 if d.x<0 else 0), -1)
-		else:
-			r.size = Vector2(2,8); r.position = Vector2(-1, d.y + (-8 if d.y<0 else 0))
-		ch.add_child(r)
-	var dot := ColorRect.new(); dot.color = Color(1,1,1,0.9); dot.size = Vector2(3,3); dot.position = Vector2(-1.5,-1.5)
-	ch.add_child(dot)
-	h.hitmark = Label.new()
-	h.hitmark.text = "✕"
-	h.hitmark.add_theme_color_override("font_color", Color(1,0.3,0.3))
-	h.hitmark.add_theme_font_size_override("font_size", 30)
-	h.hitmark.position = Vector2(-10,-22)
-	h.hitmark.visible = false
-	ch.add_child(h.hitmark)
-
-	# top-center souls + score banner
-	var top := VBoxContainer.new()
-	top.set_anchors_preset(Control.PRESET_CENTER_TOP)
-	top.position = Vector2(-120, 14)
-	top.custom_minimum_size.x = 240
-	top.alignment = BoxContainer.ALIGNMENT_CENTER
-	root.add_child(top)
-	h.souls = _label(top, "✦ 0 Souls", 30, Color(0.7,0.9,1.0))
-	h.souls.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	h.objective = _label(top, "Enemy Guardian ▸ Walker", 16, Color(0.8,0.8,0.85))
-	h.objective.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-
-	# toast top-right
-	h.toast = _label(root, "", 18, Color(1,0.95,0.8))
-	h.toast.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-	h.toast.position = Vector2(-460, 18)
-	h.toast.custom_minimum_size = Vector2(440, 0)
-	h.toast.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	h.toast.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-
-	# bottom-left health
-	var hl := Control.new()
-	hl.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
-	hl.position = Vector2(26, -96)
-	root.add_child(hl)
-	h.hero_name = _label(hl, Data.HERO.name, 18, Color(0.7,0.9,1.0))
-	h.hero_name.position = Vector2(0,-26)
-	h.hpbar = _bar(hl, Vector2(360,26), Color(0.35,0.8,0.4))
-	h.hpbar.position = Vector2(0, 2)
-	h.shieldbar = _bar(hl, Vector2(360,26), Color(0.5,0.8,1.0))
-	h.shieldbar.position = Vector2(0, 2)
-	h.shieldbar.z_index = 1
-	h.hptext = _label(hl, "", 15); h.hptext.position = Vector2(8, 4)
-	h.hptext.z_index = 2
-
-	# bottom-center abilities
-	var ab := HBoxContainer.new()
-	ab.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
-	ab.position = Vector2(-220, -96)
-	ab.add_theme_constant_override("separation", 10)
-	root.add_child(ab)
-	h.abil = []
-	for i in 4:
-		var p := Panel.new()
-		p.custom_minimum_size = Vector2(84, 84)
-		var sb := StyleBoxFlat.new()
-		sb.bg_color = Color(0.08,0.09,0.13,0.9)
-		sb.border_color = Color(0.9,0.6,0.25) if i<3 else Color(1.0,0.4,0.2)
-		sb.set_border_width_all(2)
-		sb.set_corner_radius_all(6)
-		p.add_theme_stylebox_override("panel", sb)
-		ab.add_child(p)
-		var key := _label(p, Data.ABILITIES[i].key, 16, Color(1,1,1)); key.position = Vector2(6,2)
-		var nm := _label(p, Data.ABILITIES[i].name.split(" ")[0], 11, Color(0.85,0.85,0.9))
-		nm.position = Vector2(4, 64); nm.custom_minimum_size.x = 80
-		var cdl := _label(p, "", 26, Color(1,1,1)); cdl.position = Vector2(26, 26)
-		h.abil.append({"panel":p, "cd":cdl, "sb":sb})
-
-	# bottom-right ammo
-	var ar := Control.new()
-	ar.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	ar.position = Vector2(-180, -80)
-	root.add_child(ar)
-	h.ammo = _label(ar, "24 / 24", 30, Color(0.95,0.9,0.7))
-	h.ammolabel = _label(ar, "Cinder Repeater", 13, Color(0.7,0.7,0.75))
-	h.ammolabel.position = Vector2(0, 36)
-
-	# placeholder watermark
-	var wm := _label(root, "LANEBREAK — v0 prototype · PLACEHOLDER ART", 13, Color(1,1,1,0.4))
-	wm.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
-	wm.position = Vector2(26, -20)
-
-	# floating text layer uses overlay (Juice)
-
-func _bar(parent: Control, size: Vector2, col: Color) -> ProgressBar:
-	var pb := ProgressBar.new()
-	pb.custom_minimum_size = size
-	pb.size = size
-	pb.show_percentage = false
-	pb.max_value = 1.0
-	pb.value = 1.0
-	var bg := StyleBoxFlat.new(); bg.bg_color = Color(0,0,0,0.6); bg.set_corner_radius_all(4)
-	var fg := StyleBoxFlat.new(); fg.bg_color = col; fg.set_corner_radius_all(4)
-	pb.add_theme_stylebox_override("background", bg)
-	pb.add_theme_stylebox_override("fill", fg)
-	parent.add_child(pb)
-	return pb
-
-func hud_hitmark() -> void:
-	_hitmark_t = 0.12
-	if h.has("hitmark"): h.hitmark.visible = true
-
-func _refresh_hud() -> void:
-	if not hud or not is_instance_valid(player): return
-	h.souls.text = "✦ %d Souls" % player.souls
-	h.hpbar.value = clampf(player.hp/player.max_hp, 0, 1)
-	h.hptext.text = "%d / %d" % [int(player.hp), int(player.max_hp)]
-	var sh := clampf(player.shield/player.max_hp, 0, 1)
-	h.shieldbar.visible = player.shield > 1.0
-	h.shieldbar.value = sh
-	h.ammo.text = "%d / %d" % [player.ammo, player.gun_mag]
-
-func _update_hud_dynamic() -> void:
-	if not is_instance_valid(player): return
-	for i in 4:
-		var cd: float = player.ab_cd[i]
-		var a = h.abil[i]
-		if cd > 0.1:
-			a.cd.text = str(int(ceil(cd)))
-			a.panel.modulate = Color(0.5,0.5,0.55)
-		else:
-			a.cd.text = ""
-			a.panel.modulate = Color(1,1,1)
+func hud_hitmark(crit := false) -> void:
+	if hud: hud.hitmark(crit)
 
 func _toast(txt: String) -> void:
-	if not h.has("toast"): return
-	h.toast.text = txt
-	h.toast.modulate = Color(1,1,1,1)
-	var tw := create_tween()
-	tw.tween_interval(3.5)
-	tw.tween_property(h.toast, "modulate:a", 0.0, 1.0)
+	if hud: hud.toast(txt)
 
 func _floating_text(world: Vector3, txt: String, col: Color) -> void:
 	if not is_instance_valid(player.cam): return
 	if player.cam.is_position_behind(world): return
-	var l := Label.new()
-	l.text = txt
-	l.add_theme_font_size_override("font_size", 20)
-	l.add_theme_color_override("font_color", col)
-	l.add_theme_color_override("font_outline_color", Color(0,0,0,0.9))
-	l.add_theme_constant_override("outline_size", 5)
+	var l := GameHUD.label(overlay, txt, 20, col)
 	l.position = player.cam.unproject_position(world)
-	overlay.add_child(l)
 	var tw := create_tween()
 	tw.set_parallel(true)
-	tw.tween_property(l, "position", l.position + Vector2(0,-50), 0.9)
+	tw.tween_property(l, "position", l.position + Vector2(0, -50), 0.9)
 	tw.tween_property(l, "modulate:a", 0.0, 0.9).set_delay(0.4)
 	tw.chain().tween_callback(l.queue_free)
 
-# ---------------- menu / pause / shop / result ----------------
+# ---------------- menu / hero select ----------------
 func _build_menu() -> void:
 	menu = CanvasLayer.new()
 	menu.layer = 30
 	add_child(menu)
+	var r := Control.new(); r.set_anchors_preset(Control.PRESET_FULL_RECT); r.theme = GameHUD.make_theme()
+	menu.add_child(r)
 	var bg := ColorRect.new()
-	bg.color = Color(0.03,0.04,0.07,1)
+	bg.color = Color(0.03, 0.04, 0.07, 0.96)
 	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
-	menu.add_child(bg)
+	r.add_child(bg)
 	var v := VBoxContainer.new()
 	v.set_anchors_preset(Control.PRESET_CENTER)
-	v.position = Vector2(-220,-180)
-	v.custom_minimum_size.x = 440
+	v.position = Vector2(-560, -380)
+	v.custom_minimum_size.x = 1120
 	v.alignment = BoxContainer.ALIGNMENT_CENTER
 	v.add_theme_constant_override("separation", 14)
-	menu.add_child(v)
-	var title := _label(v, "LANEBREAK", 72, Color(0.6,0.85,1.0))
+	r.add_child(v)
+	var title := GameHUD.label(v, "LANEBREAK", 96, Color(0.55, 0.9, 1.0))
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	var sub := _label(v, "a lane shooter-MOBA · v0 vertical slice", 18, Color(0.7,0.7,0.8))
+	var sub := GameHUD.label(v, "third-person lane shooter · 2 lanes · 2v2 with bots · v1", 20, Color(0.7, 0.72, 0.8))
 	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	var sub2 := _label(v, "original working title · mechanics prototype · placeholder art", 13, Color(0.5,0.5,0.6))
-	sub2.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	v.add_child(Control.new())
-	var play := Button.new()
-	play.text = "▶  PLAY"
-	play.custom_minimum_size = Vector2(240, 56)
-	play.add_theme_font_size_override("font_size", 26)
-	play.pressed.connect(func(): _start_match())
-	var pc := CenterContainer.new(); pc.add_child(play); v.add_child(pc)
-	var controls := _label(v, "WASD move · Mouse aim · LMB fire · R reload · Shift sprint · Space jump\n1/2/3 abilities · 4 ultimate · B shop · Esc pause", 14, Color(0.6,0.65,0.75))
+	var pick := GameHUD.label(v, "CHOOSE YOUR HERO", 24, Color(1, 0.85, 0.5))
+	pick.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	var row := HBoxContainer.new(); row.alignment = BoxContainer.ALIGNMENT_CENTER; row.add_theme_constant_override("separation", 30)
+	v.add_child(row)
+	for id in Data.HERO_ORDER:
+		row.add_child(_hero_card(id))
+	var controls := GameHUD.label(v, "WASD move · Mouse aim · LMB fire · R reload · Shift dash (stamina) · Ctrl slide · Space jump / double jump\n1-3 abilities · 4 ultimate · Alt+1-4 upgrade · Z/X/V item actives · B shop · Esc pause", 15, Color(0.6, 0.65, 0.75))
 	controls.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+
+func _hero_card(id: String) -> Control:
+	var k := Data.hero(id)
+	var p := PanelContainer.new(); p.custom_minimum_size = Vector2(500, 0)
+	var sb := StyleBoxFlat.new(); sb.bg_color = Color(0.07, 0.08, 0.12, 0.95)
+	sb.border_color = k.color; sb.set_border_width_all(3); sb.set_corner_radius_all(8)
+	sb.content_margin_left = 18; sb.content_margin_right = 18; sb.content_margin_top = 14; sb.content_margin_bottom = 14
+	p.add_theme_stylebox_override("panel", sb)
+	var v := VBoxContainer.new(); v.add_theme_constant_override("separation", 6); p.add_child(v)
+	GameHUD.label(v, k.name.to_upper(), 40, k.color)
+	GameHUD.label(v, k.title, 18, Color(0.8, 0.8, 0.85))
+	GameHUD.label(v, k.blurb, 15, Color(0.75, 0.78, 0.85)).autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	GameHUD.label(v, "%d HP · %.1f m/s · %s (%d dmg × %.1f/s, %d mag)" % [int(k.max_health), k.move_speed, k.gun_name, int(k.gun_damage), k.gun_fire_rate, k.gun_mag], 14, Color(0.65, 0.9, 0.85))
+	for ab in k.abilities:
+		GameHUD.label(v, "%s  %s — %s" % [ab.key, ab.name, ab.desc], 14, Color(0.85, 0.85, 0.9)).autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	var b := Button.new(); b.text = "PLAY AS %s" % k.name.to_upper(); b.custom_minimum_size = Vector2(0, 52)
+	b.add_theme_font_size_override("font_size", 22)
+	b.pressed.connect(func(): choose_hero(id))
+	v.add_child(b)
+	return p
+
+func choose_hero(id: String) -> void:
+	picked_hero = id
+	player.set_hero(id)
+	_spawn_bots()
+	_start_match()
 
 func _show_menu() -> void:
 	state = S.MENU
@@ -552,104 +544,70 @@ func _show_menu() -> void:
 	Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 
 func _unhandled_input(event: InputEvent) -> void:
-	if demo: return
-	if event.is_action_pressed("pause") and state in [S.PLAY, S.PAUSE]:
-		_toggle_pause()
-	if event.is_action_pressed("shop") and state in [S.PLAY, S.SHOP]:
-		_toggle_shop()
+	if demo or selftest: return
+	if event.is_action_pressed("pause"):
+		if state == S.SHOP: close_panel()
+		elif state in [S.PLAY, S.PAUSE]: _toggle_pause()
+	if event.is_action_pressed("shop"):
+		if state == S.PLAY:
+			state = S.SHOP
+			get_tree().paused = true
+			Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+			hud.open_shop()
+		elif state == S.SHOP:
+			close_panel()
 
 func _toggle_pause() -> void:
 	if state == S.PLAY:
 		state = S.PAUSE
 		get_tree().paused = true
 		Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
-		_shop_or_pause_panel("PAUSED", false)
+		_panel = CanvasLayer.new(); _panel.layer = 28; add_child(_panel)
+		var r := Control.new(); r.set_anchors_preset(Control.PRESET_FULL_RECT); r.theme = hud.theme_; _panel.add_child(r)
+		var bg := ColorRect.new(); bg.color = Color(0.02, 0.03, 0.06, 0.8); bg.set_anchors_preset(Control.PRESET_FULL_RECT); r.add_child(bg)
+		var v := VBoxContainer.new(); v.set_anchors_preset(Control.PRESET_CENTER); v.position = Vector2(-200, -160); v.custom_minimum_size.x = 400
+		v.add_theme_constant_override("separation", 12); r.add_child(v)
+		GameHUD.label(v, "PAUSED", 48, Color(0.8, 0.9, 1.0)).horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		for bus in ["Music", "SFX"]:
+			var hb := HBoxContainer.new(); v.add_child(hb)
+			GameHUD.label(hb, bus, 18).custom_minimum_size.x = 90
+			var s := HSlider.new(); s.min_value = 0; s.max_value = 1; s.step = 0.05
+			s.value = db_to_linear(AudioServer.get_bus_volume_db(AudioServer.get_bus_index(bus)))
+			s.custom_minimum_size.x = 280
+			s.value_changed.connect(func(val): Audio.set_bus_volume(bus, val))
+			hb.add_child(s)
+		var b := Button.new(); b.text = "Resume (Esc)"; b.pressed.connect(close_panel); v.add_child(b)
+		var q := Button.new(); q.text = "Quit"; q.pressed.connect(func(): get_tree().quit()); v.add_child(q)
 	elif state == S.PAUSE:
-		_close_panel()
+		close_panel()
 
-func _toggle_shop() -> void:
-	if state == S.PLAY:
-		state = S.SHOP
-		get_tree().paused = true
-		Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
-		_shop_or_pause_panel("CURIOSITY SHOP", true)
-	elif state == S.SHOP:
-		_close_panel()
-
-var _panel: CanvasLayer
-
-func _shop_or_pause_panel(title: String, is_shop: bool) -> void:
-	_close_panel()
-	_panel = CanvasLayer.new(); _panel.layer = 28; add_child(_panel)
-	var bg := ColorRect.new(); bg.color = Color(0.02,0.03,0.06,0.82)
-	bg.set_anchors_preset(Control.PRESET_FULL_RECT); _panel.add_child(bg)
-	var v := VBoxContainer.new()
-	v.set_anchors_preset(Control.PRESET_CENTER)
-	v.position = Vector2(-320, -230); v.custom_minimum_size = Vector2(640, 0)
-	v.add_theme_constant_override("separation", 8)
-	_panel.add_child(v)
-	var t := _label(v, title, 40, Color(0.8,0.7,1.0)); t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	if is_shop:
-		var sl := _label(v, "✦ %d Souls — buy items to modify your stats" % player.souls, 18, Color(0.7,0.9,1.0))
-		sl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		var grid := GridContainer.new(); grid.columns = 3; grid.add_theme_constant_override("h_separation", 10); grid.add_theme_constant_override("v_separation", 10)
-		var gc := CenterContainer.new(); gc.add_child(grid); v.add_child(gc)
-		for item in Data.ITEMS:
-			grid.add_child(_shop_card(item))
-	var cont := Button.new()
-	cont.text = "Resume (B / Esc)"
-	cont.custom_minimum_size = Vector2(200, 44)
-	cont.pressed.connect(_close_panel)
-	var cc := CenterContainer.new(); cc.add_child(cont); v.add_child(cc)
-
-func _shop_card(item: Dictionary) -> Control:
-	var owned := item in player.items_owned
-	var p := Panel.new(); p.custom_minimum_size = Vector2(200, 120)
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.08,0.09,0.13,0.95)
-	sb.border_color = Data.cat_color(item.cat); sb.set_border_width_all(2); sb.set_corner_radius_all(6)
-	p.add_theme_stylebox_override("panel", sb)
-	var v := VBoxContainer.new(); v.position = Vector2(8,6); v.custom_minimum_size = Vector2(184,0)
-	p.add_child(v)
-	_label(v, item.cat.to_upper(), 12, Data.cat_color(item.cat))
-	_label(v, item.name, 17, Color(1,1,1))
-	_label(v, item.blurb, 13, Color(0.75,0.78,0.85))
-	var b := Button.new()
-	b.text = ("OWNED" if owned else "Buy ✦%d" % item.cost)
-	b.disabled = owned or player.souls < item.cost
-	b.custom_minimum_size = Vector2(184, 30)
-	b.pressed.connect(func():
-		if player.buy_item(item):
-			_toast("Bought %s" % item.name)
-			_close_panel(); _shop_or_pause_panel("CURIOSITY SHOP", true))
-	v.add_child(b)
-	return p
-
-func _close_panel() -> void:
+func close_panel() -> void:
 	if _panel and is_instance_valid(_panel):
 		_panel.queue_free()
 		_panel = null
+	hud.close_shop()
 	if state in [S.PAUSE, S.SHOP]:
 		state = S.PLAY
 		get_tree().paused = false
+		hud.refresh_items()
 		if not demo:
 			Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
 
 func _show_result(win: bool) -> void:
 	Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 	var cl := CanvasLayer.new(); cl.layer = 35; add_child(cl)
-	var bg := ColorRect.new(); bg.color = Color(0.02,0.03,0.06,0.9); bg.set_anchors_preset(Control.PRESET_FULL_RECT); cl.add_child(bg)
-	var v := VBoxContainer.new(); v.set_anchors_preset(Control.PRESET_CENTER); v.position = Vector2(-240,-120); v.custom_minimum_size.x = 480
+	var bg := ColorRect.new(); bg.color = Color(0.02, 0.03, 0.06, 0.88); bg.set_anchors_preset(Control.PRESET_FULL_RECT); cl.add_child(bg)
+	var v := VBoxContainer.new(); v.set_anchors_preset(Control.PRESET_CENTER); v.position = Vector2(-300, -120); v.custom_minimum_size.x = 600
 	v.alignment = BoxContainer.ALIGNMENT_CENTER; cl.add_child(v)
-	var t := _label(v, "VICTORY" if win else "DEFEAT", 72, Color(0.5,0.9,0.6) if win else Color(1,0.4,0.4))
+	var t := GameHUD.label(v, "VICTORY" if win else "DEFEAT", 80, Color(0.5, 0.9, 0.6) if win else Color(1, 0.4, 0.4))
 	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	var st := _label(v, "Souls: %d   ·   Creeps: %d (secured %d)   ·   Hero kills tracked" % [player.souls, creep_kills, secured], 18, Color(0.8,0.8,0.85))
+	var st := GameHUD.label(v, "%d:%02d · Kills %d–%d · You %d/%d · Souls earned %d · Orbs secured %d" % [int(match_time) / 60, int(match_time) % 60, team_kills[0], team_kills[1], player.kills, player.deaths, player.souls_earned, secured], 18, Color(0.8, 0.8, 0.85))
 	st.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 
-# ---------------- demo autopilot ----------------
+# ---------------- demo autopilot (clip recording + smoke test) ----------------
 func _demo_step(delta: float) -> void:
 	demo_t += delta
-	if demo_t > 32.0:
+	if demo_t > 40.0:
 		print("[demo] reached end, quitting")
 		get_tree().quit()
 		return
@@ -657,89 +615,147 @@ func _demo_step(delta: float) -> void:
 	if not p.alive:
 		p.want_fire = false; p.want_move = Vector3.ZERO
 		return
-	# find nearest enemy + nearest orb
+	var lx: float = Data.LANES[0]
 	var tgt = _nearest_enemy()
 	var orb = _nearest_orb()
-	var aim_node = orb if orb else tgt
 	var aim_pos := Vector3.ZERO
+	var has_aim := false
 	if orb:
-		aim_pos = orb.global_position
+		aim_pos = orb.global_position; has_aim = true
 	elif tgt:
-		aim_pos = tgt.global_position + Vector3(0, 1.0, 0)
-	# prefer the enemy Guardian when we are close and it is attackable (creeps pushing it)
-	if is_instance_valid(red_guardian) and red_guardian.alive and not red_guardian._protected_from_hero() and p.global_position.distance_to(red_guardian.global_position) < 26.0:
-		aim_node = red_guardian
-		aim_pos = red_guardian.global_position + Vector3(0, 2.5, 0)
-	elif is_instance_valid(red_walker) and red_walker.alive and not red_walker._protected_from_hero() and not (is_instance_valid(red_guardian) and red_guardian.alive) and p.global_position.distance_to(red_walker.global_position) < 26.0:
-		aim_node = red_walker
-		aim_pos = red_walker.global_position + Vector3(0, 3.0, 0)
-	if aim_node:
-		var pivot := p.global_position + Vector3(0, 1.5, 0)
+		aim_pos = tgt.global_position + Vector3(0, 1.0 if not tgt.is_in_group("tower") else 3.0, 0); has_aim = true
+	if has_aim:
+		var pivot := p.cam.global_position
 		var dir := (aim_pos - pivot)
 		var horiz := Vector2(dir.x, dir.z).length()
 		var yaw := atan2(-dir.x, -dir.z)
-		var pitch := -atan2(dir.y, max(0.1,horiz))
-		p.set_look(yaw, clampf(pitch, -1.2, 0.5))
-		var d := p.global_position.distance_to(aim_pos)
-		p.want_fire = d < p.gun_range
+		var pitch := atan2(dir.y, max(0.1, horiz))
+		p.set_look(lerp_angle(p.yaw, yaw, 0.25), lerpf(p.pitch, clampf(pitch, -1.0, 0.5), 0.25))
+		p.want_fire = p.global_position.distance_to(aim_pos) < p.gun_range
 	else:
 		p.want_fire = false
-
-	# movement: advance steadily down lane centre toward the enemy towers
-	var push_z: float = clampf(20.0 - demo_t*0.95, -8.0, 20.0)
-	var dest := Vector3(0, 0, push_z)
-	if tgt and tgt.is_in_group("hero") and p.global_position.distance_to(tgt.global_position) < 9.0:
-		dest = p.global_position + (p.global_position - tgt.global_position).normalized()*5.0
+		p.set_look(lerp_angle(p.yaw, 0.0, 0.1), lerpf(p.pitch, -0.05, 0.1))
+	var push_z: float = clampf(36.0 - demo_t * 1.4, -6.0, 36.0)
+	var dest := Vector3(lx, 0, push_z)
+	if tgt and tgt.is_in_group("hero") and p.global_position.distance_to(tgt.global_position) < 8.0:
+		dest = p.global_position + (p.global_position - tgt.global_position).normalized() * 5.0
 	var mv := dest - p.global_position
 	mv.y = 0
-	if mv.length() < 0.6:
-		p.want_move = Vector3.ZERO
-	else:
-		p.want_move = mv.normalized()
-
-	# scripted beats
-	if demo_t > 7 and demo_phase == 0:
-		demo_phase = 1; p.try_ability(0)                 # Emberdash
-	elif demo_t > 11 and demo_phase == 1:
-		demo_phase = 2; p.try_ability(1)                 # Cinderbloom
-	elif demo_t > 15 and demo_phase == 2:
-		demo_phase = 3
-		# buy a few items to show the shop effect
-		for id in ["w1","v1","s1"]:
-			for it in Data.ITEMS:
-				if it.id == id: player.buy_item(it)
-		_toast("Shopped: Scrapshot + Ironhide + Hexfocus")
-	elif demo_t > 19 and demo_phase == 3:
-		demo_phase = 4; p.try_ability(2)                 # Ashward
-	elif demo_t > 26 and demo_phase == 4:
-		demo_phase = 5; p.try_ability(3)                 # Pyreclaim ult
-	elif demo_t > 33 and demo_phase == 5:
-		demo_phase = 6; p.try_ability(0)
-	elif demo_t > 40 and demo_phase == 6:
-		demo_phase = 7; p.try_ability(1)
-	# reload when empty handled in player; force occasional reload
+	p.want_move = mv.normalized() if mv.length() > 0.6 else Vector3.ZERO
+	p.want_slide = demo_t > 3.0 and demo_t < 3.9
+	if demo_t > 1.6 and demo_phase == 0:
+		demo_phase = 1; p.want_dash = true                       # stamina dash
+	elif demo_t > 1.75 and demo_phase == 1:
+		demo_phase = 2; p.want_jump = true                       # dash-jump
+	elif demo_t > 6 and demo_phase == 2:
+		demo_phase = 3; p.try_ability(0)
+	elif demo_t > 10 and demo_phase == 3:
+		demo_phase = 4; p.try_ability(1)
+	elif demo_t > 13 and demo_phase == 4:
+		demo_phase = 5
+		for id in ["w1", "v1", "s1"]:
+			p.buy_item(Data.item(id))
+		p.add_souls(1500)
+		p.upgrade_ability(1); p.upgrade_ability(0)
+		hud.refresh_items()
+		_toast("Bought Scrapshot + Ironhide + Hexfocus · upgraded abilities")
+	elif demo_t > 17 and demo_phase == 5:
+		demo_phase = 6; p.try_ability(2)
+	elif demo_t > 24 and demo_phase == 6:
+		demo_phase = 7; p.try_ability(3)
+	elif demo_t > 30 and demo_phase == 7:
+		demo_phase = 8; p.try_ability(1)
 	if p.ammo == 0 and not p._reloading:
 		p.start_reload()
-	# periodic log
 	_last_log += delta
 	if _last_log > 2.0:
 		_last_log = 0.0
-		print("[demo] t=%.1f phase=%d souls=%d hp=%.0f kills=%d pos_z=%.1f bot_hp=%.0f" % [demo_t, demo_phase, p.souls, p.hp, creep_kills, p.global_position.z, bot.hp if is_instance_valid(bot) else -1])
+		print("[demo] t=%.1f phase=%d souls=%d hp=%.0f ap=%d lvl=%s kills=%d pos=(%.1f,%.1f) heroes_alive=%d creeps=%d" % [demo_t, demo_phase, p.souls, p.hp, p.ap, str(p.ab_level), creep_kills, p.global_position.x, p.global_position.z, all_heroes().filter(func(x): return x.alive).size(), get_tree().get_nodes_in_group("creep").size()])
 
 func _nearest_enemy():
-	var best = null; var bd := 70.0
-	for g in ["creep","hero","tower"]:
+	var best = null; var bd := 50.0
+	for g in ["creep", "hero", "tower"]:
 		for u in get_tree().get_nodes_in_group(g):
-			if not is_instance_valid(u) or u.get("team") == Data.BLUE or not u.get("alive"): continue
-			# skip protected towers for aiming until exposed/creeps present
+			if not is_instance_valid(u) or u.get("team") != Data.RED or u.get("alive") == false: continue
+			if g == "tower" and u._protected_from_hero(): continue
 			var d := player.global_position.distance_to(u.global_position)
 			if d < bd: bd = d; best = u
 	return best
 
 func _nearest_orb():
-	var best = null; var bd := 32.0
+	var best = null; var bd := 30.0
 	for o in get_tree().get_nodes_in_group("orb"):
 		if not is_instance_valid(o): continue
 		var d := player.global_position.distance_to(o.global_position)
 		if d < bd: bd = d; best = o
 	return best
+
+# ---------------- self-test (headless, prints PASS/FAIL) ----------------
+func _check(name: String, ok: bool, results: Array) -> void:
+	results.append(ok)
+	print("[selftest] %s %s" % ["PASS" if ok else "FAIL", name])
+
+func _run_selftest() -> void:
+	_start_match()
+	await get_tree().create_timer(0.5).timeout
+	var R: Array = []
+	var p := player
+	# heroes + abilities
+	for id in Data.HERO_ORDER:
+		p.set_hero(id)
+		await get_tree().physics_frame
+		var ok := true
+		for i in 4:
+			p.ab_cd[i] = 0.0
+			ok = ok and p.try_ability(i) and p.ab_cd[i] > 0.0
+		_check("hero %s: 4 abilities fire + go on cooldown" % id, ok, R)
+	p.set_hero("vess")
+	await get_tree().physics_frame
+	# items
+	p.souls = 20000
+	var d0 := p.gun_damage
+	_check("buy tier-3 weapon item raises gun damage", p.buy_item(Data.item("w5")) and p.gun_damage > d0 * 1.3, R)
+	var hp0 := p.max_hp
+	_check("buy vitality item raises max health", p.buy_item(Data.item("v1")) and p.max_hp > hp0, R)
+	_check("buy active item + use it (Z)", p.buy_item(Data.item("v2")) and p.use_active(0), R)
+	_check("item cost tiers are 800/1600/3200", Data.ITEMS.all(func(it): return it.cost == [0, 800, 1600, 3200][it.tier]), R)
+	# ability points
+	p.add_souls(1000)
+	var ap0 := p.ap
+	_check("earning souls grants ability points", ap0 >= 2, R)
+	_check("spend AP to upgrade ability 1", p.upgrade_ability(0) and p.ab_level[0] == 1 and p.ap == ap0 - 1, R)
+	# movement: dash costs stamina
+	p.stamina = 3.0
+	p.want_dash = true; p.bot_mode = true
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	_check("dash spends one stamina pip", p.stamina < 2.2, R)
+	p.bot_mode = false
+	# jungle
+	var neutrals := get_tree().get_nodes_in_group("creep").filter(func(c): return c.neutral)
+	_check("jungle camps spawned (%d creatures)" % neutrals.size(), neutrals.size() == 4, R)
+	var souls0 := p.souls
+	if neutrals.size() > 0:
+		neutrals[0].take_damage(9999, Data.BLUE, false, neutrals[0].global_position)
+		await get_tree().physics_frame
+		var orbs := get_tree().get_nodes_in_group("orb")
+		if orbs.size() > 0: orbs[0].secure(p)
+		_check("killing a jungle creature drops a %d-soul orb" % Data.SOUL_JUNGLE, p.souls - souls0 == Data.SOUL_JUNGLE, R)
+	# patron
+	var pr: Tower = patrons[Data.RED]
+	_check("enemy Patron locked while both Walkers stand", patron_locked(Data.RED), R)
+	var php := pr.hp
+	pr.take_damage(500, Data.BLUE, false, pr.global_position)
+	_check("locked Patron takes no damage", pr.hp == php, R)
+	var w: Tower = towers["%d:Walker:0" % Data.RED]
+	w.hp = 1.0
+	w.take_damage(10, Data.BLUE, false, w.global_position)
+	await get_tree().physics_frame
+	_check("Walker down unlocks the Patron", not patron_locked(Data.RED), R)
+	pr.take_damage(pr.max_hp + 10, Data.BLUE, false, pr.global_position)
+	await get_tree().physics_frame
+	_check("destroying the Patron wins the match", state == S.OVER, R)
+	_check("4 heroes in match (player + 3 bots)", all_heroes().size() == 4, R)
+	var passed := R.filter(func(x): return x).size()
+	print("[selftest] RESULT %d/%d passed" % [passed, R.size()])
+	get_tree().quit(0 if passed == R.size() else 1)

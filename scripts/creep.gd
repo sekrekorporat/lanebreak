@@ -1,6 +1,7 @@
 extends CharacterBody3D
 class_name Creep
-# LANEBREAK — lane trooper. Marches toward the enemy base, fights the nearest enemy, drops a Soul Orb.
+# LANEBREAK — lane trooper (marches its lane, fights the nearest enemy, drops a Soul Orb)
+# and jungle creature (team NEUTRAL: stays at its camp, only fights whoever hits it, leashes home).
 
 const WORLD := 1
 const UNIT := 2
@@ -16,14 +17,23 @@ var atk_dmg := 18.0
 var atk_cd := 1.0
 var _atk_t := 0.0
 var lane_dir := Vector3.FORWARD
+var lane_x := 0.0
+var neutral := false
+var home := Vector3.ZERO
+var aggro = null
+var _model: CharModel
 var _bar_fill: MeshInstance3D
 var _mesh: MeshInstance3D
 
-func setup(t: int, is_ranged: bool, dir: Vector3) -> void:
+func setup(t: int, is_ranged: bool, dir: Vector3, lx := 0.0) -> void:
 	team = t
 	ranged = is_ranged
 	lane_dir = dir.normalized()
-	if ranged:
+	lane_x = lx
+	neutral = t == Data.NEUTRAL
+	if neutral:
+		max_hp = 340.0; hp = 340.0; atk_range = 2.6; atk_dmg = 34.0; atk_cd = 1.2; speed = 5.0
+	elif ranged:
 		max_hp = 70.0; hp = 70.0; atk_range = 9.0; atk_dmg = 14.0; atk_cd = 1.5; speed = 4.4
 	else:
 		max_hp = 100.0; hp = 100.0; atk_range = 2.3; atk_dmg = 20.0; atk_cd = 1.0; speed = 4.8
@@ -38,22 +48,14 @@ func _ready() -> void:
 	cap.radius = 0.4; cap.height = 1.3
 	cs.shape = cap; cs.position.y = 0.65
 	add_child(cs)
-	_mesh = MeshInstance3D.new()
-	if ranged:
-		var bm := BoxMesh.new(); bm.size = Vector3(0.7,1.3,0.7)
-		_mesh.mesh = bm
-	else:
-		var cm := CapsuleMesh.new(); cm.radius = 0.4; cm.height = 1.3
-		_mesh.mesh = cm
-	_mesh.position.y = 0.65
-	var m := StandardMaterial3D.new()
 	var c := Data.team_color(team)
-	m.albedo_color = c.darkened(0.15)
-	m.roughness = 0.7
-	m.emission_enabled = true
-	m.emission = c * 0.2
-	_mesh.material_override = m
-	add_child(_mesh)
+	_model = CharModel.new()
+	add_child(_model)
+	var sc := 1.05 if neutral else 0.72
+	_model.build(c.darkened(0.35) if not neutral else Color(0.45, 0.4, 0.3), c, c, sc, ranged, 0.4)
+	if neutral:
+		home = global_position
+		_model.style = "zombie"
 	_build_bar()
 
 func _build_bar() -> void:
@@ -87,7 +89,15 @@ func _physics_process(delta: float) -> void:
 	if _atk_t > 0.0:
 		_atk_t -= delta
 	var tgt = _find_target()
-	var moving := true
+	var moving := not neutral
+	if neutral:
+		if aggro and (not is_instance_valid(aggro) or aggro.get("alive") == false or global_position.distance_to(home) > 14.0):
+			aggro = null
+		tgt = aggro
+		if tgt == null and global_position.distance_to(home) > 1.0:
+			moving = true
+		elif tgt:
+			moving = true
 	if tgt and global_position.distance_to(tgt.global_position) <= atk_range + 0.4:
 		moving = false
 		look_at_flat(tgt.global_position)
@@ -95,9 +105,16 @@ func _physics_process(delta: float) -> void:
 			_attack(tgt)
 	if moving:
 		var dir := lane_dir
-		# steer back toward lane center (x=0)
-		dir.x += clampf(-global_position.x * 0.06, -0.5, 0.5)
+		# steer back toward the lane centre
+		var lx := lane_x
+		# past the enemy Walkers: converge on the enemy Patron at the base centre
+		if (team == Data.BLUE and global_position.z < -40.0) or (team == Data.RED and global_position.z > 40.0):
+			lx = 0.0
+		dir.x += clampf((lx - global_position.x) * 0.08, -0.7, 0.7)
 		dir = dir.normalized()
+		if neutral and tgt == null:
+			dir = (home - global_position); dir.y = 0; dir = dir.normalized()
+			if global_position.distance_to(home) < 1.0: hp = min(max_hp, hp + 60 * delta)
 		if tgt:
 			dir = (tgt.global_position - global_position).normalized()
 			dir.y = 0
@@ -111,19 +128,23 @@ func _physics_process(delta: float) -> void:
 	else:
 		velocity.y = 0
 	move_and_slide()
+	if _model:
+		var hs := Vector2(velocity.x, velocity.z).length()
+		if hs > 0.3: look_at_flat(global_position + Vector3(velocity.x, 0, velocity.z))
+		_model.locomotion(hs, true, false, 99.0, not moving)
 
 func look_at_flat(p: Vector3) -> void:
 	var f := p - global_position
 	f.y = 0
 	if f.length() > 0.05:
-		rotation.y = atan2(f.x, f.z)
+		rotation.y = atan2(-f.x, -f.z)
 
 func _find_target():
 	var best = null
 	var bd := 12.0
 	for u in get_tree().get_nodes_in_group("unit"):
 		if not is_instance_valid(u) or u == self: continue
-		if u.get("team") == team: continue
+		if u.get("team") == team or u.get("team") == Data.NEUTRAL: continue
 		if u.get("alive") == false: continue
 		var d := global_position.distance_to(u.global_position)
 		if d < bd:
@@ -148,11 +169,14 @@ func _attack(tgt) -> void:
 		if tgt.has_method("take_damage"):
 			tgt.take_damage(atk_dmg, team, false, tgt.global_position)
 		Audio.play("hit", -18.0, 0.8)
+		if _model: _model.one_shot("Punch_Jab" if not neutral else "Zombie_Scratch", 0.5)
 
 func take_damage(amount: float, from_team: int, crit := false, hit_pos := Vector3.ZERO) -> void:
 	if not alive or from_team == team:
 		return
 	hp -= amount
+	if neutral and aggro == null:
+		aggro = _attacker_of(from_team, hit_pos)
 	Juice.damage_number(global_position + Vector3(0,1.9,0), amount, Color(1,0.85,0.5), crit)
 	if _bar_fill:
 		var r := clampf(hp/max_hp, 0, 1)
@@ -165,8 +189,23 @@ func _die(from_team: int, last_hit: bool) -> void:
 	alive = false
 	Audio.play("hit", -10.0, 0.6)
 	# enemy creeps dying for the player's team drop a collectable Soul Orb
-	if team == Data.RED:
+	if team == Data.RED or neutral:
 		var orb = preload("res://scripts/soul_orb.gd").new()
+		if neutral:
+			orb.amount_hit = Data.SOUL_JUNGLE
+			orb.amount_passive = int(Data.SOUL_JUNGLE * 0.5)
 		get_tree().current_scene.add_child(orb)
 		orb.global_position = global_position + Vector3(0, 1.0, 0)
+	var main = get_node_or_null("/root/Main")
+	if main and main.has_method("on_creep_died"):
+		main.on_creep_died(self, from_team)
 	queue_free()
+
+func _attacker_of(from_team: int, _p: Vector3):
+	var best = null
+	var bd := 60.0
+	for h in get_tree().get_nodes_in_group("hero"):
+		if is_instance_valid(h) and h.get("team") == from_team and h.get("alive") != false:
+			var d := global_position.distance_to(h.global_position)
+			if d < bd: bd = d; best = h
+	return best

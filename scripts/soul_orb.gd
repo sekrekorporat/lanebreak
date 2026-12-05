@@ -3,6 +3,8 @@ extends Area3D
 
 const ORB := 4
 var _life := 4.0
+var amount_hit := Data.SOUL_LASTHIT
+var amount_passive := Data.SOUL_PASSIVE
 var _secured := false
 var _mesh: MeshInstance3D
 
@@ -37,12 +39,12 @@ func _process(delta: float) -> void:
 	if _mesh:
 		_mesh.rotation.y += delta * 3.0
 	if _life <= 0.0 and not _secured:
-		_grant(Data.SOUL_PASSIVE, false)
+		_grant(amount_passive, false)
 
 func secure(hero) -> void:
 	if _secured:
 		return
-	_grant(Data.SOUL_LASTHIT, true)
+	_grant(amount_hit, true)
 
 func _grant(amount: int, lasthit: bool) -> void:
 	_secured = true

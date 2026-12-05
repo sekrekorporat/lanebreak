@@ -1,61 +1,124 @@
 extends Node
-# LANEBREAK — global data: teams, hero kit, item shop. All names ORIGINAL (placeholder).
+# LANEBREAK — global data: teams, heroes, items, map layout. All names ORIGINAL.
 
 # Teams
-const BLUE := 0   # player team (the "Covenant")
-const RED  := 1   # enemy team (the "Hollow")
+const BLUE := 0      # player team (the "Covenant")
+const RED  := 1      # enemy team (the "Hollow")
+const NEUTRAL := 2   # jungle camps
 
 func enemy_of(team:int) -> int:
 	return RED if team == BLUE else BLUE
 
 func team_color(team:int) -> Color:
+	if team == NEUTRAL: return Color(0.85, 0.8, 0.55)
 	return Color(0.35, 0.7, 1.0) if team == BLUE else Color(1.0, 0.4, 0.35)
 
-# Lane geometry: the lane runs along +Z (blue base) to -Z (red base).
-const BLUE_BASE_Z := 46.0
-const RED_BASE_Z := -46.0
-const LANE_HALF_WIDTH := 5.0
+func team_name(team:int) -> String:
+	return "Covenant" if team == BLUE else "Hollow"
 
-# Hero kit — ORIGINAL hero "WARDEN VESS, the Ashbinder" (not a Valve hero).
-const HERO := {
-	"name": "Vess, the Ashbinder",
-	"max_health": 620.0,
-	"health_regen": 5.0,
-	"move_speed": 7.2,
-	"sprint_mult": 1.34,
-	"gun_name": "Cinder Repeater",
-	"gun_damage": 26.0,
-	"gun_fire_rate": 7.5,     # shots/sec
-	"gun_mag": 24,
-	"gun_reload": 1.6,
-	"gun_range": 60.0,
-	"gun_spread": 0.012,
+# ---------------- map ----------------
+# Two lanes run along Z: blue base at +Z, red base at -Z. Jungle between them.
+const BLUE_BASE_Z := 50.0
+const RED_BASE_Z := -50.0
+const LANES := [-15.0, 15.0]          # lane centre X: 0 = "Left lane", 1 = "Right lane"
+const LANE_NAMES := ["Left", "Right"]
+const LANE_HALF_WIDTH := 4.5
+const GUARDIAN_Z := 22.0
+const WALKER_Z := 37.0
+const PATRON_Z := 52.0
+const JUNGLE_CAMPS := [Vector3(0, 0, 9), Vector3(0, 0, -9)]
+
+func base_z(team:int) -> float:
+	return BLUE_BASE_Z if team == BLUE else RED_BASE_Z
+
+# ---------------- heroes ----------------
+# Both kits are original. "kit" ids are dispatched in player.gd / bot_hero.gd.
+const HEROES := {
+	"vess": {
+		"id": "vess", "name": "Vess", "title": "the Ashbinder",
+		"blurb": "Close-range fire brawler. Dash in, burn the lane, erupt.",
+		"color": Color(0.95, 0.45, 0.18), "accent": Color(0.25, 0.12, 0.08),
+		"max_health": 640.0, "health_regen": 4.0, "move_speed": 6.8, "stamina": 3,
+		"gun_name": "Cinder Repeater", "gun_damage": 24.0, "gun_fire_rate": 7.5,
+		"gun_mag": 26, "gun_reload": 1.6, "gun_range": 55.0, "gun_spread": 0.014,
+		"abilities": [
+			{"key":"1","name":"Emberdash","cd":8.0,"desc":"Dash forward, leaving a burning trail.",
+				"up":["+30% trail damage","-25% cooldown","Trail lasts twice as long, dash goes further"]},
+			{"key":"2","name":"Cinderbloom","cd":10.0,"desc":"Lob an ember that bursts into a fire pool.",
+				"up":["+30% burst damage","-25% cooldown","+60% radius and damage"]},
+			{"key":"3","name":"Ashward","cd":16.0,"desc":"Gain a shield and 40% bonus move speed.",
+				"up":["+30% shield","-25% cooldown","Shield also heals you for 40% of its value"]},
+			{"key":"4","name":"Pyreclaim","cd":75.0,"desc":"ULTIMATE: erupt a ring of fire; heavy damage and knock-back.",
+				"up":["+30% damage","-25% cooldown","Leaves a 4 s fire ring behind"]},
+		],
+	},
+	"sable": {
+		"id": "sable", "name": "Sable", "title": "the Stormwright",
+		"blurb": "Long-range storm caller. Heavy rifle, blink, chain lightning.",
+		"color": Color(0.35, 0.85, 0.95), "accent": Color(0.12, 0.1, 0.25),
+		"max_health": 560.0, "health_regen": 3.5, "move_speed": 7.0, "stamina": 3,
+		"gun_name": "Tempest Longrifle", "gun_damage": 46.0, "gun_fire_rate": 3.0,
+		"gun_mag": 12, "gun_reload": 2.0, "gun_range": 80.0, "gun_spread": 0.004,
+		"abilities": [
+			{"key":"1","name":"Arc Step","cd":9.0,"desc":"Blink 9 m where you aim; shock enemies where you land.",
+				"up":["+30% shock damage","-25% cooldown","Blink twice as far"]},
+			{"key":"2","name":"Chain Spark","cd":8.0,"desc":"A bolt that jumps between up to 4 enemies.",
+				"up":["+30% damage","-25% cooldown","Jumps to 7 enemies"]},
+			{"key":"3","name":"Capacitor","cd":14.0,"desc":"For 5 s: +40% fire rate and shots add spirit damage.",
+				"up":["+30% bonus damage","-25% cooldown","Lasts 8 s"]},
+			{"key":"4","name":"Thunderhead","cd":70.0,"desc":"ULTIMATE: a storm cell strikes every enemy near your aim 6 times.",
+				"up":["+30% damage","-25% cooldown","Radius +50%"]},
+		],
+	},
 }
+const HERO_ORDER := ["vess", "sable"]
 
-# Abilities (1/2/3) + ultimate (4). Original kit.
-const ABILITIES := [
-	{"key":"1","name":"Emberdash","cd":6.0,"desc":"Dash forward, leaving a burning trail."},
-	{"key":"2","name":"Cinderbloom","cd":9.0,"desc":"Lob an ember that bursts, damaging an area."},
-	{"key":"3","name":"Ashward","cd":14.0,"desc":"Gain a shield and 40% bonus move speed."},
-	{"key":"4","name":"Pyreclaim (ULT)","cd":70.0,"desc":"Erupt a ring of fire around you; heavy damage + knock."},
-]
+# ability upgrade costs (ability points) per tier, Deadlock-style 1 / 2 / 5
+const AP_COST := [1, 2, 5]
+# total souls EARNED at which you gain an ability point (power increase)
+const AP_THRESHOLDS := [400, 900, 1500, 2200, 3000, 3900, 4900, 6000, 7200, 8500, 9900, 11400]
 
-# Shop — original item names across Weapon / Vitality / Spirit.
-# effect keys modify player stats (see player.apply_items()).
+# Old name kept for code that still reads Data.HERO / Data.ABILITIES (bots, menus)
+var HERO: Dictionary = HEROES["vess"]
+var ABILITIES: Array = HEROES["vess"].abilities
+
+func hero(id:String) -> Dictionary:
+	return HEROES.get(id, HEROES["vess"])
+
+# ---------------- items ----------------
+# Three categories, three tiers (800 / 1600 / 3200 Souls). "active" items get the
+# next free key of Z / X / C. effect keys are read by player.apply_items().
 const ITEMS := [
-	# Weapon (amber)
-	{"id":"w1","cat":"Weapon","name":"Scrapshot Rounds","cost":500,"effect":{"gun_damage_pct":0.22},"blurb":"+22% weapon damage"},
-	{"id":"w2","cat":"Weapon","name":"Fastcycle Bolt","cost":1250,"effect":{"fire_rate_pct":0.25},"blurb":"+25% fire rate"},
-	{"id":"w3","cat":"Weapon","name":"Deepdrum Magazine","cost":1250,"effect":{"mag_add":14},"blurb":"+14 ammo"},
-	# Vitality (green)
-	{"id":"v1","cat":"Vitality","name":"Ironhide Plate","cost":500,"effect":{"max_health_add":250.0},"blurb":"+250 health"},
-	{"id":"v2","cat":"Vitality","name":"Quickblood","cost":1250,"effect":{"regen_add":12.0},"blurb":"+12 health regen"},
-	{"id":"v3","cat":"Vitality","name":"Striderunes","cost":500,"effect":{"move_speed_add":1.1},"blurb":"+1.1 move speed"},
-	# Spirit (violet)
-	{"id":"s1","cat":"Spirit","name":"Hexfocus","cost":1250,"effect":{"spirit_pct":0.30},"blurb":"+30% ability power"},
-	{"id":"s2","cat":"Spirit","name":"Chillbrand","cost":1600,"effect":{"lifesteal":0.12},"blurb":"12% weapon lifesteal"},
-	{"id":"s3","cat":"Spirit","name":"Emberwell","cost":1600,"effect":{"cdr":0.22},"blurb":"-22% ability cooldowns"},
+	# --- Weapon (amber) ---
+	{"id":"w1","cat":"Weapon","tier":1,"name":"Scrapshot Rounds","cost":800,"effect":{"gun_damage_pct":0.18},"blurb":"+18% weapon damage"},
+	{"id":"w2","cat":"Weapon","tier":1,"name":"Quickcycle Spring","cost":800,"effect":{"fire_rate_pct":0.15,"reload_pct":-0.15},"blurb":"+15% fire rate, 15% faster reload"},
+	{"id":"w3","cat":"Weapon","tier":2,"name":"Deepdrum Magazine","cost":1600,"effect":{"mag_pct":0.5,"gun_damage_pct":0.10},"blurb":"+50% ammo, +10% weapon damage"},
+	{"id":"w4","cat":"Weapon","tier":2,"name":"Headhunter Sights","cost":1600,"effect":{"crit_add":0.45},"blurb":"Headshots deal +45% more"},
+	{"id":"w5","cat":"Weapon","tier":3,"name":"Overpressure Chamber","cost":3200,"effect":{"gun_damage_pct":0.40},"blurb":"+40% weapon damage"},
+	{"id":"w6","cat":"Weapon","tier":3,"name":"Overclock Trigger","cost":3200,"effect":{"fire_rate_pct":0.12},"active":{"kind":"overclock","cd":30.0},"blurb":"+12% fire rate. ACTIVE: +60% fire rate for 5 s"},
+	# --- Vitality (green) ---
+	{"id":"v1","cat":"Vitality","tier":1,"name":"Ironhide Plate","cost":800,"effect":{"max_health_add":180.0},"blurb":"+180 health"},
+	{"id":"v2","cat":"Vitality","tier":1,"name":"Mending Draught","cost":800,"effect":{"regen_add":2.0},"active":{"kind":"heal","cd":30.0},"blurb":"+2 regen. ACTIVE: heal 260 over 3 s"},
+	{"id":"v3","cat":"Vitality","tier":2,"name":"Striderunes","cost":1600,"effect":{"move_speed_add":1.0,"stamina_add":1},"blurb":"+1 m/s, +1 stamina"},
+	{"id":"v4","cat":"Vitality","tier":2,"name":"Blink Charm","cost":1600,"effect":{"max_health_add":100.0},"active":{"kind":"blink","cd":18.0},"blurb":"+100 health. ACTIVE: blink 10 m forward"},
+	{"id":"v5","cat":"Vitality","tier":3,"name":"Colossus Heart","cost":3200,"effect":{"max_health_add":550.0,"regen_add":6.0},"blurb":"+550 health, +6 regen"},
+	{"id":"v6","cat":"Vitality","tier":3,"name":"Bulwark Weave","cost":3200,"effect":{"damage_reduction":0.20,"max_health_add":150.0},"blurb":"-20% damage taken, +150 health"},
+	# --- Spirit (violet) ---
+	{"id":"s1","cat":"Spirit","tier":1,"name":"Hexfocus","cost":800,"effect":{"spirit_pct":0.18},"blurb":"+18% ability power"},
+	{"id":"s2","cat":"Spirit","tier":1,"name":"Emberwell","cost":800,"effect":{"cdr":0.12},"blurb":"-12% ability cooldowns"},
+	{"id":"s3","cat":"Spirit","tier":2,"name":"Arcane Conduit","cost":1600,"effect":{"spirit_pct":0.32},"blurb":"+32% ability power"},
+	{"id":"s4","cat":"Spirit","tier":2,"name":"Disruptor Pulse","cost":1600,"effect":{"spirit_pct":0.10},"active":{"kind":"pulse","cd":22.0},"blurb":"+10% power. ACTIVE: 160 damage burst around you"},
+	{"id":"s5","cat":"Spirit","tier":3,"name":"Archon Lens","cost":3200,"effect":{"spirit_pct":0.60},"blurb":"+60% ability power"},
+	{"id":"s6","cat":"Spirit","tier":3,"name":"Timewound Coil","cost":3200,"effect":{"cdr":0.28,"spirit_lifesteal":0.15},"blurb":"-28% cooldowns, 15% spirit lifesteal"},
 ]
+const CATS := ["Weapon", "Vitality", "Spirit"]
+const ACTIVE_KEYS := ["Z", "X", "V"]
+const MAX_ITEMS := 12
+
+func item(id:String) -> Dictionary:
+	for it in ITEMS:
+		if it.id == id: return it
+	return {}
 
 func cat_color(cat:String) -> Color:
 	match cat:
@@ -63,11 +126,38 @@ func cat_color(cat:String) -> Color:
 		"Vitality": return Color(0.45, 0.85, 0.45)
 		_: return Color(0.72, 0.5, 0.95)
 
-# Soul rewards
-const SOUL_LASTHIT := 48      # securing a trooper orb
-const SOUL_PASSIVE := 18      # ambient kill without last-hit
-const SOUL_HERO_KILL := 240
-const SOUL_GUARDIAN := 450
-const SOUL_WALKER := 700
+# ---------------- souls ----------------
+const SOUL_LASTHIT := 52      # securing a trooper orb
+const SOUL_PASSIVE := 20      # orb you didn't shoot
+const SOUL_JUNGLE := 70       # jungle creature orb
+const SOUL_HERO_KILL := 280
+const SOUL_GUARDIAN := 500
+const SOUL_WALKER := 800
 const SOUL_START := 600
-const SOUL_TRICKLE := 9        # souls/sec passive income
+const SOUL_TRICKLE := 8        # souls/sec passive income
+
+# ---------------- input map (built in code so it is identical on every platform) ----------------
+const KEYMAP := {
+	"move_fwd": [KEY_W], "move_back": [KEY_S], "move_left": [KEY_A], "move_right": [KEY_D],
+	"jump": [KEY_SPACE], "dash": [KEY_SHIFT], "slide": [KEY_CTRL, KEY_C],
+	"reload": [KEY_R], "ability_1": [KEY_1], "ability_2": [KEY_2], "ability_3": [KEY_3], "ability_4": [KEY_4],
+	"item_1": [KEY_Z], "item_2": [KEY_X], "item_3": [KEY_V], "shop": [KEY_B], "pause": [KEY_ESCAPE],
+}
+
+func _ready() -> void:
+	for act in KEYMAP:
+		if InputMap.has_action(act):
+			InputMap.action_erase_events(act)
+		else:
+			InputMap.add_action(act, 0.5)
+		for k in KEYMAP[act]:
+			var ev := InputEventKey.new()
+			ev.physical_keycode = k
+			InputMap.action_add_event(act, ev)
+	if InputMap.has_action("fire"):
+		InputMap.action_erase_events("fire")
+	else:
+		InputMap.add_action("fire", 0.5)
+	var mb := InputEventMouseButton.new()
+	mb.button_index = MOUSE_BUTTON_LEFT
+	InputMap.action_add_event("fire", mb)
