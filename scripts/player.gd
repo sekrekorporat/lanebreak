@@ -663,6 +663,7 @@ func _ab_ult() -> void:
 	Juice.hitstop(0.08)
 	var dmg := 260.0 * arcane * ab_power(3)
 	if ab_level[3] >= 3: _spawn_fire_patch(global_position, 7.5, dmg * 0.2, 4.0)
+	else: _spawn_fire_patch(global_position, 6.0, 0.0, 2.5)   # round 3 (MAIN 3): the eruption stays visible ~2.5 s (scorch ring, no damage)
 	for u in enemies_near(global_position, 8.0):
 		arcane_hit(u, dmg, true)
 		if u is CharacterBody3D:

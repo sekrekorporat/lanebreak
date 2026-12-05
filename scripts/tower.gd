@@ -89,12 +89,15 @@ func _build_visual(h: float) -> void:
 	var sph := SphereMesh.new(); sph.radius = er; sph.height = er * 2.0
 	_eye.mesh = sph
 	_eye.position.y = h + 0.6
+	# round 3 (MAIN 3): lit + rim like the domes, not an unshaded emissive ball (read as a pure-white blob)
 	var em := StandardMaterial3D.new()
-	em.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	em.albedo_color = c
+	em.albedo_color = c.darkened(0.15)
+	em.roughness = 0.3
+	em.metallic = 0.25
+	em.rim_enabled = true; em.rim = 0.7; em.rim_tint = 0.3
 	em.emission_enabled = true
-	em.emission = c
-	em.emission_energy_multiplier = 2.0
+	em.emission = c.darkened(0.2)
+	em.emission_energy_multiplier = 0.6
 	_eye.material_override = em
 	add_child(_eye)
 	# shield dome

@@ -25,9 +25,11 @@ func _ready() -> void:
 	_decal.position.y = 0.05
 	# soft radial glow instead of a flat orange disc (read better in the v1 shots)
 	var g := Gradient.new()
-	g.set_color(0, Color(1.0, 0.75, 0.3, 0.85))
-	g.set_color(1, Color(1.0, 0.25, 0.05, 0.0))
-	g.add_point(0.6, Color(1.0, 0.45, 0.1, 0.45))
+	# round 3 (MAIN 3): spec colours, core #FF7A1E -> edge #B3260A, mixed (not added) so stone does not wash it white
+	g.set_color(0, Color(Color("#FF7A1E"), 0.85))
+	g.set_color(1, Color(Color("#B3260A"), 0.0))
+	g.add_point(0.55, Color(Color("#E2501A"), 0.6))
+	g.add_point(0.8, Color(Color("#B3260A"), 0.35))
 	var gt := GradientTexture2D.new()
 	gt.gradient = g; gt.fill = GradientTexture2D.FILL_RADIAL
 	gt.fill_from = Vector2(0.5, 0.5); gt.fill_to = Vector2(1.0, 0.5)
@@ -36,7 +38,6 @@ func _ready() -> void:
 	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	m.albedo_texture = gt
 	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
 	m.cull_mode = BaseMaterial3D.CULL_DISABLED
 	_decal.material_override = m
 	add_child(_decal)
@@ -58,6 +59,8 @@ func _physics_process(delta: float) -> void:
 	var pulse := 0.5 + 0.5 * sin(_t * 20.0)
 	if _light: _light.light_energy = 1.5 + pulse
 	_tick += delta
+	if _tick >= 0.25 and dps <= 0.0:
+		_tick = 0.0          # visual-only patch (ult ring below level 3)
 	if _tick >= 0.25:
 		var amt := dps * _tick
 		_tick = 0.0

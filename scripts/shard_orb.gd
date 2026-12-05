@@ -20,18 +20,21 @@ func _ready() -> void:
 	_mesh = MeshInstance3D.new()
 	var s := SphereMesh.new(); s.radius = 0.32; s.height = 0.64
 	_mesh.mesh = s
+	# round 3 (MAIN 3): lit + rim instead of unshaded light blue (iter_02 V7 showed it as an 80 px white disc)
 	var m := StandardMaterial3D.new()
-	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	m.albedo_color = Color(0.7, 0.9, 1.0)
+	m.albedo_color = Color("#3F8FE0")
+	m.roughness = 0.25
+	m.metallic = 0.2
+	m.rim_enabled = true; m.rim = 0.8; m.rim_tint = 0.2
 	m.emission_enabled = true
-	m.emission = Color(0.5, 0.8, 1.0)
-	m.emission_energy_multiplier = 1.4   # round 2: was 3.0 and blew out to white (eval 1)
+	m.emission = Color("#2F7FD8")
+	m.emission_energy_multiplier = 0.55
 	_mesh.material_override = m
 	add_child(_mesh)
 	var light := OmniLight3D.new()
 	light.light_color = Color(0.6,0.85,1.0)
 	light.omni_range = 4.0
-	light.light_energy = 2.0
+	light.light_energy = 0.9
 	add_child(light)
 
 func _process(delta: float) -> void:
