@@ -187,13 +187,13 @@ func _build_world() -> void:
 	# outer walls (blocks) and inner blocks between lanes (jungle streets). Heights come from world.rng (fixed seed,
 	# round 3's draw order), so every match has the map round 3's demo had.
 	for z in range(-48, 50, 12):
-		world.building(self, Vector3(-27, 0, z), world.next_height(7, 15))
-		world.building(self, Vector3(27, 0, z), world.next_height(7, 15))
+		world.building(self, Vector3(-27, 0, z), world.next_height_to(7, 15, 13, 19))   # round 5 MAIN 3b: 4-6 floors
+		world.building(self, Vector3(27, 0, z), world.next_height_to(7, 15, 13, 19))
 	# map edge: a row of houses behind each base + invisible walls (eval 1: the shipping view at t=40 showed an empty
 	# plain past the base, and the autopilot could walk off the map)
 	for x in range(-36, 40, 12):
-		world.building(self, Vector3(x, 0, 63.5), world.next_height(9, 16), Vector3(11, 0, 8))
-		world.building(self, Vector3(x, 0, -63.5), world.next_height(9, 16), Vector3(11, 0, 8))
+		world.building(self, Vector3(x, 0, 63.5), world.next_height_to(9, 16, 14, 20), Vector3(11, 0, 8))   # 3b: tall fronts close each lane
+		world.building(self, Vector3(x, 0, -63.5), world.next_height_to(9, 16, 14, 20), Vector3(11, 0, 8))
 	for edge in [[Vector3(0, 8, 68.5), Vector3(90, 16, 1)], [Vector3(0, 8, -68.5), Vector3(90, 16, 1)], [Vector3(42.5, 8, 0), Vector3(1, 16, 140)], [Vector3(-42.5, 8, 0), Vector3(1, 16, 140)]]:
 		var eb := StaticBody3D.new()
 		eb.collision_layer = 1
@@ -204,10 +204,10 @@ func _build_world() -> void:
 		eb.position = edge[0]
 		add_child(eb)
 	for z in [-38, -26, 26, 38]:
-		world.building(self, Vector3(-4, 0, z), world.next_height(6, 11), Vector3(7, 0, 8))
-		world.building(self, Vector3(5, 0, z), world.next_height(6, 11), Vector3(6, 0, 8))
+		world.building(self, Vector3(-4, 0, z), world.next_height_to(6, 11, 13, 17), Vector3(7, 0, 8))   # 3b
+		world.building(self, Vector3(5, 0, z), world.next_height_to(6, 11, 13, 17), Vector3(6, 0, 8))
 	for z in [-18, 18]:
-		world.building(self, Vector3(0, 0, z), world.next_height(5, 8), Vector3(10, 0, 5))
+		world.building(self, Vector3(0, 0, z), world.next_height_to(5, 8, 12, 15), Vector3(10, 0, 5))
 	if demo:
 		# round 3 drew these from the global RNG; keep the global sequence where it was (VFX + camera shake draw from it)
 		seed(20261205)
@@ -778,7 +778,10 @@ func _demo_step(delta: float) -> void:
 	# round 4 MAIN 3: once the enemy left Bulwark has fallen (after the fixed views), the autopilot walks with its wave
 	# to the next objective and only fights grunts and heroes; the objectives are left to the wave and the bots, so the
 	# lane pace stays the game's own (spec: first enemy Bulwark 3:30-7:00, do not retune). Until then: round 3's demo.
-	var late: bool = demo_t > 58.0 and not (is_instance_valid(eb) and eb.alive)
+	# round 5 MAIN 2 item 6: follow mode starts right after the fixed views (58 s), not only once the enemy Bulwark has
+	# fallen: v1.5's bots defend with their full kit, and holding at z -2 behind a Bulwark that only the wave may hurt put
+	# the first enemy Bulwark at 12:00 (band 3:30-7:00). The Bulwark's 10 % floor before 3:30 keeps the early bound.
+	var late: bool = demo_t > 58.0
 	# round 5 MAIN 2 item 6: in follow mode (after the first enemy Bulwark, so the [pace] check is untouched) the hero also
 	# shoots an open lane objective with its wave, like a player would; v1.4's demo never took a Colossus in 15 min
 	var tgt = _nearest_enemy(true)
@@ -850,6 +853,14 @@ func _demo_step(delta: float) -> void:
 			var it: Dictionary = Data.item(id)
 			if p.shards >= int(it.cost) and p.buy_item(it): hud.refresh_items()
 			break
+	# follow mode: casts like a player (ult, then the damage abilities) at a grunt or hero within 22 m, 1.5 s apart
+	if late and tgt and is_instance_valid(tgt) and not tgt.is_in_group("tower") and p.global_position.distance_to(tgt.global_position) < 22.0:
+		_demo_cast_t -= delta
+		if _demo_cast_t <= 0.0:
+			for i in [3, 1, 2]:
+				if p.ab_cd[i] <= 0.0 and p.try_ability(i):
+					_demo_cast_t = 1.5
+					break
 	if p.hp < p.max_hp * 0.45:
 		var acts := p.actives()
 		for i in acts.size():
@@ -921,6 +932,7 @@ func _demo_step(delta: float) -> void:
 # round 4 MAIN 3 acceptance: at 6:00, 9:00 and 12:00 the demo hero stands within 20 m of the blue wave's front in its lane
 const FOLLOW_CHECKS := [360.0, 540.0, 720.0]
 var _follow_i := 0
+var _demo_cast_t := 0.0
 # round 5 (LEAD 4 question, spec "Last"): when the lane is empty at the check second (both waves dead), use the nearest
 # second within +-20 s that has a grunt in the lane and say which second was used.
 var _follow_samples := {}     # whole second -> [hero z, alive, blue front z (99 = none), red front z (-99 = none)]

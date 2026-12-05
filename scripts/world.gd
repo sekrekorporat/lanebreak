@@ -25,7 +25,7 @@ const C_COBBLE := Color8(0x7C, 0x78, 0x73)
 const C_WALK := Color8(0xA6, 0xA2, 0x9A)
 const C_WOOD := Color8(0x3B, 0x2A, 0x1E)
 const C_CRATE := Color8(0x6B, 0x4A, 0x2E)
-const C_GLASS := Color8(0x1E, 0x2A, 0x38)
+const C_GLASS := Color8(0x1B, 0x22, 0x30)      # round 5 MAIN 3c (was 1E2A38)
 const C_LIT_SHOP := Color8(0xFF, 0xC4, 0x7A)
 const C_LIT_UP := Color8(0xFF, 0xB8, 0x68)     # round 5 MAIN 3a/3c: warmer lit windows (was FFD9A0)
 const C_IRON := Color8(0x22, 0x25, 0x2B)
@@ -66,7 +66,7 @@ func setup(gfx_safe: bool) -> void:
 	_roof_mat = mat("roof_slates_02", C_ROOF, 0.35)
 	_band_mat = mat("medieval_blocks_02", C_BAND, 0.3)
 	var unit := BoxMesh.new(); unit.size = Vector3.ONE
-	var glass := StandardMaterial3D.new(); glass.albedo_color = C_GLASS; glass.roughness = 0.2; glass.metallic = 0.35
+	var glass := StandardMaterial3D.new(); glass.albedo_color = C_GLASS; glass.roughness = 0.15; glass.metallic = 0.35
 	var lit_up := StandardMaterial3D.new(); lit_up.albedo_color = C_LIT_UP.darkened(0.55); lit_up.emission_enabled = true; lit_up.emission = C_LIT_UP; lit_up.emission_energy_multiplier = 1.25
 	var lit_shop := StandardMaterial3D.new(); lit_shop.albedo_color = C_LIT_SHOP.darkened(0.5); lit_shop.emission_enabled = true; lit_shop.emission = C_LIT_SHOP; lit_shop.emission_energy_multiplier = 1.3
 	var frame := mat("medieval_blocks_02", Color8(0x7A, 0x76, 0x70), 0.5)
@@ -122,6 +122,19 @@ func _add(part: String, pos: Vector3, size: Vector3, basis := Basis.IDENTITY) ->
 func next_height(lo: float, hi: float) -> float:
 	draws += 1
 	return rng.randf_range(lo, hi)
+
+# round 5 MAIN 3b: the same draw (same count and order), mapped to a new range: taller lane fronts, same map otherwise
+func next_height_to(lo: float, hi: float, nlo: float, nhi: float) -> float:
+	var h := next_height(lo, hi)
+	return nlo + (h - lo) / (hi - lo) * (nhi - nlo)
+
+# round 5 MAIN 3c: visual-only choice from the window's position (never world.rng / Data.rng)
+static func hash01(p: Vector3) -> float:
+	var ix := roundi(p.x * 10.0); var iy := roundi(p.y * 10.0); var iz := roundi(p.z * 10.0)
+	var hv: int = (ix * 73856093) ^ (iy * 19349663) ^ (iz * 83492791)
+	hv = (hv ^ (hv >> 13)) * 1274126177
+	hv = hv ^ (hv >> 16)
+	return float(absi(hv) % 10007) / 10007.0
 
 func building(parent: Node3D, pos: Vector3, hgt: float, footprint := Vector3(8, 0, 10)) -> void:
 	var wall_i := rng.randi() % _wall_mats.size(); draws += 1
@@ -201,7 +214,8 @@ func _dress_face(parent: Node3D, c: Vector3, n: Vector3, t: Vector3, width: floa
 				_add("door", p + Vector3(0, 1.1, 0) + n * 0.155, Vector3(1.1, 2.2, 0.03), rot)
 			else:
 				_add("frame", p + Vector3(0, 1.4, 0) + n * 0.03, Vector3(2.56, 1.76, 0.06), rot)
-				_add("lit_shop" if deco.randf() < 0.5 else "glass", p + Vector3(0, 1.4, 0) + n * 0.065, Vector3(2.4, 1.6, 0.01), rot)
+				deco.randf()                                   # round 4's lit/unlit draw, kept so later deco choices stay put
+				_add("lit_shop", p + Vector3(0, 1.4, 0) + n * 0.065, Vector3(2.4, 1.6, 0.01), rot)   # 3c: shop windows lit
 				stats["windows"] = stats.get("windows", 0) + 1
 				if not sign_done and _wants_sign(c):
 					_sign(parent, p + Vector3(0, 3.4, 0) + n * 0.36, rot)   # 0.36 m out: in front of the ledge
@@ -218,7 +232,13 @@ func _dress_face(parent: Node3D, c: Vector3, n: Vector3, t: Vector3, width: floa
 			var off: float = (float(i) - float(cols - 1) * 0.5) * 2.6
 			var p: Vector3 = c + t * off + Vector3(0, wy, 0)
 			_add("frame", p + n * 0.03, Vector3(1.16, 1.66, 0.06), rot)
-			_add("lit_up" if deco.randf() < 0.35 else "glass", p + n * 0.065, Vector3(1.0, 1.5, 0.01), rot)
+			deco.randf()                                       # round 4's lit draw, kept for the deco sequence
+			var lit := hash01(p) < 0.25                        # 3c: ~25 % lit, by position
+			_add("lit_up" if lit else "glass", p + n * 0.065, Vector3(1.0, 1.5, 0.01), rot)
+			# 3c: cross mullion in front of the glass
+			_add("frame", p + n * 0.08, Vector3(0.07, 1.5, 0.03), rot)
+			_add("frame", p + Vector3(0, 0.2, 0) + n * 0.08, Vector3(1.0, 0.07, 0.03), rot)
+			if lit: stats["lit"] = stats.get("lit", 0) + 1
 			stats["windows"] = stats.get("windows", 0) + 1
 		k += 1
 	# cornice at the eaves
