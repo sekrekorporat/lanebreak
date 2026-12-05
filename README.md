@@ -6,7 +6,7 @@ The heroes, names, map, items, art direction and code are original. Third-party 
 ## New in v1.6
 - **Matches end.** A lane whose enemy Colossus fell sends waves with +30 % health and damage; the Keystone's beam
   does half damage to grunts; an unlocked Keystone can only be hurt by heroes while the attackers' grunts stand
-  inside its beam (22 m), so a lone hero cannot solo it; bots stand 18 m from it and side-step their wave; the
+  inside its beam (22 m), so a lone hero cannot solo it, and the wave does about a third of its damage; bots stand 18 m from it and side-step their wave; the
   demo hero follows its wave in and shoots. The Keystone falling is an event: a slow camera pull, then a result
   screen (VICTORY / DEFEAT, match time, every hero's K / D / shards / objectives, "R — play again").
 - **Fair first minutes.** The 10 % floor on the first Bulwark is gone: Bulwarks are fortified (damage from grunts

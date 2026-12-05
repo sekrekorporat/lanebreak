@@ -3,10 +3,12 @@
 ## Round 6 (BUILDER 6 MAIN = job 2bb0 + SIDE BUILDER a = job 424c, 6 Dec 2026) → v1.6
 - State: master = side/06a merged at minute 62 (`iter_06/side_a_merge.py`: 4 × APPLIED) + MAIN round 6 + VERSION 1.6.
   Selftest 71/71, ruler 37/38 (FAIL: Ashward screen box 2.7 % < 3 %, SIDE A's rim-only shell), hudcheck PASS.
+  1500 s demo (2 identical runs): [end] Covenant 12:47, heroes 69 % of the Keystone, Bulwark 3:58, Colossus 9:02,
+  [stuck] 0; misses: [follow] 6:00 (47.6 m), Hollow Sable 18 deaths (<= 12), [idle] 18.6 s (Hollow Sable).
   End-of-match demo results, release v1.6 and the fixed views: /work/deadlock/loop/iter_06/dev.md (release + frames
   from heavy-queue ticket lb-build06p/f, `iter_06/final.sh`).
 - Done (MAIN): match end (snowball ×1.30 after a lane's Colossus, Keystone beam ×0.5 on grunts, unlocked Keystone
-  needs attacking grunts in its 22 m beam before heroes hurt it, Colossus 5000 hp, Bulwark fortification vs grunts
+  needs attacking grunts in its 22 m beam before heroes hurt it and takes grunts x6.0 / heroes x0.45, Colossus 5000 hp, Bulwark fortification vs grunts
   ×0.40→1.0 and heroes ×0.12→1.0 over 2:00–5:00 replacing the 3:30 floor, bots siege at 18 m with side-step, demo hero
   follows to 16 m, end camera pull + result layer, `[end]` line, `--demo` stops 8 s after it); bot newcomer ramp
   ×0.65→1.0 over 4:00, first bot buy ≥ 0:45, `[idle]`; char fill light (camera child, layer value 4); blade signs (28);

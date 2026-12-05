@@ -15,7 +15,8 @@ Original third-person lane-pusher hero shooter, Godot 4.7 (gl_compatibility), of
   5:00, from heroes ×0.12 → ×1.0 over the same span (`HERO_RAMP_MIN`), weak point only from 5:00. Colossus 5000 hp.
   A lane whose enemy Colossus fell spawns waves ×1.30 hp/damage (`main.SNOWBALL`); the Keystone beam does ×0.5 to
   grunts (`KEYSTONE_GRUNT_BEAM`) and, once unlocked, takes hero damage only while an attacking grunt is within its
-  22 m beam. Bot damage to heroes ×0.65 → ×1.0 over the first 4:00, first bot buy ≥ 0:45. Keystone down → `[end]`
+  22 m beam; it takes grunt damage ×6.0 and hero damage ×0.45 (`KEYSTONE_GRUNT/KEYSTONE_HERO`, env LB_KSG/LB_KSH:
+  heroes 69 % / grunts 31 % of its damage, end 12:47 in the 1500 s demo). Bot damage to heroes ×0.65 → ×1.0 over the first 4:00, first bot buy ≥ 0:45. Keystone down → `[end]`
   line, 2.5 s camera pull, result layer (K / D / shards / objectives per hero). `--demo` stops 8 s after `[end]`.
   Death screen `scripts/death_screen.gd` (saturation 0.15, plate, last hit, `--qa=death`). Shop board `scripts/shop_ui.gd` (SIDE A).
 
