@@ -272,6 +272,7 @@ func _physics_process(delta: float) -> void:
 				_dash(side)
 	# move
 	var sp := speed * (1.4 if _speed_buff_t > 0.0 else 1.0)
+	var want := Vector3.ZERO
 	if _move_t > 0.0:
 		_move_t -= delta
 		velocity.x = _move_v.x; velocity.z = _move_v.z
@@ -280,6 +281,7 @@ func _physics_process(delta: float) -> void:
 		dir.y = 0
 		if dir.length() > 1.0:
 			dir = dir.normalized()
+			want = dir
 			velocity.x = dir.x*sp; velocity.z = dir.z*sp
 			if not firing: look_at_flat(global_position + dir)
 		else:
@@ -288,20 +290,45 @@ func _physics_process(delta: float) -> void:
 	if not is_on_floor(): velocity.y -= 24*delta
 	else: velocity.y = max(velocity.y, 0)
 	move_and_slide()
-	_stuck_check(delta, at_base, tgt, firing)
+	_unblock(delta, want, sp)
+	_stuck_check(delta, at_base, tgt, firing, dest)
 	if model:
 		model.aim_target = _aim_at if _aim_at != Vector3.ZERO else global_position - global_basis.z * 15.0 + Vector3(0, 1.3, 0)
 		model.aim_on = true
 		model.locomotion(Vector2(velocity.x, velocity.z).length(), is_on_floor(), false, sp + 1.0, firing)
 
+# round 5: a bot walking straight into a wall, a pillar or a crowd (velocity after the slide < 25 % of what it asked for
+# for 0.5 s) steps sideways for 0.9 s, first toward its lane's centre line, then alternating. No randomness.
+var _block_t := 0.0
+var detours := 0
+var _detour_side := 1.0
+func _unblock(delta: float, want: Vector3, sp: float) -> void:
+	if want == Vector3.ZERO or _move_t > 0.0:
+		_block_t = 0.0
+		return
+	if Vector2(velocity.x, velocity.z).length() >= sp * 0.25:
+		_block_t = 0.0
+		return
+	_block_t += delta
+	if _block_t < 0.5: return
+	_block_t = 0.0
+	var side := Vector3(-want.z, 0, want.x)
+	var to_lane := lane_x - global_position.x
+	var sgn := _detour_side
+	if absf(to_lane) > 1.0 and absf(side.x) > 0.2: sgn = signf(side.x * to_lane)
+	_detour_side = -_detour_side
+	_move_v = (side * sgn * 0.85 - want * 0.5).normalized() * sp
+	_move_t = 0.9
+	detours += 1
+
 # spec MAIN 2 item 5: [stuck] when a bot moves < 1 m in 8 s while not at base, not casting and no target in range
-func _stuck_check(delta: float, at_base: bool, tgt, firing: bool) -> void:
+func _stuck_check(delta: float, at_base: bool, tgt, firing: bool, dest := Vector3.ZERO) -> void:
 	_stuck_t += delta
 	if _stuck_t < 8.0: return
 	var moved := global_position.distance_to(_stuck_pos)
 	if moved < 1.0 and not at_base and _cast_t <= 0.0 and not firing and not _retreating:
 		var m = _main()
-		print("[stuck] t=%.1f %s (%s, lane %d) pos=(%.1f,%.1f) moved %.2f m in 8 s, tgt=%s hero_d=%.0f grunts=%d" % [m.match_time if m else _gt, hero_id, Data.team_name(team), lane, global_position.x, global_position.z, moved, (tgt.name if tgt else "-"), _hero_d, _grunts_near])
+		print("[stuck] t=%.1f %s (%s, lane %d) pos=(%.1f,%.1f) moved %.2f m in 8 s, tgt=%s hero_d=%.0f grunts=%d dest=(%.1f,%.1f) vel=%.1f" % [m.match_time if m else _gt, hero_id, Data.team_name(team), lane, global_position.x, global_position.z, moved, (tgt.name if tgt else "-"), _hero_d, _grunts_near, dest.x, dest.z, Vector2(velocity.x, velocity.z).length()])
 	_stuck_t = 0.0
 	_stuck_pos = global_position
 
@@ -546,7 +573,7 @@ func respawn() -> void:
 
 # spec MAIN 2 item 5: one [bots] line per bot at 5:00 / 10:00 / 15:00 (main.gd calls it)
 func report_line(t: float) -> String:
-	return "[bots] t=%d:%02d %s %s lane %d: shards earned %d (unspent %d), items %d [%s], casts %s, dashes %d, kills %d deaths %d, retreats %d, hp %.0f/%.0f" % [int(t) / 60, int(t) % 60, Data.team_name(team), hero_id, lane, shards_earned, shards, items_owned.size(), ",".join(items_owned), str(casts), dashes, kills, deaths, retreats, hp, max_hp]
+	return "[bots] t=%d:%02d %s %s lane %d: shards earned %d (unspent %d), items %d [%s], casts %s, dashes %d, kills %d deaths %d, retreats %d, detours %d, hp %.0f/%.0f%s" % [int(t) / 60, int(t) % 60, Data.team_name(team), hero_id, lane, shards_earned, shards, items_owned.size(), ",".join(items_owned), str(casts), dashes, kills, deaths, retreats, detours, maxf(hp, 0.0), max_hp, "" if alive else " (dead)"]
 
 func respawn_left() -> float:
 	return max(0.0, _respawn_t)

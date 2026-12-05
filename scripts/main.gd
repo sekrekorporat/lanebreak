@@ -780,7 +780,9 @@ func _demo_step(delta: float) -> void:
 	# to the next objective and only fights grunts and heroes; the objectives are left to the wave and the bots, so the
 	# lane pace stays the game's own (spec: first enemy Bulwark 3:30-7:00, do not retune). Until then: round 3's demo.
 	var late: bool = demo_t > 58.0 and not (is_instance_valid(eb) and eb.alive)
-	var tgt = _nearest_enemy(not late)
+	# round 5 MAIN 2 item 6: in follow mode (after the first enemy Bulwark, so the [pace] check is untouched) the hero also
+	# shoots an open lane objective with its wave, like a player would; v1.4's demo never took a Colossus in 15 min
+	var tgt = _nearest_enemy(true)
 	var orb = _nearest_orb()
 	var aim_pos := Vector3.ZERO
 	var has_aim := false
