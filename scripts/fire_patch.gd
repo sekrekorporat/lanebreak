@@ -47,12 +47,15 @@ func _ready() -> void:
 	_light.position.y = 1.0
 	add_child(_light)
 
+var _t := 0.0
+
 func _physics_process(delta: float) -> void:
 	life -= delta
+	_t += delta
 	if life <= 0.0:
 		queue_free()
 		return
-	var pulse := 0.5 + 0.5 * sin(Time.get_ticks_msec() * 0.02)
+	var pulse := 0.5 + 0.5 * sin(_t * 20.0)
 	if _light: _light.light_energy = 1.5 + pulse
 	_tick += delta
 	if _tick >= 0.25:

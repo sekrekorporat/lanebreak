@@ -73,7 +73,10 @@ func _update_bar() -> void:
 func _main():
 	return get_node_or_null("/root/Main")
 
+var _gt := 0.0   # game time (round 3: the strafe read the wall clock, so no two demo runs matched)
+
 func _physics_process(delta: float) -> void:
+	_gt += delta
 	if not alive:
 		_respawn_t -= delta
 		if _respawn_t <= 0.0:
@@ -111,7 +114,7 @@ func _physics_process(delta: float) -> void:
 				dest = global_position + (global_position - tgt.global_position).normalized() * 5.0
 			else:
 				dest = tgt.global_position
-			dest += global_basis.x * sin(Time.get_ticks_msec() * 0.0015 + lane) * 3.0
+			dest += global_basis.x * sin(_gt * 1.5 + lane) * 3.0
 			if _ability_t <= 0.0 and d < 16.0:
 				_ability(tgt, scale)
 			if _ult_t <= 0.0 and tgt.is_in_group("hero") and d < 12.0:

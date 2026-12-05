@@ -7,6 +7,7 @@ var amount_hit := Data.SHARD_LASTHIT
 var amount_passive := Data.SHARD_PASSIVE
 var _secured := false
 var _mesh: MeshInstance3D
+var _t := 0.0   # own clock (the bob read the wall clock; orb height decides hits, so the demo must repeat)
 
 func _ready() -> void:
 	add_to_group("orb")
@@ -35,7 +36,8 @@ func _ready() -> void:
 
 func _process(delta: float) -> void:
 	_life -= delta
-	position.y += sin(Time.get_ticks_msec()*0.004) * delta * 0.5
+	_t += delta
+	position.y += sin(_t * 4.0) * delta * 0.5
 	if _mesh:
 		_mesh.rotation.y += delta * 3.0
 	if _life <= 0.0 and not _secured:

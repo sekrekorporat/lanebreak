@@ -125,14 +125,17 @@ func _protected_from_hero() -> bool:
 				return false
 	return true
 
+var _t := 0.0
+
 func _physics_process(delta: float) -> void:
 	if not alive:
 		return
+	_t += delta
 	exposed = hp < max_hp * 0.5
 	if _shield_mesh:
 		_shield_mesh.visible = team != Data.BLUE and _protected_from_hero()   # only enemy shields matter to the player; ally domes blocked the camera
 	if _eye:
-		var pulse := 0.6 + 0.4*sin(Time.get_ticks_msec()*0.005)
+		var pulse := 0.6 + 0.4*sin(_t*5.0)
 		_eye.scale = Vector3.ONE * (1.0 + (0.3 if exposed else 0.0) * pulse)
 	if _atk_t > 0.0:
 		_atk_t -= delta
