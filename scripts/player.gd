@@ -1,6 +1,6 @@
 extends CharacterBody3D
 class_name Hero
-# HEXLANE — third-person hero controller: movement, over-shoulder camera, hitscan gun, 4 abilities.
+# LANEBREAK — third-person hero controller: movement, over-shoulder camera, hitscan gun, 4 abilities.
 
 const WORLD := 1
 const UNIT := 2

@@ -1,6 +1,6 @@
 extends CharacterBody3D
 class_name Creep
-# HEXLANE — lane trooper. Marches toward the enemy base, fights the nearest enemy, drops a Soul Orb.
+# LANEBREAK — lane trooper. Marches toward the enemy base, fights the nearest enemy, drops a Soul Orb.
 
 const WORLD := 1
 const UNIT := 2

@@ -1,5 +1,5 @@
 extends Node
-# HEXLANE — global data: teams, hero kit, item shop. All names ORIGINAL (placeholder).
+# LANEBREAK — global data: teams, hero kit, item shop. All names ORIGINAL (placeholder).
 
 # Teams
 const BLUE := 0   # player team (the "Covenant")

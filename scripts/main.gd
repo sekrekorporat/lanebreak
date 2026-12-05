@@ -1,5 +1,5 @@
 extends Node3D
-# HEXLANE — game manager: builds the world + HUD, runs the core loop, menu/pause/shop, demo autopilot.
+# LANEBREAK — game manager: builds the world + HUD, runs the core loop, menu/pause/shop, demo autopilot.
 
 enum S { MENU, PLAY, PAUSE, SHOP, OVER }
 var state: int = S.MENU
@@ -442,7 +442,7 @@ func _build_hud() -> void:
 	h.ammolabel.position = Vector2(0, 36)
 
 	# placeholder watermark
-	var wm := _label(root, "HEXLANE — v0 prototype · PLACEHOLDER ART", 13, Color(1,1,1,0.4))
+	var wm := _label(root, "LANEBREAK — v0 prototype · PLACEHOLDER ART", 13, Color(1,1,1,0.4))
 	wm.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
 	wm.position = Vector2(26, -20)
 
@@ -529,7 +529,7 @@ func _build_menu() -> void:
 	v.alignment = BoxContainer.ALIGNMENT_CENTER
 	v.add_theme_constant_override("separation", 14)
 	menu.add_child(v)
-	var title := _label(v, "HEXLANE", 72, Color(0.6,0.85,1.0))
+	var title := _label(v, "LANEBREAK", 72, Color(0.6,0.85,1.0))
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	var sub := _label(v, "a lane shooter-MOBA · v0 vertical slice", 18, Color(0.7,0.7,0.8))
 	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER

@@ -1,6 +1,6 @@
 extends CharacterBody3D
 class_name BotHero
-# HEXLANE — enemy hero bot. Walks the lane, fights, retreats when low, respawns.
+# LANEBREAK — enemy hero bot. Walks the lane, fights, retreats when low, respawns.
 
 const WORLD := 1
 const UNIT := 2

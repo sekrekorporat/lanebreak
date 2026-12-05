@@ -1,5 +1,5 @@
 extends Area3D
-# HEXLANE — Soul Orb. Shoot it to SECURE full Souls (last-hit). If it expires you still get a smaller amount.
+# LANEBREAK — Soul Orb. Shoot it to SECURE full Souls (last-hit). If it expires you still get a smaller amount.
 
 const ORB := 4
 var _life := 4.0

@@ -1,5 +1,5 @@
 extends Node
-# HEXLANE — procedural SFX synthesized at runtime (no external assets).
+# LANEBREAK — procedural SFX synthesized at runtime (no external assets).
 
 const SR := 22050
 var _streams := {}

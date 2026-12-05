@@ -1,6 +1,6 @@
 extends StaticBody3D
 class_name Tower
-# HEXLANE — lane objective (Guardian / Walker). Shielded until allied creeps push in; weak-point opens at low HP.
+# LANEBREAK — lane objective (Guardian / Walker). Shielded until allied creeps push in; weak-point opens at low HP.
 
 const WORLD := 1
 const UNIT := 2

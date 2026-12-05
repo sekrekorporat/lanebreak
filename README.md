@@ -1,12 +1,8 @@
 # LANEBREAK — v0 vertical slice
 
-An original third-person **lane-pusher / hero-shooter** built in **Godot 4.7**, as a
-mechanics study inspired by the genre. Single-player + bots, offline, built
+An original third-person **lane-pusher / hero-shooter** built in **Godot 4.7**. Single-player + bots, offline, built
 net-ready. All names, the hero, the map, items, art and code are **original**
 (see `LICENSE` — no assets, logos or names from any existing game).
-
-> Working title: **LANEBREAK**. Internally this is "our Deadlock-style replica",
-> but it ships under an original title and contains no third-party IP.
 
 ---
 
@@ -22,7 +18,7 @@ net-ready. All names, the hero, the map, items, art and code are **original**
   - `4` **Pyreclaim** (ultimate) — big area burst
 - **A lane with creep waves** — melee + ranged troopers march, steer to the lane
   and fight. **Last-hit** a creep to drop a **Soul Orb**; shoot it to secure the
-  full value (Deadlock-style combined gold+XP = **Souls**).
+  full value (combined gold+XP = **Souls**).
 - **Lane objectives** — an enemy **Guardian** then a **Walker** (tower types) with
   the **shield mechanic**: immune to hero fire unless an allied creep is nearby,
   and a **weak point** once below 50% HP.
@@ -110,7 +106,6 @@ runs on low-end GPUs and software GL (used to record the demo headless).
 3. **Content** — more heroes & kits, full item tree, jungle/second lane, bosses.
 4. **Audio** — music + mixed SFX bus.
 
-See `/work/deadlock/plan.md` for the full phased plan.
 
 ---
 

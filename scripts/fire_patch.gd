@@ -1,5 +1,5 @@
 extends Node3D
-# HEXLANE — damaging ground patch (Emberdash trail, Cinderbloom burst, Pyreclaim ring).
+# LANEBREAK — damaging ground patch (Emberdash trail, Cinderbloom burst, Pyreclaim ring).
 
 var radius := 3.0
 var dps := 40.0

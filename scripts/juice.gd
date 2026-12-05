@@ -1,5 +1,5 @@
 extends Node
-# HEXLANE — screen juice: shake, hitstop, floating damage numbers, screen flash.
+# LANEBREAK — screen juice: shake, hitstop, floating damage numbers, screen flash.
 # main.gd registers the active camera + an overlay CanvasLayer.
 
 var cam: Camera3D = null
