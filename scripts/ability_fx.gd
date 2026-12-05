@@ -137,6 +137,13 @@ class FxPart extends MeshInstance3D:
 		if flicker > 0.0:
 			a *= 1.0 - flicker * (0.5 + 0.5 * sin(t * 23.0 + _seed * 5.0))
 		cur_alpha = clampf(a, 0.0, 1.0) * a_max
+		# round 5 fixed views (V4 t=18): an Ashward ash card orbiting at 1.8 m passed right in front of the play camera
+		# (1.7 m behind the hero) and washed half the frame white (lum 197). Small parts now fade out within 1.6 m
+		# of the camera (gone at 0.8 m); big rings/planes (scale >= 3) are left alone.
+		if scale.x < 3.0:
+			var vp := get_viewport()
+			var cam: Camera3D = vp.get_camera_3d() if vp else null
+			if cam: cur_alpha *= smoothstep(0.8, 1.6, cam.global_position.distance_to(global_position))
 		if mat: mat.set_shader_parameter("alpha", cur_alpha)
 		if s_time > 0.0:
 			scale = s0.lerp(s1, clampf(t / s_time, 0.0, 1.0))
@@ -432,7 +439,7 @@ static func _ashward(root: Node, caster: Node3D, c: Color) -> void:
 	var shell := _part(root, "ashward", _sphere(1.0), _mat(c.lerp(Color(0.6, 0.85, 1.0), 0.35), 2.2, 3), caster.global_position + chest, [0.05, dur - 0.5, 0.45])
 	shell.follow = caster; shell.offset = chest
 	shell.s0 = Vector3.ONE * 0.7; shell.s1 = Vector3(1.25, 1.35, 1.25); shell.s_time = 0.2
-	# ash swirl: 8 cards orbiting the caster at 1.7-2.0 m, heights 0.3-2.4 m, ember-grey
+	# ash swirl: 8 cards orbiting the caster at 1.0 m (was 1.8 m: crossed the camera), heights 0.3-2.4 m, ember-grey
 	var pivot := _part(root, "ashward", _plane(Vector2(2, 2)), _mat(c, 1.6, 1), caster.global_position + Vector3(0, 0.08, 0), [0.05, dur - 0.5, 0.45])
 	pivot.follow = caster; pivot.offset = Vector3(0, 0.08, 0); pivot.spin = 2.4
 	pivot.scale = Vector3(2.0, 1, 2.0)
@@ -444,7 +451,7 @@ static func _ashward(root: Node, caster: Node3D, c: Color) -> void:
 		card.fx_id = "ashward"; card.mesh = _quad(Vector2(0.7, 1.1)); card.mat = m; card.material_override = m
 		card.fade_in = 0.1; card.hold = dur - 0.6; card.fade_out = 0.45; card.flicker = 0.25
 		pivot.add_child(card)
-		card.position = Vector3(cos(ang) * 0.9, (0.15 + 1.1 * fmod(k * 0.37, 1.0)) , sin(ang) * 0.9)   # pivot is x2 wide
+		card.position = Vector3(cos(ang) * 0.5, (0.15 + 1.1 * fmod(k * 0.37, 1.0)) , sin(ang) * 0.5)   # pivot is x2 wide -> 1.0 m
 	_light(root, caster.global_position + chest, c, 2.0, 6.0, dur)
 
 static func _pyreclaim(root: Node, caster: Node3D, from: Vector3, c: Color) -> void:
