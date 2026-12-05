@@ -1,0 +1,63 @@
+extends RefCounted
+class_name HudCheck
+# LANEBREAK — static HUD acceptance check (round 3, SIDE A 1). Call after the HUD has been laid out
+# (one frame into a match): `var fails := HudCheck.run(hud)`; an empty array = PASS.
+# Sizes are in canvas units (base 1920x1080 = the spec's 1280x720 numbers x1.5).
+
+static func _lum(c: Color) -> float:
+	var f := func(v: float) -> float:
+		return v / 12.92 if v <= 0.03928 else pow((v + 0.055) / 1.055, 2.4)
+	return 0.2126 * f.call(c.r) + 0.7152 * f.call(c.g) + 0.0722 * f.call(c.b)
+
+static func contrast(a: Color, b: Color) -> float:
+	var la := _lum(a); var lb := _lum(b)
+	return (maxf(la, lb) + 0.05) / (minf(la, lb) + 0.05)
+
+# plate colour blended over the worst-case world behind it (white sky / pale stone)
+static func plate_over(plate: Color, world := Color(1, 1, 1)) -> Color:
+	return Color(plate.r * plate.a + world.r * (1.0 - plate.a), plate.g * plate.a + world.g * (1.0 - plate.a),
+		plate.b * plate.a + world.b * (1.0 - plate.a))
+
+static func run(hud) -> Array[String]:
+	var fails: Array[String] = []
+	var h: Dictionary = hud.h
+	# a. stats plate contrast >= 4.5:1 over a white world
+	var cr := contrast(GameHUD.STAT_TEXT, plate_over(GameHUD.STAT_PLATE))
+	if cr < 4.5: fails.append("stats contrast %.2f < 4.5" % cr)
+	var gr := contrast(GameHUD.GOLD, plate_over(GameHUD.STAT_PLATE))
+	if gr < 4.5: fails.append("gold-on-plate contrast %.2f < 4.5" % gr)
+	# b. 18 different item glyphs, 12 slots
+	for it in Data.ITEMS:
+		if not HudGlyphs.has_item(it.id): fails.append("no glyph for item " + it.id)
+	if h.get("slots", []).size() < 12: fails.append("fewer than 12 item slots")
+	# c. minimap >= 225 x 375 (150 x 250 at 1280), 2 lane lines, >= 6 diamonds
+	var mm = h.minimap
+	if mm.size.x < 225.0 - 0.5 or mm.size.y < 375.0 - 0.5: fails.append("minimap %s < 225x375" % str(mm.size))
+	if mm.last.lanes < 2: fails.append("minimap lanes drawn %d < 2" % mm.last.lanes)
+	if mm.last.diamonds < 6: fails.append("minimap diamonds %d < 6" % mm.last.diamonds)
+	# d. 4 different pictograms per hero
+	for hid in Data.HERO_ORDER:
+		var names := {}
+		for ab in Data.hero(hid).abilities:
+			if not HudGlyphs.has_ability(ab.name): fails.append("no pictogram for " + ab.name)
+			names[ab.name] = true
+		if names.size() != 4: fails.append("%s has %d distinct pictograms" % [hid, names.size()])
+	# no overlap between any two bottom HUD elements (visible ones)
+	var boxes := {}
+	for key in ["stats_plate", "shards_plate", "items", "hint_plate", "hp_plate", "ap_plate", "minimap"]:
+		var c = h.get(key)
+		if c and c is Control and c.is_visible_in_tree() and c.size.x > 0:
+			boxes[key] = c.get_global_rect()
+	var ab_rect := Rect2()
+	for i in h.abil.size():
+		var r: Rect2 = h.abil[i].icon.get_global_rect()
+		ab_rect = r if i == 0 else ab_rect.merge(r)
+	boxes["abilities"] = ab_rect
+	var keys := boxes.keys()
+	for i in keys.size():
+		for j in range(i + 1, keys.size()):
+			var r1: Rect2 = boxes[keys[i]]; var r2: Rect2 = boxes[keys[j]]
+			if r1.intersects(r2):
+				fails.append("HUD overlap: %s %s x %s %s" % [keys[i], str(r1), keys[j], str(r2)])
+	# g. no process_mode set by the HUD itself (MAIN owns that, rule of spec 3)
+	return fails

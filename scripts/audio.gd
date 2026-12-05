@@ -1,14 +1,52 @@
 extends Node
-# LANEBREAK — audio: Music / SFX / UI buses, procedural SFX synthesized at runtime,
-# plus a few Kenney CC0 sounds (assets/audio, see CREDITS.md) and a generated music loop.
+# LANEBREAK — audio: Master / Music / SFX / UI buses, procedural SFX synthesized at runtime,
+# a few Kenney CC0 sounds (assets/audio, see CREDITS.md) and two generated music stems.
+# Round 3 (AUDIO 1, SIDE A 2):
+#  - 3D pool: play_at(name, pos) on 24 AudioStreamPlayer3D (inverse distance, unit 6 m, max 45 m), steals the oldest
+#    voice, at most 4 voices per sound name. Player sounds stay 2D (SFX bus, pausable). UI pool: 8 voices on the UI
+#    bus that keep playing while the tree is paused (shop / pause menu).
+#  - Player movement / damage events are OBSERVED here (step, jump, double jump, land, hurt, respawn, kill), so the
+#    gameplay scripts need no extra calls. Enemy hero steps play positionally within 20 m.
+#  - Own gun synth at 44.1 kHz (click + 110 Hz thump + noise tail), separate grunt / tower / item-active voices; every
+#    synthesized voice is normalised to peak 0.9 instead of being clamped.
+#  - Music: calm stem + fight stem of equal length, started together and crossfaded in 1.5 s when the player is in
+#    combat or 2+ enemy heroes are within 25 m; back after 6 s calm. Music + UI keep playing while paused.
+#  - Settings: Master / Music / SFX / UI volumes saved to user://settings.cfg; build_volume_rows(parent) makes sliders.
 
 const SR := 22050
+const SR_GUN := 44100
+const SETTINGS := "user://settings.cfg"
+const BUS_DEFAULT := {"Master": 0.0, "Music": -13.0, "SFX": -2.0, "UI": -4.0}
+const POOL3D := 24
+const MAX_PER_NAME := 4
+const UNIT_SIZE := 6.0
+const MAX_DIST := 45.0
+const ENEMY_STEP_RANGE := 20.0
+
 var _streams := {}
-var _pool: Array[AudioStreamPlayer] = []
+var _pool: Array[AudioStreamPlayer] = []        # player's own 2D sounds (SFX bus, pausable)
 var _idx := 0
+var _ui_pool: Array[AudioStreamPlayer] = []     # menus / HUD (UI bus, keeps playing while paused)
+var _ui_idx := 0
+var _pool3d: Array[AudioStreamPlayer3D] = []    # world sounds (SFX bus, pausable)
+var _p3_t: Array[float] = []                    # start time of each 3D voice (for stealing the oldest)
+var _steps: Array = []                          # footstep variants
+var music: AudioStreamPlayer                    # calm stem (the old name; main.gd uses Audio.music)
+var music_fight: AudioStreamPlayer              # fight stem (+ drums / arp), crossfaded
+var _fight_mix := 0.0
+var _calm_t := 99.0
+var _t := 0.0                                   # audio clock (pausable, game-paced)
+var _hurt_t := -1.0
+var _vol := {}                                  # bus -> linear 0..1 (user setting)
+
+# observed player / bot state
+var _obs := {}
 
 func _ready() -> void:
-	_streams["shoot"] = _make(0.09, Callable(self, "_v_shoot"))
+	_streams["shoot"] = _make(0.14, Callable(self, "_v_gun_light"), SR_GUN)
+	_streams["shoot_heavy"] = _make(0.18, Callable(self, "_v_gun_heavy"), SR_GUN)
+	_streams["creep_shot"] = _make(0.06, Callable(self, "_v_creep_shot"), SR_GUN)
+	_streams["tower_shot"] = _make(0.30, Callable(self, "_v_tower_shot"), SR_GUN)
 	_streams["hit"]   = _make(0.06, Callable(self, "_v_hit"))
 	_streams["crit"]  = _make(0.10, Callable(self, "_v_crit"))
 	_streams["shard"]  = _make(0.18, Callable(self, "_v_shard"))
@@ -18,35 +56,72 @@ func _ready() -> void:
 	_streams["death"] = _make(0.40, Callable(self, "_v_death"))
 	_streams["ui"]    = _make(0.05, Callable(self, "_v_ui"))
 	_streams["reload"]= _make(0.12, Callable(self, "_v_reload"))
+	_streams["kill"] = _make(0.36, Callable(self, "_v_kill"))
+	_streams["hurt"] = _make(0.12, Callable(self, "_v_hurt"))
+	_streams["jump"] = _make(0.12, Callable(self, "_v_jump"))
+	_streams["land"] = _make(0.16, Callable(self, "_v_land"))
+	_streams["respawn"] = _make(0.55, Callable(self, "_v_respawn"))
+	_streams["alert"] = _make(0.70, Callable(self, "_v_alert"))
+	_streams["item_active"] = _make(0.32, Callable(self, "_v_item_active"))
 	_streams["dash"] = _streams["ability"]
 	_streams["slide"] = _streams["reload"]
 	_streams["zap"] = _streams["crit"]
-	_streams["shoot_heavy"] = _streams["shoot"]
 	_streams["buy"] = _streams["shard"]
 	_streams["upgrade"] = _streams["shard"]
-	# CC0 files override the synthesized versions where present
-	for n in ["hit","crit","shield","dash","tower","ult","zap","shoot_heavy","buy","upgrade","ui","slide","win","lose"]:
+	_streams["click"] = _streams["ui"]
+	_streams["shop_open"] = _streams["ui"]
+	_streams["shop_close"] = _streams["ui"]
+	# CC0 files override the synthesized versions where present (guns stay our own synth, AUDIO 1 item 3)
+	for n in ["hit","crit","shield","dash","tower","ult","zap","buy","upgrade","ui","slide","win","lose","click","shop_open","shop_close"]:
 		var path := "res://assets/audio/%s.ogg" % n
 		if ResourceLoader.exists(path):
 			_streams[n] = load(path)
+	for i in 5:
+		var sp := "res://assets/audio/step_%d.ogg" % i
+		if ResourceLoader.exists(sp): _steps.append(load(sp))
+	if _steps.is_empty(): _steps.append(_streams["land"])
+	_streams["step"] = _steps[0]
 	_setup_buses()
-	for i in 16:
+	for i in 12:
 		var p := AudioStreamPlayer.new()
 		p.bus = "SFX"
 		add_child(p)
 		_pool.append(p)
-	music = AudioStreamPlayer.new()
-	music.bus = "Music"
-	if ResourceLoader.exists("res://assets/audio/music_loop.ogg"):
-		var st = load("res://assets/audio/music_loop.ogg")
-		if st is AudioStreamOggVorbis: st.loop = true
-		music.stream = st
-	add_child(music)
+	for i in 8:
+		var u := AudioStreamPlayer.new()
+		u.bus = "UI"
+		u.process_mode = Node.PROCESS_MODE_ALWAYS
+		add_child(u)
+		_ui_pool.append(u)
+	for i in POOL3D:
+		var q := AudioStreamPlayer3D.new()
+		q.bus = "SFX"
+		q.attenuation_model = AudioStreamPlayer3D.ATTENUATION_INVERSE_DISTANCE
+		q.unit_size = UNIT_SIZE
+		q.max_distance = MAX_DIST
+		q.panning_strength = 1.0
+		q.doppler_tracking = AudioStreamPlayer3D.DOPPLER_TRACKING_DISABLED
+		add_child(q)
+		_pool3d.append(q)
+		_p3_t.append(-1.0)
+	music = _music_player("res://assets/audio/music_loop.ogg")
+	music_fight = _music_player("res://assets/audio/music_fight.ogg")
+	music_fight.volume_db = -80.0
+	_load_settings()
 
-var music: AudioStreamPlayer
+func _music_player(path: String) -> AudioStreamPlayer:
+	var m := AudioStreamPlayer.new()
+	m.bus = "Music"
+	m.process_mode = Node.PROCESS_MODE_ALWAYS     # music keeps playing under the shop / pause menu
+	if ResourceLoader.exists(path):
+		var st = load(path)
+		if st is AudioStreamOggVorbis: st.loop = true
+		m.stream = st
+	add_child(m)
+	return m
 
 func _setup_buses() -> void:
-	for b in [["Music", -13.0], ["SFX", -2.0], ["UI", -4.0]]:
+	for b in [["Music", BUS_DEFAULT.Music], ["SFX", BUS_DEFAULT.SFX], ["UI", BUS_DEFAULT.UI]]:
 		if AudioServer.get_bus_index(b[0]) == -1:
 			AudioServer.add_bus()
 			var i := AudioServer.bus_count - 1
@@ -60,18 +135,98 @@ func _setup_buses() -> void:
 		c.threshold = -14.0
 		c.ratio = 3.0
 		AudioServer.add_bus_effect(sfx, c)
-	var lim := AudioEffectHardLimiter.new()
-	AudioServer.add_bus_effect(0, lim)
+	if AudioServer.get_bus_effect_count(0) == 0:
+		var lim := AudioEffectHardLimiter.new()
+		AudioServer.add_bus_effect(0, lim)
 
+# ---------------- settings (AUDIO 1 item 5) ----------------
+func _apply_bus(bus: String) -> void:
+	var i := AudioServer.get_bus_index(bus)
+	if i < 0: return
+	var lin: float = _vol.get(bus, 1.0)
+	AudioServer.set_bus_volume_db(i, BUS_DEFAULT.get(bus, 0.0) + linear_to_db(maxf(lin, 0.001)))
+	AudioServer.set_bus_mute(i, lin <= 0.001)
+
+func _load_settings() -> void:
+	var cf := ConfigFile.new()
+	var ok := cf.load(SETTINGS) == OK
+	for bus in BUS_DEFAULT:
+		_vol[bus] = clampf(float(cf.get_value("audio", bus, 1.0)) if ok else 1.0, 0.0, 1.0)
+		_apply_bus(bus)
+
+func save_settings() -> void:
+	var cf := ConfigFile.new()
+	cf.load(SETTINGS)
+	for bus in _vol: cf.set_value("audio", bus, _vol[bus])
+	cf.save(SETTINGS)
+
+func get_volume(bus: String) -> float:
+	return _vol.get(bus, 1.0)
+
+# User volume 0..1 on top of the mix default; saved at once.
+func set_bus_volume(bus: String, linear: float) -> void:
+	_vol[bus] = clampf(linear, 0.0, 1.0)
+	_apply_bus(bus)
+	save_settings()
+
+# Slider rows for the pause panel: Audio.build_volume_rows(parent_vbox)
+func build_volume_rows(parent: Node) -> Array:
+	var sliders := []
+	for bus in ["Master", "Music", "SFX", "UI"]:
+		var hb := HBoxContainer.new()
+		parent.add_child(hb)
+		var l := Label.new(); l.text = bus; l.custom_minimum_size.x = 90
+		l.add_theme_font_size_override("font_size", 18)
+		hb.add_child(l)
+		var s := HSlider.new(); s.min_value = 0.0; s.max_value = 1.0; s.step = 0.05
+		s.custom_minimum_size.x = 280
+		s.value = get_volume(bus)
+		s.name = "vol_" + bus
+		s.value_changed.connect(func(val): set_bus_volume(bus, val))
+		s.drag_ended.connect(func(_c): play_ui("click", -10.0))
+		hb.add_child(s)
+		sliders.append(s)
+	return sliders
+
+# ---------------- music ----------------
 func play_music(on := true) -> void:
 	if music.stream == null: return
-	if on and not music.playing: music.play()
-	elif not on: music.stop()
+	if on and not music.playing:
+		music.play()
+		if music_fight.stream: music_fight.play()
+		_fight_mix = 0.0
+		music.volume_db = 0.0
+		music_fight.volume_db = -80.0
+	elif not on:
+		music.stop()
+		music_fight.stop()
 
-func set_bus_volume(bus: String, linear: float) -> void:
-	var i := AudioServer.get_bus_index(bus)
-	if i >= 0: AudioServer.set_bus_volume_db(i, linear_to_db(maxf(linear, 0.001)))
+func _music_tick(delta: float) -> void:
+	if not music.playing or music_fight.stream == null: return
+	var p = _player()
+	var hot := false
+	if p and is_instance_valid(p) and p.alive:
+		if p.has_method("in_combat") and p.in_combat(): hot = true
+		else:
+			var n := 0
+			for hh in get_tree().get_nodes_in_group("hero"):
+				if hh != p and is_instance_valid(hh) and hh.alive and hh.team != p.team \
+						and hh.global_position.distance_to(p.global_position) <= 25.0:
+					n += 1
+			hot = n >= 2
+	_calm_t = 0.0 if hot else _calm_t + delta
+	var target := 1.0 if _calm_t < 6.0 else 0.0
+	_fight_mix = move_toward(_fight_mix, target, delta / 1.5)
+	# equal-power crossfade
+	music.volume_db = linear_to_db(maxf(cos(_fight_mix * PI * 0.5), 0.0001))
+	music_fight.volume_db = linear_to_db(maxf(sin(_fight_mix * PI * 0.5), 0.0001))
+	if absf(music.get_playback_position() - music_fight.get_playback_position()) > 0.08:
+		music_fight.seek(music.get_playback_position())
 
+func fight_mix() -> float:
+	return _fight_mix
+
+# ---------------- playing ----------------
 func play(name: String, vol_db := -6.0, pitch := 1.0) -> void:
 	if not _streams.has(name):
 		return
@@ -82,18 +237,161 @@ func play(name: String, vol_db := -6.0, pitch := 1.0) -> void:
 	p.pitch_scale = pitch * randf_range(0.97, 1.03)
 	p.play()
 
-func _make(seconds: float, voice: Callable) -> AudioStreamWAV:
-	var n := int(seconds * SR)
+# Menus / HUD: UI bus, keeps playing while the tree is paused.
+func play_ui(name: String, vol_db := -8.0, pitch := 1.0) -> void:
+	if not _streams.has(name): return
+	var p := _ui_pool[_ui_idx]
+	_ui_idx = (_ui_idx + 1) % _ui_pool.size()
+	p.stream = _streams[name]
+	p.volume_db = vol_db
+	p.pitch_scale = pitch
+	p.play()
+
+func _listener_pos():
+	var vp := get_viewport()
+	if vp == null: return null
+	var cam: Camera3D = vp.get_camera_3d()
+	return cam.global_position if cam else null
+
+func audible_at(pos: Vector3) -> bool:
+	var lp = _listener_pos()
+	if lp == null: return true
+	return (lp as Vector3).distance_to(pos) < MAX_DIST
+
+func pool3d_size() -> int:
+	return _pool3d.size()
+
+func pool3d_max_distance() -> float:
+	return _pool3d[0].max_distance if _pool3d.size() > 0 else 0.0
+
+# World sound at a position (bots, grunts, towers, projectiles). Returns false if culled (too far / voice cap).
+func play_at(name: String, pos: Vector3, vol_db := -6.0, pitch := 1.0) -> bool:
+	if not _streams.has(name): return false
+	if not audible_at(pos): return false
+	var same := 0
+	for q in _pool3d:
+		if q.playing and q.get_meta("snd", "") == name: same += 1
+	if same >= MAX_PER_NAME: return false
+	var pick := -1
+	var oldest := 1e20
+	for i in _pool3d.size():
+		if not _pool3d[i].playing:
+			pick = i; break
+		if _p3_t[i] < oldest:
+			oldest = _p3_t[i]; pick = i
+	var q := _pool3d[pick]
+	q.stop()
+	q.stream = _stream_for(name)
+	q.global_position = pos
+	q.volume_db = vol_db
+	q.pitch_scale = pitch * randf_range(0.97, 1.03)
+	q.set_meta("snd", name)
+	_p3_t[pick] = _t
+	q.play()
+	return true
+
+func _stream_for(name: String) -> AudioStream:
+	if name == "step" and _steps.size() > 0:
+		return _steps[randi() % _steps.size()]
+	return _streams[name]
+
+func step() -> void:
+	if _steps.is_empty(): return
+	var p := _pool[_idx]
+	_idx = (_idx + 1) % _pool.size()
+	p.stream = _steps[randi() % _steps.size()]
+	p.volume_db = -24.0
+	p.pitch_scale = randf_range(0.92, 1.08)
+	p.play()
+
+# Hurt thud: at most one per 0.25 s, -14 .. -6 dB scaled with damage / 160.
+func hurt(amount: float) -> void:
+	if _t - _hurt_t < 0.25: return
+	_hurt_t = _t
+	play("hurt", lerpf(-14.0, -6.0, clampf(amount / 160.0, 0.0, 1.0)), randf_range(0.9, 1.05))
+
+# ---------------- observed events ----------------
+func _player():
+	var m = get_tree().current_scene
+	if m and "player" in m: return m.player
+	return null
+
+func _physics_process(delta: float) -> void:
+	_t += delta
+	_music_tick(delta)
+	var p = _player()
+	if p == null or not is_instance_valid(p) or not p.is_inside_tree(): return
+	_observe_player(p, delta)
+	_observe_bots(p, delta)
+
+func _observe_player(p, delta: float) -> void:
+	var o: Dictionary = _obs.get("player", {})
+	var on_floor: bool = p.is_on_floor()
+	var vy: float = p.velocity.y
+	var hsp := Vector2(p.velocity.x, p.velocity.z).length()
+	var alive: bool = p.alive
+	var hp: float = p.hp
+	var kills: int = p.kills
+	if not o.is_empty() and o.get("node_id", 0) == p.get_instance_id():
+		if alive and not o.alive:
+			play("respawn", -8.0)
+		elif alive:
+			# jump / double jump: vertical speed jumps up
+			if vy > 4.0 and vy - o.vy > 4.0:
+				play("jump", -14.0, 1.0 if o.on_floor else 1.15)
+			# landing after a fall faster than 6 m/s
+			if on_floor and not o.on_floor and o.vy < -6.0:
+				play("land", lerpf(-16.0, -8.0, clampf((-o.vy - 6.0) / 12.0, 0.0, 1.0)))
+			# own steps: every 0.38 s running, 0.30 s sprinting
+			var sliding = p.get("_sliding")
+			if on_floor and hsp > 1.5 and not (sliding == true):
+				o.step_t = o.get("step_t", 0.0) + delta
+				var iv := 0.30 if p.get("sprinting") == true else 0.38
+				if o.step_t >= iv:
+					o.step_t = 0.0
+					step()
+			else:
+				o.step_t = 0.2
+			if hp < o.hp - 0.5:
+				hurt(o.hp - hp)
+		if kills > o.kills:
+			play("kill", -4.0)
+	o.node_id = p.get_instance_id(); o.on_floor = on_floor; o.vy = vy; o.alive = alive; o.hp = hp; o.kills = kills
+	_obs["player"] = o
+
+func _observe_bots(p, delta: float) -> void:
+	for b in get_tree().get_nodes_in_group("bot"):
+		if not is_instance_valid(b) or not b.alive or b.team == p.team: continue
+		if b.global_position.distance_to(p.global_position) > ENEMY_STEP_RANGE: continue
+		var v: Vector3 = b.velocity if "velocity" in b else Vector3.ZERO
+		if Vector2(v.x, v.z).length() < 1.5 or not b.is_on_floor(): continue
+		var key := "b%d" % b.get_instance_id()
+		var st: float = _obs.get(key, 0.0) + delta
+		if st >= 0.36:
+			st = 0.0
+			play_at("step", b.global_position, -16.0)
+		_obs[key] = st
+
+# ---------------- synthesis ----------------
+# Synthesizes a voice and normalises it to peak 0.9 (no clamping).
+func _make(seconds: float, voice: Callable, sr := SR) -> AudioStreamWAV:
+	var n := int(seconds * sr)
+	var buf := PackedFloat32Array()
+	buf.resize(n)
+	var peak := 0.0
+	for i in n:
+		var t := float(i) / sr
+		var s: float = voice.call(t, seconds)
+		buf[i] = s
+		peak = maxf(peak, absf(s))
+	var g := 0.9 / peak if peak > 0.9 else 1.0
 	var data := PackedByteArray()
 	data.resize(n * 2)
 	for i in n:
-		var t := float(i) / SR
-		var s: float = clampf(voice.call(t, seconds), -1.0, 1.0)
-		var v := int(s * 32000.0)
-		data.encode_s16(i * 2, v)
+		data.encode_s16(i * 2, int(buf[i] * g * 32767.0))
 	var w := AudioStreamWAV.new()
 	w.format = AudioStreamWAV.FORMAT_16_BITS
-	w.mix_rate = SR
+	w.mix_rate = sr
 	w.stereo = false
 	w.data = data
 	return w
@@ -106,9 +404,32 @@ func _env(t: float, dur: float, a := 0.005, d := 0.5) -> float:
 func _noise() -> float:
 	return randf_range(-1.0, 1.0)
 
-func _v_shoot(t: float, dur: float) -> float:
-	var tone := sin(TAU * lerpf(260.0, 90.0, t/dur) * t)
-	return (tone * 0.5 + _noise() * 0.6) * _env(t, dur, 0.002, 1.4)
+var _lp := 0.0
+func _lpn(k: float) -> float:   # one-pole low-passed noise (k = 0..1, smaller = darker)
+	_lp += (_noise() - _lp) * k
+	return _lp
+
+# Gun: 3 ms click + 110 Hz thump (40 ms) + noise tail.
+func _v_gun_light(t: float, dur: float) -> float:
+	var click := (_noise() * 0.9 + sin(TAU * 3200.0 * t) * 0.4) * (1.0 - t / 0.003) if t < 0.003 else 0.0
+	var thump := sin(TAU * lerpf(140.0, 95.0, minf(t / 0.04, 1.0)) * t) * exp(-t * 55.0) * 0.9 if t < 0.05 else 0.0
+	var tail := _lpn(0.55) * exp(-t * 30.0) * 0.6
+	var crack := _noise() * exp(-t * 120.0) * 0.35
+	return click + thump + tail + crack
+
+func _v_gun_heavy(t: float, dur: float) -> float:
+	var click := (_noise() + sin(TAU * 2400.0 * t) * 0.5) * (1.0 - t / 0.003) if t < 0.003 else 0.0
+	var thump := sin(TAU * lerpf(120.0, 70.0, minf(t / 0.05, 1.0)) * t) * exp(-t * 38.0) if t < 0.07 else 0.0
+	var tail := _lpn(0.35) * exp(-t * 18.0) * 0.75
+	var crack := _noise() * exp(-t * 70.0) * 0.5
+	return click + thump + tail + crack
+
+func _v_creep_shot(t: float, dur: float) -> float:
+	return (sin(TAU * lerpf(1800.0, 900.0, t / dur) * t) * 0.5 + _noise() * 0.35) * _env(t, dur, 0.001, 1.6)
+
+func _v_tower_shot(t: float, dur: float) -> float:
+	var boom := sin(TAU * lerpf(90.0, 45.0, t / dur) * t) * exp(-t * 9.0)
+	return boom * 0.9 + _lpn(0.25) * exp(-t * 10.0) * 0.8 + (_noise() * 0.6 if t < 0.004 else 0.0)
 
 func _v_hit(t: float, dur: float) -> float:
 	return (_noise() * 0.7 + sin(TAU * 500.0 * t) * 0.3) * _env(t, dur, 0.001, 2.2)
@@ -138,3 +459,35 @@ func _v_ui(t: float, dur: float) -> float:
 
 func _v_reload(t: float, dur: float) -> float:
 	return (_noise()*0.6) * _env(t, dur, 0.001, 3.0) * (1.0 if fmod(t, 0.05) < 0.02 else 0.3)
+
+# Hero kill: two rising tones (0.36 s).
+func _v_kill(t: float, dur: float) -> float:
+	var f := 660.0 if t < 0.14 else 990.0
+	var lt := t if t < 0.14 else t - 0.14
+	var e := _env(lt, 0.14 if t < 0.14 else dur - 0.14, 0.004, 0.8)
+	return (sin(TAU * f * t) * 0.6 + sin(TAU * f * 2.0 * t) * 0.15) * e
+
+func _v_hurt(t: float, dur: float) -> float:
+	return (sin(TAU * lerpf(110.0, 60.0, t / dur) * t) * 0.8 + _lpn(0.3) * 0.5) * _env(t, dur, 0.002, 1.4)
+
+func _v_jump(t: float, dur: float) -> float:
+	return (_lpn(lerpf(0.15, 0.6, t / dur)) * 0.8 + sin(TAU * lerpf(220.0, 420.0, t / dur) * t) * 0.15) * _env(t, dur, 0.01, 1.2)
+
+func _v_land(t: float, dur: float) -> float:
+	return (sin(TAU * lerpf(90.0, 50.0, t / dur) * t) * 0.8 + _lpn(0.4) * 0.6) * _env(t, dur, 0.002, 1.8)
+
+func _v_respawn(t: float, dur: float) -> float:
+	var f := lerpf(330.0, 880.0, t / dur)
+	return (sin(TAU * f * t) * 0.4 + sin(TAU * f * 1.5 * t) * 0.25) * _env(t, dur, 0.05, 1.0)
+
+# Objective alert: two-tone horn, 0.7 s, distinct from win / lose.
+func _v_alert(t: float, dur: float) -> float:
+	var f := 523.25 if fmod(t, 0.35) < 0.175 else 392.0
+	var s := 0.0
+	for k in [1.0, 2.0, 3.0]:
+		s += sin(TAU * f * k * t) / k
+	return s * 0.45 * _env(t, dur, 0.01, 0.6)
+
+func _v_item_active(t: float, dur: float) -> float:
+	var f := lerpf(440.0, 660.0, t / dur)
+	return (sin(TAU * f * t) * 0.4 + sin(TAU * f * 1.25 * t) * 0.3 + _noise() * 0.15) * _env(t, dur, 0.01, 1.1)

@@ -5,7 +5,12 @@ No footage, audio, art or assets from any commercial game are included.
 
 ## Code, design, music
 - Game code, design, HUD and UI: written for this project (GDScript, Godot 4.7).
-- Music loop: generated procedurally by `tools/music.py` (numpy synth, original composition) → `assets/audio/music_loop.ogg`.
+- Music: generated procedurally by `tools/music.py` (numpy synth, original composition; v2 in round 3) → two stems of equal
+  length that loop seamlessly, `assets/audio/music_loop.ogg` (calm, lane) and `assets/audio/music_fight.ogg` (+ drums
+  and arp), crossfaded in game by `scripts/audio.gd`.
+- Guns, grunt/tower shots, kill, hurt, jump, land, respawn, objective alert and item-active sounds: synthesized at
+  runtime in `scripts/audio.gd` (own work, round 3).
+- HUD pictograms (18 item glyphs, 8 ability icons, minimap) are drawn in code (`scripts/hud_glyphs.gd`, `scripts/hud.gd`).
 - Most sound effects (shots, shards, reload, death, abilities) are synthesized at runtime in `scripts/audio.gd`.
 
 ## Third-party assets (all free licences that allow redistribution)
@@ -24,9 +29,9 @@ No footage, audio, art or assets from any commercial game are included.
   - "Worn Plaster Wall" by Dimitrios Savva — https://polyhaven.com/a/worn_plaster_wall
   - "Rustic Stone Wall" by Dimitrios Savva — https://polyhaven.com/a/rustic_stone_wall
 - **Kenney** sound packs by Kenney (www.kenney.nl), licence **CC0 1.0** (`assets/audio/KENNEY_LICENSE.txt`):
-  - Impact Sounds — hit.ogg, crit.ogg, slide.ogg
-  - Sci-fi Sounds — dash.ogg, shield.ogg, tower.ogg, ult.ogg, zap.ogg, shoot_heavy.ogg (dash.ogg trimmed to 0.36 s with a fade by us, round 2)
-  - Interface Sounds — buy.ogg, upgrade.ogg, ui.ogg
+  - Impact Sounds — hit.ogg, crit.ogg, slide.ogg; step_0–4.ogg (= footstep_concrete_000–004, round 3)
+  - Sci-fi Sounds — dash.ogg, shield.ogg, tower.ogg, ult.ogg, zap.ogg, shoot_heavy.ogg (dash.ogg trimmed to 0.36 s with a fade by us, round 2; shoot_heavy.ogg is no longer played since round 3: both guns use our own synth)
+  - Interface Sounds — buy.ogg, upgrade.ogg, ui.ogg; shop_open.ogg (= open_001), shop_close.ogg (= close_001), click.ogg (= click_001) (round 3)
   - Music Jingles — win.ogg, lose.ogg
 
 CC0 does not require credit; we credit anyway. Thank you Quaternius, Poly Haven and Kenney.
