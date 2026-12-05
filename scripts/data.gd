@@ -151,6 +151,7 @@ const KEYMAP := {
 }
 
 func _ready() -> void:
+	rng.randomize()   # a normal match differs every time; --demo re-seeds it in main.gd
 	for act in KEYMAP:
 		if InputMap.has_action(act):
 			InputMap.action_erase_events(act)
