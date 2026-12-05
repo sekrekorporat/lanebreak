@@ -16,6 +16,7 @@ var wave_t := 3.0
 var wave_interval := 20.0
 var trickle_t := 0.0
 var match_time := 0.0
+var _ks_tick := -1
 var team_kills := [0, 0]
 var secured := 0
 var creep_kills := 0
@@ -215,6 +216,7 @@ func _build_world() -> void:
 		for i in world.draws: randi()
 	world.dress_buildings(world)
 	world.street(world, Data.LANES, Data.LANE_HALF_WIDTH)
+	world.blade_signs(world, Data.LANES, Data.LANE_HALF_WIDTH)   # round 6 MAIN 2 item 2
 	# cover in lanes: same 2.2 x 1.4 x 2.2 m collision boxes, dressed as crates / barrels / carts
 	var ci := 0
 	for lx in Data.LANES:
@@ -255,7 +257,7 @@ func _build_world() -> void:
 # real game 0.70-1.15: the hero is the brightest thing in the frame, lit from the camera side even in shade).
 # One soft DirectionalLight3D rides on the play camera, from behind-above it, no shadow, cull mask = layer 2 only;
 # every mesh under a hero, bot or grunt joins layer 2 as it enters the tree (_on_node_added). Visual only.
-const CHAR_LAYER := 2
+const CHAR_LAYER := 4   # render layer 3 (value 4): value 2 is world.gd DETAIL_LAYER (the fill must not light the street detail)
 var char_fill: DirectionalLight3D
 func _add_char_fill() -> void:
 	char_fill = DirectionalLight3D.new()
@@ -469,7 +471,7 @@ func wave_scale() -> float:
 
 # round 6 MAIN 1a item 1 [design, own rule]: a lane whose enemy Colossus is down sends waves with +30 % health and
 # damage (they march on to the Keystone; real game: a won lane rolls on into the base, IGN bot match 8:30-11:00)
-const SNOWBALL := 1.30
+var SNOWBALL := float(OS.get_environment("LB_SNOW")) if OS.get_environment("LB_SNOW") != "" else 1.30
 func lane_broken(team: int, lane: int) -> bool:
 	var w = towers.get("%d:Colossus:%d" % [1 - team, lane])
 	return w == null or not is_instance_valid(w) or not w.alive
@@ -557,7 +559,8 @@ func _nearest_hero_of(team: int, pos: Vector3):
 
 var obj_taken := {}   # hero -> objectives it was nearest to when they fell (result screen, round 6 MAIN 1a item 5)
 func on_tower_down(tw: Tower, by_team: int) -> void:
-	print("[obj] %s %s%s down t=%.1f by %s" % [Data.team_name(tw.team), tw.kind, "" if tw.lane < 0 else " " + Data.LANE_NAMES[tw.lane], match_time, Data.team_name(by_team)])
+	var _dsum: float = maxf(tw.dmg_hero + tw.dmg_grunt, 1.0)
+	print("[obj] %s %s%s down t=%.1f by %s (dmg heroes %d%% grunts %d%%)" % [Data.team_name(tw.team), tw.kind, "" if tw.lane < 0 else " " + Data.LANE_NAMES[tw.lane], match_time, Data.team_name(by_team), roundi(100.0 * tw.dmg_hero / _dsum), roundi(100.0 * tw.dmg_grunt / _dsum)])
 	var taker = _nearest_hero_of(by_team, tw.global_position)
 	if taker: obj_taken[taker] = int(obj_taken.get(taker, 0)) + 1
 	obj_events.append([match_time, "%s %s%s" % [Data.team_name(tw.team), tw.kind, "" if tw.lane < 0 else " " + Data.LANE_NAMES[tw.lane]], tw.team])
@@ -1061,6 +1064,16 @@ func _demo_step(delta: float) -> void:
 			if is_instance_valid(c) and c.alive and c.team == Data.RED and absf(c.global_position.x - lx) < 8: rc.append("%.0f" % c.global_position.z)
 		print("[demo] t=%.1f front_enemies_25m=%d enemy_heroes=%s red_grunts_lane_z=%s" % [demo_t, front_n, " ".join(eh), ",".join(rc)])
 		print("[demo] t=%.1f phase=%d shards=%d hp=%.0f/%.0f ap=%d lvl=%s kills=%d pos=(%.1f,%.1f) heroes_alive=%d creeps=%d enemyBulwarkL=%s" % [demo_t, demo_phase, p.shards, p.hp, p.max_hp, p.ap, str(p.ab_level), creep_kills, p.global_position.x, p.global_position.z, all_heroes().filter(func(x): return x.alive).size(), get_tree().get_nodes_in_group("creep").size(), ("%.0f/%.0f" % [ebl.hp, ebl.max_hp]) if is_instance_valid(ebl) and ebl.alive else "down"])
+		var rks = keystones.get(Data.RED)
+		if is_instance_valid(rks) and rks.alive and not keystone_locked(Data.RED) and int(demo_t / 30.0) != _ks_tick:
+			_ks_tick = int(demo_t / 30.0)
+			var near := 0
+			var best_z := 99.0
+			for c in get_tree().get_nodes_in_group("creep"):
+				if is_instance_valid(c) and c.get("team") == Data.BLUE and c.get("alive"):
+					if c.global_position.distance_to(rks.global_position) < 25.0: near += 1
+					best_z = minf(best_z, c.global_position.z)
+			print("[ks] t=%.1f red Keystone %.0f/%.0f dmg hero %.0f grunt %.0f | blue grunts within 25 m %d, lead blue grunt z=%.1f | demo hero d=%.1f" % [match_time, rks.hp, rks.max_hp, rks.dmg_hero, rks.dmg_grunt, near, best_z, p.global_position.distance_to(rks.global_position)])
 
 # round 4 MAIN 3 (QA 3: the demo hero stood at (-15, -2) from 4:30 to the end while its wave fought 30 m ahead):
 # walk with the own wave, 11 m behind the lead grunt (8-14 m band, never past it); with no wave in the lane, wait just

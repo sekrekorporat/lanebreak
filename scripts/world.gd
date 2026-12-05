@@ -33,6 +33,11 @@ const C_LANTERN := Color8(0xFF, 0xC0, 0x7A)
 const C_SIGN := Color8(0x1C, 0x1F, 0x26)
 const C_SIGN_TEXT := Color8(0xE9, 0xDF, 0xC8)
 const C_CABLE := Color8(0x1A, 0x1A, 0x1A)
+const C_BLADE_AMBER := Color8(0xE8, 0x86, 0x1C)   # round 6 MAIN 2 item 2: blade-sign light boxes (never blue: lookcheck reads blue as sky)
+const C_BLADE_RED := Color8(0xD0, 0x3E, 0x26)
+const C_BLADE_GREEN := Color8(0x34, 0xA8, 0x52)
+const C_BLADE_GOLD := Color8(0xE8, 0xB0, 0x1E)
+const C_BLADE_TEXT := Color8(0x16, 0x14, 0x12)
 const C_BLUE := Color8(0x4F, 0xB3, 0xFF)
 const C_RED := Color8(0xFF, 0x66, 0x58)
 
@@ -85,6 +90,12 @@ func setup(gfx_safe: bool) -> void:
 	var strip := mat("cobblestone_05", Color8(0x5F, 0x5C, 0x58), 0.3)
 	var mark_b := StandardMaterial3D.new(); mark_b.albedo_color = Color.from_hsv(C_BLUE.h, C_BLUE.s * 0.25, 0.72); mark_b.roughness = 0.9
 	var mark_r := StandardMaterial3D.new(); mark_r.albedo_color = Color.from_hsv(C_RED.h, C_RED.s * 0.25, 0.72); mark_r.roughness = 0.9
+	# round 6 MAIN 2 item 2: blade-sign light boxes (lit from inside), four warm colours chosen by position hash
+	var blade_mats := {}
+	for bc in [["blade_a", C_BLADE_AMBER], ["blade_r", C_BLADE_RED], ["blade_g", C_BLADE_GREEN], ["blade_y", C_BLADE_GOLD]]:
+		var bm := StandardMaterial3D.new(); bm.albedo_color = (bc[1] as Color).darkened(0.35); bm.roughness = 0.6
+		bm.emission_enabled = true; bm.emission = bc[1]; bm.emission_energy_multiplier = 1.15
+		blade_mats[bc[0]] = bm
 	var cyl := CylinderMesh.new(); cyl.top_radius = 0.5; cyl.bottom_radius = 0.5; cyl.height = 1.0; cyl.radial_segments = 12; cyl.rings = 1
 	var pen := PrismMesh.new(); pen.size = Vector3(0.36, 0.5, 0.02)   # a hanging triangle (scaled y negative = points down)
 	for p in [["frame", unit, frame], ["glass", unit, glass], ["lit_up", unit, lit_up], ["lit_shop", unit, lit_shop],
@@ -92,7 +103,8 @@ func setup(gfx_safe: bool) -> void:
 			["board", unit, board], ["iron", unit, iron], ["lantern", unit, lantern], ["cable", unit, cable],
 			["pen_b", pen, pen_b], ["pen_r", pen, pen_r], ["crate", unit, crate], ["crate_band", unit, band],
 			["barrel", cyl, barrel], ["tarp", unit, tarp], ["walk", unit, walk], ["strip", unit, strip],
-			["mark_b", unit, mark_b], ["mark_r", unit, mark_r], ["cart_wood", unit, wood], ["wheel", cyl, wood]]:
+			["mark_b", unit, mark_b], ["mark_r", unit, mark_r], ["cart_wood", unit, wood], ["wheel", cyl, wood],
+			["blade_a", unit, blade_mats["blade_a"]], ["blade_r", unit, blade_mats["blade_r"]], ["blade_g", unit, blade_mats["blade_g"]], ["blade_y", unit, blade_mats["blade_y"]]]:
 		_part_mesh[p[0]] = p[1]
 		_part_mat[p[0]] = p[2]
 		_parts[p[0]] = []
@@ -275,6 +287,81 @@ func _sign(parent: Node3D, at: Vector3, rot: Basis) -> void:
 	parent.add_child(l)
 	stats["signs"] = stats.get("signs", 0) + 1
 
+# ---------------- blade signs (round 6 MAIN 2 item 2) ----------------
+# Light-box signs on iron brackets, perpendicular to the lane (they read from down the street), 3.45-4.55 m up, every
+# 14 m on both sides of each lane, midway between the lamps: outer side on the house fronts (x = +-23), inner side on an
+# iron post at the lane edge. Names: SHOP_NAMES that fit two lines of <= 9 letters. Colour by position hash (look only:
+# no rng draw, the demo cannot shift).
+static func blade_lines(nm: String) -> PackedStringArray:
+	var words := nm.split(" ")
+	if nm.length() <= 9: return PackedStringArray([nm])
+	var best := PackedStringArray()
+	var best_len := 99
+	for cut in range(1, words.size()):
+		var a := " ".join(words.slice(0, cut))
+		var b := " ".join(words.slice(cut))
+		var m := maxi(a.length(), b.length())
+		if m < best_len: best_len = m; best = PackedStringArray([a, b])
+	return best if best_len <= 9 else PackedStringArray()
+
+func blade_signs(parent: Node3D, lanes: Array, half_w: float) -> void:
+	var names: Array = []
+	for nm in SHOP_NAMES:
+		if not blade_lines(nm).is_empty(): names.append(nm)
+	var parts := ["blade_a", "blade_r", "blade_g", "blade_y"]
+	var ni := 3
+	for li in lanes.size():
+		var lx: float = lanes[li]
+		var out_dir := signf(lx)
+		for side in [out_dir, -out_dir]:
+			var outer: bool = side == out_dir
+			var z := -42.0
+			while z <= 42.5:
+				var toward: float = -float(side)                     # +x or -x: from the mount into the lane
+				var mount_x: float = 23.0 * out_dir if outer else lx + float(side) * (half_w + 0.9)
+				var nm: String = names[ni % names.size()]
+				ni += 5                                              # step through the list (co-prime with its length)
+				var lines := blade_lines(nm)
+				var longest := 0
+				for ln in lines: longest = maxi(longest, ln.length())
+				var bw := clampf(0.25 * float(longest) + 0.45, 1.3, 2.7)
+				var bh := 1.1 if lines.size() > 1 else 0.7
+				var cy := 4.0
+				var near_x: float = mount_x + toward * 0.3
+				var cx: float = near_x + toward * bw * 0.5
+				if not outer:
+					_add("iron", Vector3(mount_x, 2.35, z), Vector3(0.14, 4.7, 0.14))          # the post
+				var arm_len: float = bw + 0.35
+				_add("iron", Vector3(mount_x + toward * arm_len * 0.5, 4.67, z), Vector3(arm_len, 0.08, 0.08))   # bracket arm
+				_strut("iron", Vector3(mount_x, 3.75, z), Vector3(mount_x + toward * 0.9, 4.63, z), 0.05)        # brace
+				for hx in [near_x + toward * 0.15, near_x + toward * (bw - 0.15)]:
+					_add("iron", Vector3(hx, cy + bh * 0.5 + 0.06, z), Vector3(0.03, 0.12, 0.03))   # hangers
+				var part: String = parts[int(hash01(Vector3(cx, cy, z)) * 4.0) % 4]
+				_add(part, Vector3(cx, cy, z), Vector3(bw, bh, 0.07))                              # the light box
+				# dark iron frame round the box
+				_add("iron", Vector3(cx, cy + bh * 0.5, z), Vector3(bw + 0.08, 0.05, 0.1))
+				_add("iron", Vector3(cx, cy - bh * 0.5, z), Vector3(bw + 0.08, 0.05, 0.1))
+				_add("iron", Vector3(cx - bw * 0.5, cy, z), Vector3(0.05, bh, 0.1))
+				_add("iron", Vector3(cx + bw * 0.5, cy, z), Vector3(0.05, bh, 0.1))
+				for face in [1.0, -1.0]:
+					var l := Label3D.new()
+					l.text = "\n".join(lines)
+					l.font_size = 64
+					l.pixel_size = 0.0062                              # em 0.40 m: capitals ~0.29 m
+					l.line_spacing = -6.0
+					l.outline_size = 0
+					l.modulate = C_BLADE_TEXT
+					l.shaded = false
+					l.double_sided = false
+					l.layers = DETAIL_LAYER
+					var b := Basis.IDENTITY if face > 0.0 else Basis(Vector3.UP, PI)
+					l.transform = Transform3D(b, Vector3(cx, cy, z + face * 0.045))
+					l.name = "Blade"
+					l.add_to_group("blade_sign")
+					parent.add_child(l)
+				stats["blade_signs"] = stats.get("blade_signs", 0) + 1
+				z += 14.0
+
 # ---------------- lamps, cables, ground ----------------
 # Wall lamps every 14 m on both sides of each lane (outer side on the house fronts, inner side on iron posts), lanterns
 # glow; only `max_lights` of them carry an OmniLight (no shadows, range 7 m) and those skip the detail layer.
@@ -420,7 +507,7 @@ func finish(parent: Node3D) -> void:
 		mi.material_override = _part_mat[part]
 		mi.layers = DETAIL_LAYER
 		mi.name = "MM_" + part
-		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF if part in ["glass", "lit_up", "lit_shop", "cable", "pen_b", "pen_r", "walk", "strip", "mark_b", "mark_r", "door", "board"] else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF if part in ["glass", "lit_up", "lit_shop", "cable", "pen_b", "pen_r", "walk", "strip", "mark_b", "mark_r", "door", "board", "blade_a", "blade_r", "blade_g", "blade_y"] else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 		parent.add_child(mi)
 		stats["mm_" + part] = xs.size()
 		mm_count += 1

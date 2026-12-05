@@ -26,11 +26,15 @@ const RAMP_FROM := 120.0
 const RAMP_TO := 300.0
 const RAMP_MIN := 0.40
 const COLOSSUS_GRUNT := 0.55
-const KEYSTONE_GRUNT_BEAM := 0.5
+var KEYSTONE_GRUNT_BEAM := float(OS.get_environment("LB_KSB")) if OS.get_environment("LB_KSB") != "" else 0.5
 var dmg_hero := 0.0             # damage taken from heroes (gun, abilities) — the [end] line's keystone_dmg split
 var dmg_grunt := 0.0            # damage taken from grunts
 var _grunt_hit := false
 var _half_told := false
+const GUARD_RECENT := 3.0
+var GUARD_BY_HITS := OS.get_environment("LB_GUARD") != "near"
+var _last_grunt_hit := -99.0
+var _dmglog := OS.get_environment("LB_DMGLOG") == "1"
 var _shield_mesh: MeshInstance3D
 var _eye: MeshInstance3D
 var _bar: OverheadBar
@@ -396,7 +400,10 @@ func _protected_from_hero() -> bool:
 	# exposed (weak-point open) once below 50% HP
 	if hp < max_hp * 0.5:
 		return false
-	# otherwise the hero needs allied creeps nearby to damage it
+	# round 6 MAIN 1a: otherwise the hero needs its grunts ON the objective: a grunt hit it in the last GUARD_RECENT s
+	# (was: any grunt within guard_radius, which let a hero burn a Bulwark from 20 m while its wave fought the enemy wave)
+	if GUARD_BY_HITS:
+		return _match_time() - _last_grunt_hit > GUARD_RECENT
 	for u in get_tree().get_nodes_in_group("creep"):
 		if is_instance_valid(u) and u.get("team") != team and u.get("alive"):
 			if global_position.distance_to(u.global_position) < guard_radius:
@@ -467,6 +474,7 @@ func grunt_mult() -> float:
 
 # a grunt's hit (melee, or a ranged grunt's shot: creep.gd applies it when it fires, its projectile is visual only)
 func grunt_damage(amount: float, from_team: int, hit_pos := Vector3.ZERO) -> void:
+	if alive and from_team != team: _last_grunt_hit = _match_time()
 	_grunt_hit = true
 	take_damage(amount, from_team, false, hit_pos if hit_pos != Vector3.ZERO else global_position)
 	_grunt_hit = false
@@ -491,6 +499,11 @@ func take_damage(amount: float, from_team: int, crit := false, hit_pos := Vector
 		dmg_grunt += minf(amount, maxf(hp, 0.0))
 	else:
 		dmg_hero += minf(amount, maxf(hp, 0.0))
+		if _dmglog:
+			var st := get_stack()
+			var src := "?"
+			if st.size() > 1: src = "%s:%d %s" % [str(st[1].source).get_file(), st[1].line, st[1].function]
+			print("[dmglog] t=%.1f %s %s %.1f from %s" % [_match_time(), kind, "" if lane < 0 else str(lane), amount, src])
 	hp -= amount
 	if kind == "Keystone" and not _half_told and hp < max_hp * 0.5 and hp > 0.0:
 		_half_told = true
