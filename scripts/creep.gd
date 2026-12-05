@@ -108,10 +108,13 @@ func _physics_process(delta: float) -> void:
 		velocity.x = move_toward(velocity.x, 0, 30*delta)
 		velocity.z = move_toward(velocity.z, 0, 30*delta)
 	# round 4 (spec SIDE A 1b): never stand inside a hero (V7 t=55 had an ally grunt inside the player):
-	# a soft push-apart inside 1.2 m of any hero (grunts do not collide with units)
+	# a soft push-apart inside 1.2 m of the player (grunts do not collide with units). Player only: pushing grunts
+	# away from bot heroes too moved the enemy wave from t=6 s and changed the demo's kills/shards
 	if not neutral:
-		for h in get_tree().get_nodes_in_group("hero"):
-			if not is_instance_valid(h) or h.get("alive") == false: continue
+		var sc := get_tree().current_scene
+		var pl = sc.get("player") if sc else null
+		for h in ([pl] if is_instance_valid(pl) else []):
+			if h.get("alive") == false: continue
 			var away: Vector3 = global_position - h.global_position
 			away.y = 0.0
 			var l := away.length()
