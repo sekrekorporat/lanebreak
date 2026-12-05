@@ -741,8 +741,13 @@ func _demo_step(delta: float) -> void:
 		aim_pos = tgt.global_position + Vector3(0, 1.0 if not tgt.is_in_group("tower") else 3.0, 0); has_aim = true
 	# V7 (objective): from 50 s look at the enemy left Bulwark and shoot it (its shield rule shows as BLOCKED hits)
 	var eb = towers.get("%d:Bulwark:0" % Data.RED)
-	if demo_t > 50.0 and is_instance_valid(eb) and eb.alive and not orb:
-		aim_pos = eb.global_position + Vector3(0, 3.0, 0); has_aim = true
+	# round 3 (spec MAIN 2h): while our wave stands at the enemy Bulwark (its shield is down), the demo pours its
+	# fire into it instead of the grunts, so the objective loses >= 300 hp by 0:55 and V7 shows the push
+	# (stops at 80% so the Bulwark still stands, exposed-below-50% never triggers, in V7 at 0:55)
+	var eb_open: bool = demo_t > 34.0 and is_instance_valid(eb) and eb.alive and eb.hp > eb.max_hp * 0.80 and not eb._protected_from_hero() and p.global_position.distance_to(eb.global_position) < p.gun_range
+	var eb_look := false
+	if (demo_t > 50.0 or eb_open) and is_instance_valid(eb) and eb.alive and not orb:
+		aim_pos = eb.global_position + Vector3(0, 3.0, 0); has_aim = true; eb_look = true
 	if has_aim:
 		var pivot := p.cam.global_position
 		var dir := (aim_pos - pivot)
@@ -751,12 +756,18 @@ func _demo_step(delta: float) -> void:
 		var pitch := atan2(dir.y, max(0.1, horiz))
 		p.set_look(lerp_angle(p.yaw, yaw, 0.25), lerpf(p.pitch, clampf(pitch, -0.35, 0.35), 0.25))   # demo camera: never stare at the floor
 		p.want_fire = p.global_position.distance_to(aim_pos) < p.gun_range
+		if (eb_look or tgt == eb) and not eb_open and is_instance_valid(eb) and not eb._protected_from_hero():
+			p.want_fire = false    # V7 looks at the objective; only its shield-blocked hits show, it is not finished off
 	else:
 		p.want_fire = false
 		p.set_look(lerp_angle(p.yaw, 0.0, 0.1), lerpf(p.pitch, -0.05, 0.1))
 	# push past mid-lane with the wave and reach the enemy Bulwark (z -22) by ~40 s so V6/V7 show a push and an
 	# objective (eval 1 SHOULD 3b: the old clamp at z -6 never left mid-lane, not even in 15 min)
 	var push_z: float = clampf(36.0 - demo_t * 1.4, -16.5, 36.0)
+	# round 3 (spec MAIN 2h, V4 at 0:18 needs a fight in front): after the buy at 0:13 walk to mid quicker, where the
+	# enemy hero holds the lane, and wait there for the next wave
+	if demo_t > 13.0 and demo_t <= 28.0:
+		push_z = maxf(minf(push_z, 18.0 - (demo_t - 13.0) * 4.2), -3.0)
 	# push behind the own wave (grunts tank the Bulwark, and the Bulwark only takes hero damage with grunts near)
 	if demo_t > 44.0:
 		push_z = -2.0    # hold just outside the enemy Bulwark's 18 m reach (heroes can't dive it without grunts)
@@ -825,6 +836,20 @@ func _demo_step(delta: float) -> void:
 	if _last_log > 2.0:
 		_last_log = 0.0
 		var ebl = towers.get("%d:Bulwark:0" % Data.RED)
+		var fwd := -p.cam.global_basis.z
+		var front_n := 0
+		for u in get_tree().get_nodes_in_group("unit"):
+			if is_instance_valid(u) and u != p and u.get("team") == Data.RED and u.get("alive") and not u.is_in_group("tower"):
+				var dv: Vector3 = u.global_position - p.global_position
+				if dv.length() < 25.0 and dv.normalized().dot(fwd) > 0.5:
+					front_n += 1
+		var eh := []
+		for h in all_heroes():
+			if h.team == Data.RED: eh.append("(%.0f,%.0f,%s)" % [h.global_position.x, h.global_position.z, h.alive])
+		var rc := []
+		for c in get_tree().get_nodes_in_group("creep"):
+			if is_instance_valid(c) and c.alive and c.team == Data.RED and absf(c.global_position.x - lx) < 8: rc.append("%.0f" % c.global_position.z)
+		print("[demo] t=%.1f front_enemies_25m=%d enemy_heroes=%s red_grunts_lane_z=%s" % [demo_t, front_n, " ".join(eh), ",".join(rc)])
 		print("[demo] t=%.1f phase=%d shards=%d hp=%.0f/%.0f ap=%d lvl=%s kills=%d pos=(%.1f,%.1f) heroes_alive=%d creeps=%d enemyBulwarkL=%s" % [demo_t, demo_phase, p.shards, p.hp, p.max_hp, p.ap, str(p.ab_level), creep_kills, p.global_position.x, p.global_position.z, all_heroes().filter(func(x): return x.alive).size(), get_tree().get_nodes_in_group("creep").size(), ("%.0f/%.0f" % [ebl.hp, ebl.max_hp]) if is_instance_valid(ebl) and ebl.alive else "down"])
 
 func _nearest_enemy():

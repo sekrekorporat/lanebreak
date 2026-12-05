@@ -222,7 +222,9 @@ func _physics_process(delta: float) -> void:
 	if _fire_cd > 0.0:
 		_fire_cd -= delta
 	# --- camera rig ---
-	cam_yaw.rotation.y = yaw
+	# round 3 fix: the body below already turns by yaw and cam_yaw is its child, so the old cam_yaw.rotation.y = yaw
+	# turned the camera by 2x yaw (the body faced half-way to where you aimed; demo/bot aim landed 0.25 rad off)
+	cam_yaw.rotation.y = 0.0
 	cam_pitch.rotation.x = pitch
 	_cam_low = lerp(_cam_low, -0.55 if _sliding else 0.0, delta * 10.0)
 	cam_yaw.position.y = CAM_PIVOT_Y + _cam_low
