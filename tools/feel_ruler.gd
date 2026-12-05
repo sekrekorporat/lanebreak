@@ -388,3 +388,59 @@ func side04a(main: Node) -> Array:
 	var w5: float = TR.px_at(5.0, pl.fov_base)
 	out.append(["tracer core >= 3 px at 5 m and 60 m (%.1f / %.1f px at 720p)" % [w5, w60], w5 >= 3.0 and w60 >= 3.0])
 	return out
+
+
+# ---- round 5 SIDE A checks for the selftest (main.gd calls this once; returns [[name, ok], ...]) ----
+func side05a(main: Node) -> Array:
+	var out: Array = []
+	var tree: SceneTree = main.get_tree()
+	var pl: Node = main.player
+	# SIDE A 2 item 1: ability unlocks at 0/400/900/1800 shards earned after the start grant (Interface 2)
+	var keep_all: bool = pl.unlock_all
+	var keep_earned: int = pl.shards_earned
+	var keep_cd: float = pl.ab_cd[1]
+	pl.unlock_all = false
+	pl.shards_earned = Data.SHARD_START + 100
+	pl.ab_cd[1] = 0.0
+	var a0: bool = pl.ability_unlocked(0)
+	var l1: bool = pl.ability_unlocked(1)
+	var tried: bool = pl.try_ability(1)
+	var cd_left: float = pl.ab_cd[1]
+	pl.shards_earned = Data.SHARD_START + 400
+	var u1: bool = pl.ability_unlocked(1)
+	var l2: bool = pl.ability_unlocked(2)
+	pl.shards_earned = Data.SHARD_START + 1800
+	var u3: bool = pl.ability_unlocked(3)
+	pl.unlock_all = keep_all
+	pl.shards_earned = keep_earned
+	pl.ab_cd[1] = keep_cd
+	out.append(["ability unlocks: at +100 shards 1 open / 2 locked (cast refused %s, no cooldown %s); +400 opens 2 (%s), 3 still locked (%s); +1800 opens 4 (%s)" % [str(not tried), str(cd_left == 0.0), str(u1), str(not l2), str(u3)],
+		a0 and not l1 and not tried and cd_left == 0.0 and u1 and not l2 and u3])
+	# SIDE A 1d: the old "kills went up" observer is gone; kill confirm only for the player's last hit on a hero
+	var k0: int = Audio.kill_plays
+	pl.kills += 1
+	for i in 3: await tree.process_frame
+	pl.kills -= 1
+	var observer_gone: bool = Audio.kill_plays == k0
+	var bots := tree.get_nodes_in_group("bot")
+	var c0: int = Audio.kill_confirms
+	var cases: Array = []
+	if bots.size() > 0:
+		var b: Node = bots[0]
+		var keep_alive: bool = b.alive
+		b.alive = true
+		cases.append(pl._confirm_kill(b, true) == false)       # hero hit but still alive
+		b.alive = false
+		cases.append(pl._confirm_kill(b, true) == true)        # this shot killed a hero
+		cases.append(pl._confirm_kill(b, false) == false)      # already dead before the shot
+		b.alive = keep_alive
+	var g := Creep.new()
+	g.setup(Data.RED, false, Vector3(0, 0, -1))
+	main.add_child(g)
+	g.alive = false
+	cases.append(pl._confirm_kill(g, true) == false)           # a grunt last hit: no kill confirm
+	g.queue_free()
+	var n_conf: int = Audio.kill_confirms - c0
+	out.append(["kill confirm only on the player's last hit on a hero (observer gone %s, %d/%d cases, %d confirm)" % [str(observer_gone), cases.count(true), cases.size(), n_conf],
+		observer_gone and cases.size() == 4 and not cases.has(false) and n_conf == 1])
+	return out

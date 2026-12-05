@@ -139,6 +139,8 @@ signal stats_changed
 signal ap_gained(n)
 
 func _ready() -> void:
+	for flag in ["--demo", "--selftest", "--ruler", "--bench", "--hudcheck"]:
+		if flag in OS.get_cmdline_user_args(): unlock_all = true
 	add_to_group("unit")
 	add_to_group("hero")
 	collision_layer = UNIT
@@ -388,6 +390,9 @@ func _physics_process(delta: float) -> void:
 			_reloading = false
 			ammo = gun_mag
 			emit_signal("stats_changed")
+	# round 5 (spec SIDE A 2 item 2, QA 4 bug 2): an empty magazine reloads by itself, fire held or not
+	if alive and ammo <= 0 and not _reloading:
+		start_reload()
 	var firing := want_fire if bot_mode else Input.is_action_pressed("fire")
 	if firing and alive and not _sliding:
 		_try_fire()
@@ -458,6 +463,8 @@ func _try_fire() -> void:
 	var rate := gun_fire_rate * (1.6 if _overclock_t > 0.0 else 1.0) * (1.4 if _capacitor_t > 0.0 else 1.0)
 	_fire_cd = 1.0 / rate
 	ammo -= 1
+	if ammo <= 0:
+		start_reload.call_deferred()   # after this last shot is fired (spec SIDE A 2 item 2)
 	_combat_t = 0.0
 	emit_signal("stats_changed")
 	Audio.play("shoot_heavy" if hero_id == "sable" else "shoot", -8.0, randf_range(0.95, 1.05))
@@ -513,8 +520,7 @@ func _try_fire() -> void:
 				# MAIN 2c: kill marker when this shot (or its Capacitor bonus) took the target from alive to dead
 				_hitmark(crit, was_alive and is_instance_valid(col) and col.get("alive") == false)
 				# round 5 (spec SIDE A 1d): kill confirm only when this shot was the last hit on a hero
-				if was_alive and is_instance_valid(col) and col.get("alive") == false and col.is_in_group("hero"):
-					Audio.kill_confirm()
+				_confirm_kill(col, was_alive)
 	var from := model.muzzle_tip.global_position if model and model.muzzle_tip else muzzle.global_position
 	_tracer(from, endp, Color(0.6, 0.95, 1.0) if hero_id == "sable" else Color(1.0, 0.85, 0.5))
 
@@ -631,8 +637,30 @@ func _check_ap() -> void:
 		emit_signal("ap_gained", got)
 
 # ---------- abilities ----------
+# round 5 (spec SIDE A 2 item 1, QA 4 bug 5; Interface 2 for MAIN's HUD lock): ability i unlocks after this many
+# shards earned AFTER the start grant. Real game: a hero starts with one ability and unlocks the rest from souls
+# (deadlock.wiki: abilities unlock at soul thresholds). --demo / --selftest / --ruler / --bench / --hudcheck: all open.
+const UNLOCK_AT := [0, 400, 900, 1800]
+var unlock_all := false
+
+func ability_unlocked(i: int) -> bool:
+	if unlock_all: return true
+	return maxi(0, shards_earned - Data.SHARD_START) >= UNLOCK_AT[clampi(i, 0, 3)]
+
+var ability_unlock_at: Array = UNLOCK_AT   # hud.gd reads this for the "unlocks at N" label
+
+# spec SIDE A 1d: called where the player's shot is credited; true (and the sound) only for a last hit on a hero
+func _confirm_kill(col: Object, was_alive: bool) -> bool:
+	if was_alive and is_instance_valid(col) and col.get("alive") == false and col.is_in_group("hero"):
+		Audio.kill_confirm()
+		return true
+	return false
+
 func try_ability(i: int) -> bool:
 	if not alive or ab_cd[i] > 0.0:
+		return false
+	if not ability_unlocked(i):
+		Audio.play_ui("ui", -14.0, 0.7)
 		return false
 	ab_cd[i] = ab_max[i] * (1.0 - cdr) * ab_cd_mult(i)
 	_combat_t = 0.0

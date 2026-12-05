@@ -87,11 +87,13 @@ class FxPart extends MeshInstance3D:
 	var s_time := 0.0
 	var follow: Node3D = null
 	var offset := Vector3.ZERO
+	var local_off := false    # offset turns with the followed node (hand embers)
 	var spin := 0.0
 	var flicker := 0.0
 	var jag := false
 	var jag_r := 0.5
 	var jag_col := Color(1, 1, 1)
+	var jag_hw := 0.025
 	var cur_alpha := 0.0
 	var mat: ShaderMaterial
 	var _t := 0.0
@@ -124,7 +126,7 @@ class FxPart extends MeshInstance3D:
 		visible = true
 		if follow != null:
 			if is_instance_valid(follow) and follow.is_inside_tree():
-				global_position = follow.global_position + offset
+				global_position = follow.global_position + (follow.global_basis * offset if local_off else offset)
 			else:
 				queue_free(); return
 		var a := 1.0
@@ -165,7 +167,7 @@ class FxPart extends MeshInstance3D:
 				if i > 0 and i < 5:
 					q += Vector3(sin(ph * 7.0 + i * 3.1), cos(ph * 5.0 + i * 2.3), sin(ph * 3.0 + i)) * 0.07
 				pts.append(q)
-			AbilityFxLib.strip(im, pts, global_position, eye, 0.025, jag_col)
+			AbilityFxLib.strip(im, pts, global_position, eye, jag_hw, jag_col)
 		im.surface_end()
 
 # small helpers kept in their own inner class so FxPart can call them
@@ -248,7 +250,7 @@ static func _flame_cards(root: Node, id: String, center: Vector3, radius: float,
 		var ang := TAU * (k + _h(center, k) * 0.6) / n
 		var rr := radius * (0.35 + 0.65 * _h(center, k + 11))
 		var pos := center + Vector3(cos(ang) * rr, size.y * 0.5, sin(ang) * rr)
-		var m := _mat(c, 2.6, 2)
+		var m := _hot_mat(c, 2)
 		m.set_shader_parameter("bill", true)
 		var p := _part(root, id, _quad(size * (0.8 + 0.4 * _h(center, k + 23))), m, pos, life)
 		p.delay = delay + 0.05 * _h(center, k + 31)
@@ -294,11 +296,36 @@ static func voice(id: String, caster: Node3D, pos: Vector3) -> void:
 		Audio.play_at(nm, pos, VOICE_DB.get(id, -5.0))
 
 # ---------------------------------------------------------------------------------------------------------------
+# Saturated core colour that survives ACES + the -18 % scene saturation as a coloured (not white) pixel:
+# probe iter_05 (_probe_col): energy 1.0 mix-blend, ember (1, .36, .04) -> S .80, blue (.2, .5, 1) -> S .58; energy >= 2 or
+# additive over the street goes white (S < .3). Cyan-ish hero colours are pushed to blue (light cyan reads white).
+static func _hot(c: Color) -> Color:
+	var h := c.h
+	if h > 0.4 and h < 0.75: return Color.from_hsv(0.6, 0.8, 1.0)
+	return Color.from_hsv(clampf(h, 0.0, 0.09) if h < 0.5 else 0.02, 0.96, 1.0)
+
+static func _hot_mat(c: Color, mode: int) -> ShaderMaterial:
+	return _mat(_hot(c), 1.0, mode, false)
+
+# embers / static that cling to the casting hand for ~1.5 s after any cast (reads in the over-shoulder view)
+static func _hand_embers(root: Node, caster: Node3D, c: Color) -> void:
+	var anchor: Node3D = caster
+	var off := Vector3(0.35, 1.35, -0.75)
+	var mdl = caster.get("model")
+	if mdl is Node and mdl.get("muzzle_tip") is Node3D:
+		anchor = mdl.muzzle_tip; off = Vector3.ZERO
+	for k in 3:
+		var m := _hot_mat(c, 2); m.set_shader_parameter("bill", true)
+		var o := off + Vector3((k - 1) * 0.09, -0.05 + 0.05 * k, 0.06 * (k - 1))
+		var p := _part(root, "hand", _quad(Vector2(0.2, 0.36) * (1.0 - 0.15 * k)), m, anchor.global_position + o, [0.03, 1.1, 0.45])
+		p.follow = anchor; p.offset = o; p.local_off = anchor == caster; p.flicker = 0.2; p.delay = 0.04 * k
+
 static func cast(id: String, caster: Node3D, from: Vector3, to: Vector3, color: Color) -> void:
 	var root := _root(caster)
 	if root == null: return
 	casts[id] = int(casts.get(id, 0)) + 1
 	voice(id, caster, from)
+	_hand_embers(root, caster, color)
 	match id:
 		"emberdash": _emberdash(root, caster, from, to, color)
 		"cinderbloom": _cinderbloom(root, caster, from, to, color)
@@ -326,7 +353,10 @@ static func hit(id: String, pos: Vector3, color: Color, caster: Node = null) -> 
 			burst.s0 = Vector3.ONE * 0.4; burst.s1 = Vector3.ONE * 2.2; burst.s_time = 0.3
 			var pool := _part(root, id, _plane(Vector2(2, 2)), _mat(color, 1.6, 5), g + Vector3(0, 0.1, 0), [0.1, 1.6, 0.5])
 			pool.scale = Vector3(3.6, 1, 3.6)
-			_flame_cards(root, id, g, 3.0, 7, color, [0.15, 1.5, 0.45], Vector2(1.0, 1.7))
+			_flame_cards(root, id, g, 3.0, 9, color, [0.15, 2.4, 0.6], Vector2(1.1, 1.8))
+			var er := _part(root, id, _plane(Vector2(2, 2)), _hot_mat(color, 1), g + Vector3(0, 0.09, 0), [0.1, 2.4, 0.6])
+			er.scale = Vector3(3.4, 1, 3.4); er.a_max = 0.9
+			er.mat.set_shader_parameter("inner", 0.8)
 			_light(root, g + Vector3(0, 1.0, 0), color, 4.0, 9.0, 1.2)
 		"chainspark":
 			var fl := _part(root, id, _sphere(1.0), _mat(color, 3.0, 5), pos, [0.01, 0.08, 0.22])
@@ -359,8 +389,8 @@ static func _emberdash(root: Node, caster: Node3D, from: Vector3, to: Vector3, c
 	var n := clampi(int(L / 1.6), 3, 10)
 	for k in n:
 		var pos := from + dir * (L * (k + 0.5) / n)
-		var m := _mat(c, 2.6, 2); m.set_shader_parameter("bill", true)
-		var p := _part(root, "emberdash", _quad(Vector2(0.8, 1.4)), m, pos + Vector3(0, 0.7, 0), [0.05, 0.5, 0.6])
+		var m := _hot_mat(c, 2); m.set_shader_parameter("bill", true)
+		var p := _part(root, "emberdash", _quad(Vector2(0.8, 1.4)), m, pos + Vector3(0, 0.7, 0), [0.05, 0.9, 0.6])
 		p.delay = 0.04 * k; p.flicker = 0.15
 	# burst at the end
 	var end := from + dir * L
@@ -393,8 +423,8 @@ static func _cinderbloom(root: Node, caster: Node3D, from: Vector3, to: Vector3,
 	tw.tween_callback(land)
 
 static func _trail_dot(root: Node, pos: Vector3, c: Color) -> void:
-	var p := _part(root, "cinderbloom", _sphere(0.22), _mat(c, 2.4, 5), pos, [0.01, 0.05, 0.35])
-	p.s0 = Vector3.ONE; p.s1 = Vector3.ONE * 0.3; p.s_time = 0.4
+	var p := _part(root, "cinderbloom", _sphere(0.26), _hot_mat(c, 5), pos, [0.01, 0.12, 0.45])
+	p.s0 = Vector3.ONE; p.s1 = Vector3.ONE * 0.35; p.s_time = 0.55
 
 static func _ashward(root: Node, caster: Node3D, c: Color) -> void:
 	var dur := 4.0
@@ -435,6 +465,16 @@ static func _pyreclaim(root: Node, caster: Node3D, from: Vector3, c: Color) -> v
 	sc.scale = Vector3(7.0, 1, 7.0); sc.a_max = 0.55
 	sc.mat.set_shader_parameter("inner", 0.35)
 	_light(root, g + Vector3(0, 2.0, 0), c, 6.0, 14.0, 1.0)
+	# the ring it leaves keeps burning (ember band + a crown of flames at 8 m) for ~2.5 s
+	var band := _part(root, "pyreclaim", _plane(Vector2(2, 2)), _hot_mat(c, 1), g + Vector3(0, 0.1, 0), [0.15, 2.2, 0.6])
+	band.scale = Vector3(8.0, 1, 8.0); band.delay = 0.4; band.a_max = 0.9
+	band.mat.set_shader_parameter("inner", 0.9)
+	for k in 22:
+		var ang := TAU * (k + 0.4 * _h(g, k)) / 22.0
+		var pos := g + Vector3(cos(ang) * 8.0, 0.8, sin(ang) * 8.0)
+		var m := _hot_mat(c, 2); m.set_shader_parameter("bill", true)
+		var p := _part(root, "pyreclaim", _quad(Vector2(0.9, 1.6) * (0.8 + 0.4 * _h(g, k + 7))), m, pos, [0.12, 2.0, 0.6])
+		p.delay = 0.4 + 0.1 * _h(g, k + 3); p.flicker = 0.15
 
 # --- Sable ------------------------------------------------------------------------------------------------------
 static func _arcstep(root: Node, caster: Node3D, from: Vector3, to: Vector3, c: Color) -> void:
@@ -467,9 +507,10 @@ static func _capacitor(root: Node, caster: Node3D, c: Color) -> void:
 	var aura := CylinderMesh.new(); aura.top_radius = 0.75; aura.bottom_radius = 0.9; aura.height = 2.2; aura.cap_top = false; aura.cap_bottom = false
 	var au := _part(root, "capacitor", aura, _mat(c, 1.4, 4), caster.global_position + Vector3(0, 1.1, 0), [0.1, dur - 0.5, 0.4])
 	au.follow = caster; au.offset = Vector3(0, 1.1, 0); au.a_max = 0.55; au.flicker = 0.3
-	var m := _mat(c, 3.2, 0); m.set_shader_parameter("use_vc", true)
+	var m := _hot_mat(c, 0); m.set_shader_parameter("use_vc", true)
 	var cr := _part(root, "capacitor", ImmediateMesh.new(), m, caster.global_position + chest, [0.02, dur - 0.3, 0.3])
-	cr.follow = caster; cr.offset = chest; cr.jag = true; cr.jag_r = 0.55; cr.jag_col = Color(1, 1, 1).lerp(c, 0.3)
+	cr.follow = caster; cr.offset = chest; cr.jag = true; cr.jag_r = 0.55; cr.jag_col = Color(1, 1, 1)
+	cr.jag_hw = 0.04
 	_light(root, caster.global_position + chest, c, 1.6, 5.0, dur)
 
 static func _thunderhead(root: Node, caster: Node3D, center: Vector3, c: Color) -> void:
@@ -477,7 +518,7 @@ static func _thunderhead(root: Node, caster: Node3D, center: Vector3, c: Color) 
 	var top := center + Vector3(0, 9.0, 0)
 	var cloud := _part(root, "thunderhead", _sphere(1.0), _mat(Color(0.12, 0.14, 0.2), 1.0, 0, false), top, [0.25, life - 0.25, 0.8])
 	cloud.scale = Vector3(7.5, 1.3, 7.5); cloud.a_max = 0.8
-	var under := _part(root, "thunderhead", _plane(Vector2(2, 2)), _mat(c, 1.8, 5), top - Vector3(0, 1.0, 0), [0.3, life - 0.3, 0.8])
+	var under := _part(root, "thunderhead", _plane(Vector2(2, 2)), _hot_mat(c, 5), top - Vector3(0, 1.0, 0), [0.3, life - 0.3, 0.8])
 	under.scale = Vector3(6.5, 1, 6.5); under.flicker = 0.5
 	var shadow := _part(root, "thunderhead", _plane(Vector2(2, 2)), _mat(Color(0.02, 0.03, 0.06), 1.0, 5, false), center + Vector3(0, 0.08, 0), [0.3, life - 0.3, 0.6])
 	shadow.scale = Vector3(8.0, 1, 8.0); shadow.a_max = 0.45
@@ -490,5 +531,11 @@ static func _thunderhead(root: Node, caster: Node3D, center: Vector3, c: Color) 
 		var sc := _part(root, "thunderhead", _plane(Vector2(2, 2)), _mat(Color(0.03, 0.03, 0.04), 1.0, 1, false), g + Vector3(0, 0.07, 0), [0.05, 1.8, 1.2])
 		sc.delay = t; sc.scale = Vector3(1.4, 1, 1.4); sc.a_max = 0.7
 		sc.mat.set_shader_parameter("inner", 0.3)
+		var gl := _part(root, "thunderhead", _plane(Vector2(2, 2)), _hot_mat(c, 1), g + Vector3(0, 0.09, 0), [0.03, 1.4, 0.8])
+		gl.delay = t; gl.scale = Vector3(1.9, 1, 1.9); gl.a_max = 0.9
+		gl.mat.set_shader_parameter("inner", 0.72)
+		var col := CylinderMesh.new(); col.top_radius = 0.35; col.bottom_radius = 0.55; col.height = 3.0; col.cap_top = false; col.cap_bottom = false
+		var sm := _part(root, "thunderhead", col, _hot_mat(c, 4), g + Vector3(0, 1.5, 0), [0.02, 0.5, 0.6])
+		sm.delay = t; sm.a_max = 0.8
 		var fl := _part(root, "thunderhead", _sphere(1.0), _mat(c, 3.0, 5), g + Vector3(0, 0.6, 0), [0.01, 0.06, 0.2])
 		fl.delay = t; fl.scale = Vector3.ONE * 1.3

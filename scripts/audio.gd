@@ -245,6 +245,7 @@ func fight_mix() -> float:
 func play(name: String, vol_db := -6.0, pitch := 1.0) -> void:
 	if not _streams.has(name):
 		return
+	if name == "kill": kill_plays += 1
 	if _audiolog: _alog("2d", name)
 	var p := _pool[_idx]
 	_idx = (_idx + 1) % _pool.size()
@@ -310,6 +311,7 @@ func play_at(name: String, pos: Vector3, vol_db := -6.0, pitch := 1.0) -> bool:
 
 # Kill confirm (spec SIDE A 1d): only when the player's own shot took a hero from alive to dead (player.gd).
 var kill_confirms := 0
+var kill_plays := 0   # every "kill" sound (selftest: the old kills observer must not play it any more)
 func kill_confirm() -> void:
 	kill_confirms += 1
 	if _audiolog: _alog("2d", "kill_confirm")
