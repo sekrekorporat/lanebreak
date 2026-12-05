@@ -385,6 +385,10 @@ static func hit(id: String, pos: Vector3, color: Color, caster: Node = null) -> 
 			er.scale = Vector3(3.4, 1, 3.4); er.a_max = 0.9
 			er.mat.set_shader_parameter("inner", 0.8)
 			_light(root, g + Vector3(0, 1.0, 0), color, 4.0, 9.0, 1.2)
+			# round 6 (spec SIDE A 2, effects in the stills): a 3 m saturated flash that holds 0.5 s, so a still taken
+			# near the impact shows the burst (v1.5: ~40 px at 30 m, glow 0.000 in V3). Mix-blend (_hot), never white.
+			var flash := _part(root, id, _sphere(1.0), _hot_mat(color, 3), g + Vector3(0, 0.9, 0), [0.02, 0.5, 0.3])
+			flash.s0 = Vector3.ONE * 0.6; flash.s1 = Vector3.ONE * 1.5; flash.s_time = 0.12; flash.a_max = 0.8
 		"chainspark":
 			var fl := _part(root, id, _sphere(1.0), _mat(color, 3.0, 5), pos, [0.01, 0.08, 0.22])
 			fl.scale = Vector3.ONE * 1.1
@@ -450,8 +454,9 @@ static func _cinderbloom(root: Node, caster: Node3D, from: Vector3, to: Vector3,
 	tw.tween_callback(land)
 
 static func _trail_dot(root: Node, pos: Vector3, c: Color) -> void:
-	var p := _part(root, "cinderbloom", _sphere(0.26), _hot_mat(c, 5), pos, [0.01, 0.12, 0.45])
-	p.s0 = Vector3.ONE; p.s1 = Vector3.ONE * 0.35; p.s_time = 0.55
+	# round 6: bigger and longer-lived dots (0.26 -> 0.34 m, 0.55 -> 0.8 s) so the ember leaves a ~1.2 m trail in stills
+	var p := _part(root, "cinderbloom", _sphere(0.34), _hot_mat(c, 5), pos, [0.01, 0.2, 0.6])
+	p.s0 = Vector3.ONE; p.s1 = Vector3.ONE * 0.35; p.s_time = 0.8
 
 static func _ashward(root: Node, caster: Node3D, c: Color) -> void:
 	var dur := 4.0
