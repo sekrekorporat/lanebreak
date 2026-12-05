@@ -1252,11 +1252,15 @@ func _run_selftest() -> void:
 	var fr: Vector3 = load("res://tools/feel_ruler.gd").new().framing(p)
 	print("[selftest] info framing: cam local %s, head top %.2f m above the feet" % [str(p.cam.position), (p.model.head_top_w - p.global_position).y])
 	p.model.measure = false
-	_check("camera framing (round 3 targets x 0.31-0.37 W, head top 0.44-0.52 H): hero x %.2f W, head %.2f H, hips %.2f H" % [fr.x, fr.y, fr.z], fr.x >= 0.31 and fr.x <= 0.37 and fr.y >= 0.44 and fr.y <= 0.52 and fr.z > 0.95 and fr.z < 1.08, R)
+	_check("camera framing (round 4 targets x 0.31-0.37 W, head top 0.44-0.52 H, hips 0.84-0.95 H): hero x %.2f W, head %.2f H, hips %.2f H" % [fr.x, fr.y, fr.z], fr.x >= 0.31 and fr.x <= 0.37 and fr.y >= 0.44 and fr.y <= 0.52 and fr.z >= 0.84 and fr.z <= 0.95, R)
 	# MAIN 0 (round 3): shop / pause / orbs through real input
 	await _selftest_ui(R)
 	await _selftest_orbs(R)
 	await _selftest_pose(R)
+	# SIDE A (round 4): grunt models + push-apart, flat hero coat, mouse turn, tracer width (tools/feel_ruler.gd side04a)
+	var fr4 = load("res://tools/feel_ruler.gd").new()
+	for c in await fr4.side04a(self): _check(c[0], c[1], R)
+	fr4.free()
 	# round 4 MAIN 2: objective models, beam, rubble, unchanged numbers
 	var tw_ok := true
 	var tw_bad := []
