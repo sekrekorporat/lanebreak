@@ -1,4 +1,4 @@
-# LANEBREAK — SPEC (v1.3)
+# LANEBREAK — SPEC (v1.4)
 
 Original third-person lane-pusher hero shooter, Godot 4.7 (gl_compatibility), offline 2v2 with bots.
 
@@ -23,7 +23,7 @@ Original third-person lane-pusher hero shooter, Godot 4.7 (gl_compatibility), of
 Run 6.8 m/s, OOC sprint +1.6 after 5 s (wiki), stamina dash 16 m/s × 0.18 s ≈ 5.7 m with glide-out (3 pips, 4.5 s/pip), dash-jump window 0.28 s, slide, double jump (1 pip), air control 35%.
 
 ## Flags (after `--`)
---demo, --selftest, --ruler, --bench, --hero=vess|sable, --safegfx, --qa=shop, --shots=a,b,… --shotdir=DIR --demo-end=S, --clip=a,b[,fps].
+--demo, --selftest, --ruler, --bench, --hero=vess|sable, --safegfx, --qa=shop|objectives, --shots=a,b,… --shotdir=DIR --demo-end=S, --clip=a,b[,fps].
 Shot/clip mode only renders frames near capture times (fast under xvfb).
 
 ## Tests
@@ -48,5 +48,16 @@ Shot/clip mode only renders frames near capture times (fast under xvfb).
 - UI input: `scripts/ui_input.gd` (PROCESS_MODE_ALWAYS) handles B / Esc; HUD and panels run while paused; result
   screen Play again (Esc) / Quit.
 - Demo: everything gameplay-relevant uses game time; two runs of one commit give identical logs. It pushes to mid
-  by 0:18 and fires into the enemy Bulwark only while its shield is down, leaving it at ~1030/1500 at 0:55.
-- Economy: SHARD_START 800. `Data.VERSION` = "1.3".
+  by 0:18 and fires into the enemy Bulwark only while its shield is down, leaving it at ~1030/1500 at 0:55. Once the
+  enemy left Bulwark has fallen it walks with its wave (11 m behind the lead grunt, outside the next objective's
+  reach when no grunt is in the lane), fights grunts and heroes and leaves objectives to the wave and the bots.
+  At the end it prints `[pace]` (time of every `[obj]` event; first enemy Bulwark band 3:30–7:00) and, in a 900 s
+  run, `[follow]` lines at 6:00 / 9:00 / 12:00 (hero within 20 m of the blue lane front).
+- World (`scripts/world.gd`, v1.4): building heights from `world.rng` (seed 20261205, round 3's draw order) in every
+  match; fronts (door, shop windows, upper windows, ledges, cornice, ground band, sidewalk), own-name signs (Label3D),
+  32 wall lamps with 12 OmniLights (cull mask 1), cables + half-coloured pennants, lane strip + marks, paved camps,
+  cover props on the unchanged 2.2 × 1.4 × 2.2 m boxes. Detail = 24 MultiMeshes on render layer 2, no collision.
+- Objectives (`scripts/tower.gd`, v1.4): Bulwark pylon, Colossus stone giant, Keystone arch + floating wedge, built
+  from primitives; crystal wind-up ×3 for 0.25 s, 0.15 s beam per shot, cracks + flicker below 50 %, rubble on death;
+  hp / range / damage / collision unchanged. `--qa=objectives` shows ours from 14 m.
+- Economy: SHARD_START 800. `Data.VERSION` = "1.4".

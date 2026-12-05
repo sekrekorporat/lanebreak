@@ -678,6 +678,7 @@ func quit_game() -> void:
 
 # ---------------- demo autopilot (clip recording + smoke test) ----------------
 var _demo_retreat := false
+var _dbg_from := float(OS.get_environment("LB_DEMO_DBG")) if OS.get_environment("LB_DEMO_DBG") != "" else -1.0   # autopilot trace from this match time
 var _demo_retreat_until := -99.0
 var _demo_retreat_z := 20.0
 var _demo_wall0 := -1
@@ -723,12 +724,19 @@ func _demo_step(delta: float) -> void:
 	if qa_view == "objectives":
 		_qa_objectives()
 		return
+	if _follow_i < FOLLOW_CHECKS.size() and demo_t >= FOLLOW_CHECKS[_follow_i]:
+		_print_follow(FOLLOW_CHECKS[_follow_i]); _follow_i += 1
 	var p := player
 	if not p.alive:
 		p.want_fire = false; p.want_move = Vector3.ZERO
 		return
 	var lx: float = Data.LANES[0]
-	var tgt = _nearest_enemy()
+	var eb = towers.get("%d:Bulwark:0" % Data.RED)
+	# round 4 MAIN 3: once the enemy left Bulwark has fallen (after the fixed views), the autopilot walks with its wave
+	# to the next objective and only fights grunts and heroes; the objectives are left to the wave and the bots, so the
+	# lane pace stays the game's own (spec: first enemy Bulwark 3:30-7:00, do not retune). Until then: round 3's demo.
+	var late: bool = demo_t > 58.0 and not (is_instance_valid(eb) and eb.alive)
+	var tgt = _nearest_enemy(not late)
 	var orb = _nearest_orb()
 	var aim_pos := Vector3.ZERO
 	var has_aim := false
@@ -737,14 +745,11 @@ func _demo_step(delta: float) -> void:
 	elif tgt:
 		aim_pos = tgt.global_position + Vector3(0, 1.0 if not tgt.is_in_group("tower") else 3.0, 0); has_aim = true
 	# V7 (objective): from 50 s look at the enemy left Bulwark and shoot it (its shield rule shows as BLOCKED hits)
-	var eb = towers.get("%d:Bulwark:0" % Data.RED)
 	# round 3 (spec MAIN 2h): while our wave stands at the enemy Bulwark (its shield is down), the demo pours its
 	# fire into it instead of the grunts, so the objective loses >= 300 hp by 0:55 and V7 shows the push
 	# (stops at 80% so the Bulwark still stands, exposed-below-50% never triggers, in V7 at 0:55)
 	var eb_open: bool = demo_t > 34.0 and is_instance_valid(eb) and eb.alive and eb.hp > eb.max_hp * 0.80 and not eb._protected_from_hero() and p.global_position.distance_to(eb.global_position) < p.gun_range
 	var eb_look := false
-	# round 4 MAIN 3: after the fixed views (58 s) the autopilot plays on: it fights what is in front and follows its wave
-	var late := demo_t > 58.0
 	if ((demo_t > 50.0 and not late) or eb_open) and is_instance_valid(eb) and eb.alive and not orb:
 		aim_pos = eb.global_position + Vector3(0, 3.0, 0); has_aim = true; eb_look = true
 	if has_aim:
@@ -788,7 +793,7 @@ func _demo_step(delta: float) -> void:
 		_demo_retreat = true
 		_demo_retreat_until = demo_t + 9.0
 		_demo_retreat_z = minf(p.global_position.z + 12.0, 22.0)
-	if _demo_retreat and (demo_t > _demo_retreat_until or p.hp > p.max_hp * 0.55):
+	if _demo_retreat and (demo_t > _demo_retreat_until or p.hp > p.max_hp * (0.45 if late else 0.55)):   # follow mode: back to the wave once healed to 45 %
 		_demo_retreat = false
 	if _demo_retreat:
 		dest = Vector3(lx, 0, _demo_retreat_z)
@@ -808,6 +813,8 @@ func _demo_step(delta: float) -> void:
 	var mv := dest - p.global_position
 	mv.y = 0
 	p.want_move = mv.normalized() if mv.length() > 0.6 else Vector3.ZERO
+	if _dbg_from >= 0.0 and demo_t >= _dbg_from and Engine.get_physics_frames() % 30 == 0:
+		print("[dbg] t=%.1f z=%.1f push=%.1f dest=%.1f retreat=%s hp=%d late=%s tgt=%s" % [demo_t, p.global_position.z, push_z, dest.z, _demo_retreat, p.hp, late, tgt.name if tgt else "-"])
 	p.want_slide = demo_t > 3.0 and demo_t < 3.9
 	if demo_t > 1.6 and demo_phase == 0:
 		demo_phase = 1; p.want_dash = true                       # stamina dash
@@ -858,6 +865,29 @@ func _demo_step(delta: float) -> void:
 # outside the reach of the next enemy objective that still stands.
 # [pace] line at the end of every demo: when each objective fell (round 4 MAIN 3; reference bot match: the first lane
 # objective fell between 4:40 and 5:50, IGN_FhJDzbVRSgE @ 4:40 / 5:50). Band for the first enemy Bulwark: 3:30-7:00.
+# round 4 MAIN 3 acceptance: at 6:00, 9:00 and 12:00 the demo hero stands within 20 m of the blue wave's front in its lane
+const FOLLOW_CHECKS := [360.0, 540.0, 720.0]
+var _follow_i := 0
+func _print_follow(t: float) -> void:
+	var lx: float = Data.LANES[0]
+	var front := 99.0
+	for c in get_tree().get_nodes_in_group("creep"):
+		if is_instance_valid(c) and c.alive and c.team == Data.BLUE and absf(c.global_position.x - lx) < 7.0:
+			front = minf(front, c.global_position.z)
+	var hz := player.global_position.z
+	if front > 98.0:
+		# between waves: the lane front where the minimap splits blue/red (leading red grunts)
+		var red := -99.0
+		for c in get_tree().get_nodes_in_group("creep"):
+			if is_instance_valid(c) and c.alive and c.team == Data.RED and absf(c.global_position.x - lx) < 7.0:
+				red = maxf(red, c.global_position.z)
+		if red < -98.0:
+			print("[follow] t=%d:%02d hero z=%.1f alive=%s, no grunt in the lane (between waves) n/a" % [int(t) / 60, int(t) % 60, hz, player.alive])
+		else:
+			print("[follow] t=%d:%02d hero z=%.1f alive=%s, no blue grunt in the lane, lane front (lead red grunt) z=%.1f, gap %.1f m %s (<= 20 m)" % [int(t) / 60, int(t) % 60, hz, player.alive, red, absf(hz - red), "PASS" if absf(hz - red) <= 20.0 else "FAIL"])
+	else:
+		print("[follow] t=%d:%02d hero z=%.1f alive=%s, blue front z=%.1f, gap %.1f m %s (<= 20 m)" % [int(t) / 60, int(t) % 60, hz, player.alive, front, absf(hz - front), "PASS" if absf(hz - front) <= 20.0 else "FAIL"])
+
 func _print_pace() -> void:
 	var parts := []
 	var first := -1.0
@@ -900,9 +930,9 @@ func _demo_follow_z(lx: float) -> float:
 		return minf(front + 11.0, 36.0)
 	return hold
 
-func _nearest_enemy():
+func _nearest_enemy(towers_too := true):
 	var best = null; var bd := 50.0
-	for g in ["creep", "hero", "tower"]:
+	for g in (["creep", "hero", "tower"] if towers_too else ["creep", "hero"]):
 		for u in get_tree().get_nodes_in_group(g):
 			if not is_instance_valid(u) or u.get("team") != Data.RED or u.get("alive") == false: continue
 			if g == "tower" and u._protected_from_hero(): continue
