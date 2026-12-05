@@ -14,6 +14,7 @@
   * map dressing + objective models (spec carry-over, ref_compare V1/V6/V7);
   * ability unlocks by shards earned (4b) — decide how `--demo` keeps its fixed views;
   * HUD watermark still "v1.2" (hud.gd, read Data.VERSION);
+  * V5/V7 head top ~0.42 H when aiming up (ruler checks level/−8° only); Vess back patch: undershirt = coat colour;
   * footage frame counts for run speed / dash length ([frames] ruler lines); mouse turn rate check (half of v1.2).
 
 ## Round 2 (DEVELOPER 2 = job eee7, 5 Dec 2026) → v1.2
