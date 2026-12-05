@@ -1,4 +1,7 @@
 extends Node
+# Gameplay random draws only (shot spread, recoil yaw, bot aim error, grunt spawn offsets). Sounds and VFX keep the
+# global RNG: a 3D sound skipped by the voice cap depends on the audio thread's timing, and must not shift a fight.
+var rng := RandomNumberGenerator.new()
 # LANEBREAK — global data: teams, heroes, items, map layout. All names ORIGINAL.
 
 # Teams

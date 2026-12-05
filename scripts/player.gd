@@ -439,14 +439,14 @@ func _try_fire() -> void:
 	_since_shot = 0.0
 	var origin := cam.global_position
 	var dir := -cam.global_basis.z
-	dir = dir.rotated(Vector3.UP, randf_range(-spread, spread))
-	dir = dir.rotated(cam.global_basis.x, randf_range(-spread, spread))
+	dir = dir.rotated(Vector3.UP, Data.rng.randf_range(-spread, spread))
+	dir = dir.rotated(cam.global_basis.x, Data.rng.randf_range(-spread, spread))
 	# the kick lands after this shot's ray (the first shot goes where you aimed)
 	var kick := deg_to_rad(RECOIL_UP_SABLE if hero_id == "sable" else RECOIL_UP_VESS)
 	pitch = clampf(pitch + kick, -1.25, 0.9)
 	_recoil += kick
 	if hero_id != "sable":
-		yaw += deg_to_rad(randf_range(-RECOIL_YAW_VESS, RECOIL_YAW_VESS))
+		yaw += deg_to_rad(Data.rng.randf_range(-RECOIL_YAW_VESS, RECOIL_YAW_VESS))
 	var to := origin + dir * gun_range
 	var hit := _ray(origin, to)
 	var endp := to

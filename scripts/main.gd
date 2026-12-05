@@ -56,6 +56,7 @@ func _ready() -> void:
 		demo_end = 60.0
 	if demo:
 		seed(20261205)   # same map + same fights every demo run, so the fixed views compare round to round
+		Data.rng.seed = 20261205   # gameplay draws (round 3: the merged 3D audio pool skips sounds by wall-clock timing)
 	selftest = "--selftest" in args
 	safe_gfx = "--safegfx" in args   # the demo/fixed views use the shipping graphics (eval 1 SHOULD 3a); --safegfx opts out
 	for a in args:
@@ -430,11 +431,11 @@ func _spawn_wave(team: int, lane: int) -> void:
 		var c := Creep.new()
 		c.setup(team, false, dir, lx)
 		add_child(c)
-		c.global_position = Vector3(lx + randf_range(-2.0, 2.0), 0, from_z - dir.z * i * 1.6)
+		c.global_position = Vector3(lx + Data.rng.randf_range(-2.0, 2.0), 0, from_z - dir.z * i * 1.6)
 	var r := Creep.new()
 	r.setup(team, true, dir, lx)
 	add_child(r)
-	r.global_position = Vector3(lx + randf_range(-1.5, 1.5), 0, from_z + dir.z * 2)
+	r.global_position = Vector3(lx + Data.rng.randf_range(-1.5, 1.5), 0, from_z + dir.z * 2)
 
 # ---------------- rewards / events ----------------
 func award_shards(amount: int, lasthit: bool, pos: Vector3) -> void:

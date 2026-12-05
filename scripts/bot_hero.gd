@@ -196,7 +196,7 @@ func _shoot(tgt, scale: float) -> void:
 	if model and model.muzzle_tip: muzzle = model.muzzle_tip.global_position
 	var aim = tgt.global_position + Vector3(0, 1.0, 0)
 	var miss := 1.2 if hero_id == "vess" else 0.6
-	aim += Vector3(randf_range(-miss,miss),randf_range(-0.5,0.5),randf_range(-miss,miss))
+	aim += Vector3(Data.rng.randf_range(-miss,miss),Data.rng.randf_range(-0.5,0.5),Data.rng.randf_range(-miss,miss))
 	var proj = preload("res://scripts/projectile.gd").new()
 	get_tree().current_scene.add_child(proj)
 	var col := Color(0.6, 0.95, 1.0) if hero_id == "sable" else Color(1.0, 0.75, 0.4)
