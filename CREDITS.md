@@ -5,9 +5,10 @@ No footage, audio, art or assets from any commercial game are included.
 
 ## Code, design, music
 - Game code, design, HUD and UI: written for this project (GDScript, Godot 4.7).
-- Music: generated procedurally by `tools/music.py` (numpy synth, original composition; v2 in round 3) → two stems of equal
-  length that loop seamlessly, `assets/audio/music_loop.ogg` (calm, lane) and `assets/audio/music_fight.ogg` (+ drums
-  and arp), crossfaded in game by `scripts/audio.gd`.
+- music v3: own composition, rendered by tools/music.py (numpy synth, no samples, round 5 after William's "more battle,
+  more intense"): 140 BPM, D minor, two stems of equal length that loop seamlessly, `assets/audio/music_loop.ogg`
+  (calm lane bed: bass ostinato, toms, hats) and `assets/audio/music_fight.ogg` (+ taiko ensemble, kit, brass stabs,
+  string ostinato, horn motif, risers), crossfaded in game by `scripts/audio.gd`.
 - Guns, grunt/tower shots, kill, hurt, jump, land, respawn, objective alert and item-active sounds: synthesized at
   runtime in `scripts/audio.gd` (own work, round 3).
 - HUD pictograms (18 item glyphs, 8 ability icons, minimap) are drawn in code (`scripts/hud_glyphs.gd`, `scripts/hud.gd`).
