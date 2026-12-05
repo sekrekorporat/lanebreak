@@ -24,6 +24,7 @@ var keystones := {}         # team -> Tower
 var _camp_respawn := {}   # camp index -> seconds left
 var picked_hero := "vess"
 var world: World
+var obj_events: Array = []   # [match_time, "Hollow Bulwark Left", team] (round 4 MAIN 3: the lane pace line)
 
 var demo := false
 var selftest := false
@@ -460,6 +461,7 @@ func _nearest_hero_of(team: int, pos: Vector3):
 
 func on_tower_down(tw: Tower, by_team: int) -> void:
 	print("[obj] %s %s%s down t=%.1f by %s" % [Data.team_name(tw.team), tw.kind, "" if tw.lane < 0 else " " + Data.LANE_NAMES[tw.lane], match_time, Data.team_name(by_team)])
+	obj_events.append([match_time, "%s %s%s" % [Data.team_name(tw.team), tw.kind, "" if tw.lane < 0 else " " + Data.LANE_NAMES[tw.lane]], tw.team])
 	var lane_txt := "" if tw.lane < 0 else " (%s lane)" % Data.LANE_NAMES[tw.lane]
 	hud.feed("%s %s destroyed%s" % [Data.team_name(tw.team), tw.kind, lane_txt], Data.team_color(by_team))
 	if tw.team == Data.RED and by_team == Data.BLUE and tw.kind != "Keystone":
@@ -714,6 +716,7 @@ func _demo_step(delta: float) -> void:
 			var tot := 0.0
 			for x in srt: tot += x
 			print("[bench] %d frames, mean %.2f ms, p95 %.2f ms, max %.2f ms per frame (wall time between frames = process + physics, headless, %d cores)" % [srt.size(), tot / srt.size(), srt[int(srt.size() * 0.95)], srt[-1], OS.get_processor_count()])
+		_print_pace()
 		print("[demo] reached end, quitting")
 		get_tree().quit()
 		return
@@ -737,7 +740,9 @@ func _demo_step(delta: float) -> void:
 	# (stops at 80% so the Bulwark still stands, exposed-below-50% never triggers, in V7 at 0:55)
 	var eb_open: bool = demo_t > 34.0 and is_instance_valid(eb) and eb.alive and eb.hp > eb.max_hp * 0.80 and not eb._protected_from_hero() and p.global_position.distance_to(eb.global_position) < p.gun_range
 	var eb_look := false
-	if (demo_t > 50.0 or eb_open) and is_instance_valid(eb) and eb.alive and not orb:
+	# round 4 MAIN 3: after the fixed views (58 s) the autopilot plays on: it fights what is in front and follows its wave
+	var late := demo_t > 58.0
+	if ((demo_t > 50.0 and not late) or eb_open) and is_instance_valid(eb) and eb.alive and not orb:
 		aim_pos = eb.global_position + Vector3(0, 3.0, 0); has_aim = true; eb_look = true
 	if has_aim:
 		var pivot := p.cam.global_position
@@ -747,7 +752,7 @@ func _demo_step(delta: float) -> void:
 		var pitch := atan2(dir.y, max(0.1, horiz))
 		p.set_look(lerp_angle(p.yaw, yaw, 0.25), lerpf(p.pitch, clampf(pitch, -0.35, 0.35), 0.25))   # demo camera: never stare at the floor
 		p.want_fire = p.global_position.distance_to(aim_pos) < p.gun_range
-		if (eb_look or tgt == eb) and not eb_open and is_instance_valid(eb) and not eb._protected_from_hero():
+		if (eb_look or tgt == eb) and not eb_open and not late and is_instance_valid(eb) and not eb._protected_from_hero():
 			p.want_fire = false    # V7 looks at the objective; only its shield-blocked hits show, it is not finished off
 	else:
 		p.want_fire = false
@@ -760,7 +765,9 @@ func _demo_step(delta: float) -> void:
 	if demo_t > 13.0 and demo_t <= 28.0:
 		push_z = maxf(minf(push_z, 18.0 - (demo_t - 13.0) * 4.2), -3.0)
 	# push behind the own wave (grunts tank the Bulwark, and the Bulwark only takes hero damage with grunts near)
-	if demo_t > 44.0:
+	if late:
+		push_z = _demo_follow_z(lx)
+	elif demo_t > 44.0:
 		push_z = -2.0    # hold just outside the enemy Bulwark's 18 m reach (heroes can't dive it without grunts)
 	elif demo_t > 28.0:
 		var front := 99.0
@@ -842,6 +849,37 @@ func _demo_step(delta: float) -> void:
 			if is_instance_valid(c) and c.alive and c.team == Data.RED and absf(c.global_position.x - lx) < 8: rc.append("%.0f" % c.global_position.z)
 		print("[demo] t=%.1f front_enemies_25m=%d enemy_heroes=%s red_grunts_lane_z=%s" % [demo_t, front_n, " ".join(eh), ",".join(rc)])
 		print("[demo] t=%.1f phase=%d shards=%d hp=%.0f/%.0f ap=%d lvl=%s kills=%d pos=(%.1f,%.1f) heroes_alive=%d creeps=%d enemyBulwarkL=%s" % [demo_t, demo_phase, p.shards, p.hp, p.max_hp, p.ap, str(p.ab_level), creep_kills, p.global_position.x, p.global_position.z, all_heroes().filter(func(x): return x.alive).size(), get_tree().get_nodes_in_group("creep").size(), ("%.0f/%.0f" % [ebl.hp, ebl.max_hp]) if is_instance_valid(ebl) and ebl.alive else "down"])
+
+# round 4 MAIN 3 (QA 3: the demo hero stood at (-15, -2) from 4:30 to the end while its wave fought 30 m ahead):
+# walk with the own wave, 11 m behind the lead grunt (8-14 m band, never past it); with no wave in the lane, wait just
+# outside the reach of the next enemy objective that still stands.
+# [pace] line at the end of every demo: when each objective fell (round 4 MAIN 3; reference bot match: the first lane
+# objective fell between 4:40 and 5:50, IGN_FhJDzbVRSgE @ 4:40 / 5:50). Band for the first enemy Bulwark: 3:30-7:00.
+func _print_pace() -> void:
+	var parts := []
+	var first := -1.0
+	for e in obj_events:
+		parts.append("%s %d:%02d" % [e[1], int(e[0]) / 60, int(e[0]) % 60])
+		if first < 0.0 and e[2] == Data.RED and String(e[1]).contains("Bulwark"):
+			first = e[0]
+	var verdict := "n/a (demo shorter than 7:00)" if first < 0.0 and demo_t < 420.0 else ("PASS" if first >= 210.0 and first <= 420.0 else "FAIL")
+	print("[pace] first enemy Bulwark %s (band 3:30-7:00) %s | %s" % ["%d:%02d" % [int(first) / 60, int(first) % 60] if first >= 0.0 else "none", verdict, "; ".join(parts) if not parts.is_empty() else "no objective fell"])
+
+func _demo_follow_z(lx: float) -> float:
+	var front := 99.0
+	for c in get_tree().get_nodes_in_group("creep"):
+		if is_instance_valid(c) and c.alive and c.team == Data.BLUE and absf(c.global_position.x - lx) < 7.0:
+			front = minf(front, c.global_position.z)
+	var hold := 20.0
+	for k in ["Bulwark", "Colossus"]:
+		var tw = towers.get("%d:%s:0" % [Data.RED, k])
+		if is_instance_valid(tw) and tw.alive:
+			hold = tw.global_position.z + tw.atk_range + 2.0
+			break
+		hold = -28.0   # both lane objectives down: wait near the enemy base (Keystone reach 22 m from z -52)
+	if front < 98.0:
+		return minf(front + 11.0, 36.0)
+	return hold
 
 func _nearest_enemy():
 	var best = null; var bd := 50.0
@@ -1170,6 +1208,32 @@ func _run_selftest() -> void:
 	await _selftest_ui(R)
 	await _selftest_orbs(R)
 	await _selftest_pose(R)
+	# round 4 MAIN 2: objective models, beam, rubble, unchanged numbers
+	var tw_ok := true
+	var tw_bad := []
+	for key in towers.keys():
+		var tw: Tower = towers[key]
+		if tw.parts < 8: tw_ok = false; tw_bad.append("%s parts %d" % [key, tw.parts])
+	for t in [Data.BLUE, Data.RED]:
+		if keystones[t].parts < 8: tw_ok = false; tw_bad.append("keystone %d parts %d" % [t, keystones[t].parts])
+	_check("every objective has >= 8 visual parts%s" % ("" if tw_bad.is_empty() else ": " + ", ".join(tw_bad)), tw_ok, R)
+	var nums_ok := true
+	for key in towers.keys():
+		var tw: Tower = towers[key]
+		var cs: CollisionShape3D = null
+		for ch in tw.get_children():
+			if ch is CollisionShape3D: cs = ch
+		var bx: Vector3 = (cs.shape as BoxShape3D).size if cs else Vector3.ZERO
+		if tw.kind == "Bulwark": nums_ok = nums_ok and tw.max_hp == 1500.0 and tw.atk_range == 18.0 and tw.atk_dmg == 48.0 and bx.is_equal_approx(Vector3(2.6, 5, 2.6))
+		else: nums_ok = nums_ok and tw.max_hp == 3400.0 and tw.atk_range == 20.0 and tw.atk_dmg == 70.0 and bx.is_equal_approx(Vector3(2.6, 7, 2.6))
+	var ksn: Tower = keystones[Data.BLUE]
+	nums_ok = nums_ok and ksn.max_hp == 6000.0 and ksn.atk_range == 22.0 and ksn.atk_dmg == 95.0
+	_check("objective hp / range / damage / hit box equal to v1.3", nums_ok, R)
+	var bt: Tower = keystones[Data.RED]
+	bt._fire_beam(bt.global_position + Vector3(0, 1, 15))
+	var beam_on: bool = bt._beam.visible
+	for i in 18: await get_tree().physics_frame
+	_check("objective beam shows on attack and is gone 0.3 s later", beam_on and not bt._beam.visible, R)
 	# keystone
 	var pr: Tower = keystones[Data.RED]
 	_check("enemy Keystone locked while both Colossi stand", keystone_locked(Data.RED), R)
@@ -1181,6 +1245,8 @@ func _run_selftest() -> void:
 	w.take_damage(10, Data.BLUE, false, w.global_position)
 	await get_tree().physics_frame
 	_check("Colossus down unlocks the Keystone", not keystone_locked(Data.RED), R)
+	_check("a destroyed objective leaves a rubble pile", get_tree().get_nodes_in_group("rubble").size() >= 1, R)
+	_check("street dressing: >= 12 signs, lamps, <= 16 lamp lights, >= 300 windows, 12 cover props (%s)" % str({"signs": world.stats.get("signs", 0), "lamps": world.stats.get("lamps", 0), "lights": world.lights, "windows": world.stats.get("windows", 0), "props": world.stats.get("props", 0), "mm": world.stats.get("multimeshes", 0)}), world.stats.get("signs", 0) >= 12 and world.stats.get("lamps", 0) >= 16 and world.lights <= 16 and world.stats.get("windows", 0) >= 300 and world.stats.get("props", 0) == 12, R)
 	pr.take_damage(pr.max_hp + 10, Data.BLUE, false, pr.global_position)
 	await get_tree().physics_frame
 	_check("destroying the Keystone wins the match", state == S.OVER, R)
