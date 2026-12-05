@@ -746,26 +746,50 @@ func _ab_thunder() -> void:
 				arcane_hit(u, dmg))
 
 func _zap_line(a: Vector3, b: Vector3) -> void:
+	# round 3 (spec MAIN 3): Sable's bolts were a 1 px line strip for 0.25 s (gone from every capture). Now a jagged
+	# camera-facing ribbon: halo #3FA9FF 16 cm at 45 %, core #BFF3FF 5 cm, 0.35 s fade, a short blue light where it strikes
 	var im := MeshInstance3D.new()
 	var st := ImmediateMesh.new()
 	im.mesh = st
+	im.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var mat := StandardMaterial3D.new()
 	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.albedo_color = Color(0.65, 0.95, 1.0)
+	mat.vertex_color_use_as_albedo = true
 	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	st.surface_begin(Mesh.PRIMITIVE_LINE_STRIP, mat)
-	var n := 8
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var n := clampi(int(a.distance_to(b) / 1.2), 4, 24)
+	var pts: Array[Vector3] = []
 	for i in n + 1:
-		var t := float(i) / n
-		var p := a.lerp(b, t)
+		var p := a.lerp(b, float(i) / n)
 		if i > 0 and i < n:
-			p += Vector3(randf_range(-0.35, 0.35), randf_range(-0.35, 0.35), randf_range(-0.35, 0.35))
-		st.surface_add_vertex(p)
+			p += Vector3(randf_range(-0.3, 0.3), randf_range(-0.3, 0.3), randf_range(-0.3, 0.3))
+		pts.append(p)
+	var eye: Vector3 = cam.global_position if cam else a + Vector3(0, 0, 5)
+	st.surface_begin(Mesh.PRIMITIVE_TRIANGLES, mat)
+	for layer in [[0.08, Color(0.247, 0.663, 1.0, 0.45)], [0.025, Color(0.749, 0.953, 1.0, 1.0)]]:
+		var hw: float = layer[0]
+		var c: Color = layer[1]
+		for i in n:
+			var p0: Vector3 = pts[i]
+			var p1: Vector3 = pts[i + 1]
+			var side := (p1 - p0).cross(eye - p0)
+			side = side.normalized() * hw if side.length() > 0.0001 else Vector3.UP * hw
+			for v in [p0 - side, p0 + side, p1 + side, p0 - side, p1 + side, p1 - side]:
+				st.surface_set_color(c)
+				st.surface_add_vertex(v)
 	st.surface_end()
 	get_tree().current_scene.add_child(im)
+	var lt := OmniLight3D.new()
+	lt.light_color = Color("#8FD8FF")
+	lt.light_energy = 1.2
+	lt.omni_range = 4.0
+	im.add_child(lt)
+	lt.global_position = b
 	var tw := im.create_tween()
-	tw.tween_property(mat, "albedo_color:a", 0.0, 0.25)
-	tw.tween_callback(im.queue_free)
+	tw.set_parallel(true)
+	tw.tween_property(mat, "albedo_color:a", 0.0, 0.35)
+	tw.tween_property(lt, "light_energy", 0.0, 0.2)
+	tw.chain().tween_callback(im.queue_free)
 
 func _spawn_fire_patch(pos: Vector3, radius: float, dps: float, life: float) -> void:
 	var patch = preload("res://scripts/fire_patch.gd").new()
