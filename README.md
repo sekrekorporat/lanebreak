@@ -1,9 +1,9 @@
-# LANEBREAK — v1
+# LANEBREAK — v1.2
 
 An original third-person **lane-pusher / hero shooter** made in **Godot 4.7**. You play offline, alone with bots, in a 2v2 match on two lanes.
 The heroes, names, map, items, art direction and code are original. Third-party assets are CC0 only (see `CREDITS.md`).
 
-## What v1 has
+## What v1.2 has
 
 - **Two heroes and a hero select screen**
   - **Vess, the Ashbinder**: a fire caster with a repeater.
@@ -22,7 +22,7 @@ The heroes, names, map, items, art direction and code are original. Third-party 
   - **Dash-jump**: jump within 0.28 s of a dash.
   - **Slide** (`Ctrl`/`C` while running).
   - **Double jump**, which costs stamina.
-  - **Out-of-combat sprint**: after 4 s without fighting, moving forward speeds you up.
+  - **Out-of-combat sprint**: after 5 s without fighting, moving forward adds 1.6 m/s.
   - FOV kicks when you sprint and dash.
 - **Shards**: last-hit grunts to drop **Shard Orbs**, then shoot the orb to secure it. Shards pay for items, and earning them grants **Ability Points**.
 - **Ability upgrades**: spend AP with `Alt+1..4` or in the shop. Each ability has 3 levels: +power, −25% cooldown, then a level-3 bonus.
@@ -60,6 +60,8 @@ The heroes, names, map, items, art direction and code are original. Third-party 
 Developer flags go after `--`:
 - `--demo` runs an autopilot match.
 - `--selftest` runs the headless logic tests.
+- `--ruler` prints the movement and camera numbers (PASS/FAIL, each with its source; tools/feel_ruler.gd).
+- `--safegfx` uses the lighter graphics settings (the demo uses the shipping settings).
 - `--hero=vess` or `--hero=sable` picks the hero.
 - `--safegfx` runs without normal maps.
 - `--shots=2,7 --shotdir=DIR` saves screenshots at those times.
