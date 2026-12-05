@@ -424,7 +424,7 @@ func _build() -> void:
 	var pr := Portraits.new(); pr.hud = self; pr.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	top.add_child(pr); h.portraits = pr
 	# objective readout on its own dark plate (eval 1: orange text on the bright sky was unreadable)
-	var oplate := Panel.new(); oplate.position = Vector2(-330, 72); oplate.size = Vector2(660, 76)
+	var oplate := Panel.new(); oplate.position = Vector2(-330, 72); oplate.size = Vector2(660, 114)   # round 3: covers the lane-status line too
 	var ops := StyleBoxFlat.new(); ops.bg_color = Color(0.03, 0.04, 0.06, 0.72); ops.set_corner_radius_all(6)
 	oplate.add_theme_stylebox_override("panel", ops); oplate.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	top.add_child(oplate); h.obj_plate = oplate
