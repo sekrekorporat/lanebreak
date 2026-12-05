@@ -344,12 +344,12 @@ func _physics_process(delta: float) -> void:
 				velocity.y = JUMP_V * 0.8
 				_dash_t = 0.0
 			_sliding = false
-			Audio.play("ui", -16.0, 0.6)
+			pass  # jump sound: audio.gd observes jumps (round 3)
 		elif _air_jumps < 1 and stamina >= 1.0:
 			stamina -= 1.0
 			_air_jumps += 1
 			velocity.y = JUMP_V * 0.9
-			Audio.play("ui", -16.0, 0.8)
+			pass  # double-jump sound: audio.gd (jump at pitch 1.15)
 	if not on_floor:
 		velocity.y -= GRAVITY * delta
 	# fov kick on sprint / dash
@@ -458,6 +458,7 @@ func _try_fire() -> void:
 			_hitmark(false)
 		elif col and col.is_in_group("unit") and col.has_method("take_damage"):
 			if col.get("team") != team:
+				var was_alive: bool = col.get("alive") != false
 				var crit: bool = col.is_in_group("hero") or col.is_in_group("creep")
 				crit = crit and hit.position.y > (col.global_position.y + (1.45 if col.is_in_group("hero") else 1.0))
 				var dmg := gun_damage * (crit_mult if crit else 1.0)
@@ -470,7 +471,8 @@ func _try_fire() -> void:
 				Juice.by_player = false
 				if lifesteal > 0.0:
 					heal(dmg * lifesteal)
-				_hitmark(crit)
+				# MAIN 2c: kill marker when this shot (or its Capacitor bonus) took the target from alive to dead
+				_hitmark(crit, was_alive and is_instance_valid(col) and col.get("alive") == false)
 	var from := model.muzzle_tip.global_position if model and model.muzzle_tip else muzzle.global_position
 	_tracer(from, endp, Color(0.6, 0.95, 1.0) if hero_id == "sable" else Color(1.0, 0.85, 0.5))
 
@@ -485,9 +487,9 @@ func _ray(origin: Vector3, to: Vector3) -> Dictionary:
 	q.exclude = exclude           # no other Area3D exists in the game, and the mask only takes WORLD | UNIT | ORB
 	return sp.intersect_ray(q)
 
-func _hitmark(crit: bool) -> void:
+func _hitmark(crit: bool, kill := false) -> void:
 	var m = get_node_or_null("/root/Main")
-	if m: m.hud_hitmark(crit)
+	if m: m.hud_hitmark(crit, kill)
 
 func _tracer(a: Vector3, b: Vector3, _c: Color) -> void:
 	# round 3 (spec MAIN 2a): a 6 m streak flying at 180 m/s (scripts/tracer.gd), hero colours core -> tail
@@ -647,7 +649,7 @@ func _ab_bloom() -> void:
 		Audio.play("ult", -10.0, 1.4)
 
 func _ab_ward() -> void:
-	Audio.play("ability", -6.0, 1.2)
+	Audio.play("shield", -6.0)
 	var s := 220.0 * arcane * ab_power(2)
 	shield += s
 	if ab_level[2] >= 3: heal(s * 0.4)
@@ -813,22 +815,22 @@ func use_active(slot: int) -> bool:
 	match it.active.kind:
 		"heal":
 			_heal_t = 3.0
-			Audio.play("shard", -6.0, 0.8)
+			Audio.play("item_active", -6.0, 0.9)
 		"blink":
 			var fwd := -global_basis.z
 			var from := global_position + Vector3(0, 1, 0)
 			var sp := get_world_3d().direct_space_state
 			var hit := sp.intersect_ray(PhysicsRayQueryParameters3D.create(from, from + fwd * 10.0, WORLD))
 			global_position = ((hit.position - fwd * 0.8) if hit else (from + fwd * 10.0)) - Vector3(0, 1, 0)
-			Audio.play("zap", -8.0, 1.4)
+			Audio.play("item_active", -6.0, 1.2)
 		"pulse":
 			Juice.flash(Color(0.75, 0.55, 1.0), 0.2)
-			Audio.play("ult", -8.0, 1.6)
+			Audio.play("item_active", -5.0, 0.8)
 			for u in enemies_near(global_position, 6.0):
 				arcane_hit(u, 160.0 * arcane)
 		"overclock":
 			_overclock_t = 5.0
-			Audio.play("upgrade", -8.0, 1.3)
+			Audio.play("item_active", -6.0, 1.05)
 	emit_signal("stats_changed")
 	return true
 

@@ -148,11 +148,11 @@ func _attack(tgt) -> void:
 		get_tree().current_scene.add_child(proj)
 		var muzzle := global_position + Vector3(0,1.0,0)
 		proj.setup(muzzle, (tgt.global_position + Vector3(0,0.8,0) - muzzle).normalized(), team, atk_dmg, 24.0, Data.team_color(team).lightened(0.2), false)
-		Audio.play("shoot", -20.0, 1.4)
+		Audio.play_at("creep_shot", global_position, -16.0)
 	else:
 		if tgt.has_method("take_damage"):
 			tgt.take_damage(atk_dmg, team, false, tgt.global_position)
-		Audio.play("hit", -18.0, 0.8)
+		Audio.play_at("hit", global_position, -16.0, 0.8)
 		if _model: _model.one_shot("Punch_Jab" if not neutral else "Zombie_Scratch", 0.5)
 
 func take_damage(amount: float, from_team: int, crit := false, hit_pos := Vector3.ZERO) -> void:
@@ -169,7 +169,7 @@ func take_damage(amount: float, from_team: int, crit := false, hit_pos := Vector
 
 func _die(from_team: int, last_hit: bool) -> void:
 	alive = false
-	Audio.play("hit", -10.0, 0.6)
+	Audio.play_at("hit", global_position, -10.0, 0.6)
 	# enemy creeps dying for the player's team drop a collectable Shard Orb
 	if team == Data.RED or neutral:
 		var orb = preload("res://scripts/shard_orb.gd").new()

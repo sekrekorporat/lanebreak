@@ -12,6 +12,12 @@ The heroes, names, map, items, art direction and code are original. Third-party 
 - **Camera**: further right over the shoulder and a little higher, so the lane ahead reads better.
 - **Shop and pause** work with keys and mouse while the game is paused; the result screen has Play again / Quit.
   Shooting a shard orb secures it.
+- **HUD like the reference**: dark plates for stats and health, 12 item slots with drawn glyphs and cooldown sweeps,
+  a 170 x 250 minimap with both lanes split blue/red at the lane front and every objective, drawn ability icons with
+  cooldown seconds, a two-colour kill feed, crosshair bloom ticks and a bigger hit marker on a kill.
+- **Audio.** Own sounds are positional (24-voice 3D pool, heard up to 45 m); guns, kill, hurt, jump, land and the
+  objective alert are synthesized in `scripts/audio.gd`; steps and menu sounds are Kenney CC0. Two music stems from
+  `tools/music.py` (calm / fight) crossfade when you fight. Pause menu: Master / Music / SFX / UI volume, saved.
 - Fixes: the camera turned twice as far as the body (the hero faced half-way to the aim); the ultimate's hit-stop
   froze the game for ~4 s; grunts now use muted team colours and are smaller than heroes; you start with 800 shards.
 

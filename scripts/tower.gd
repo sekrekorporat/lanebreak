@@ -150,7 +150,7 @@ func _physics_process(delta: float) -> void:
 			get_tree().current_scene.add_child(proj)
 			var muzzle := global_position + Vector3(0, _height() * 0.7, 0)
 			proj.setup(muzzle, (tgt.global_position + Vector3(0,0.8,0) - muzzle).normalized(), team, atk_dmg, 30.0, Data.team_color(team), false)
-			Audio.play("shoot", -14.0, 0.7)
+			Audio.play_at("tower_shot", global_position, -8.0)
 
 func _find_target():
 	var best = null

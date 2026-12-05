@@ -466,7 +466,7 @@ func on_hero_killed(victim, by_team: int) -> void:
 	var killer = _nearest_hero_of(by_team, victim.global_position)
 	if killer: killer.kills += 1
 	var kname := _hero_label(killer) if killer else ("Grunts" if by_team != Data.NEUTRAL else "Jungle")
-	hud.feed("%s  ✖  %s" % [kname, _hero_label(victim)], Data.team_color(by_team) if by_team != Data.NEUTRAL else Color(0.9, 0.85, 0.6))
+	hud.feed_kill(kname, by_team, _hero_label(victim), victim.team)
 	if by_team == Data.BLUE and victim.team == Data.RED and player.alive:
 		player.add_shards(Data.SHARD_HERO_KILL)
 		_floating_text(victim.global_position + Vector3(0, 2, 0), "HERO KILL +%d" % Data.SHARD_HERO_KILL, Color(1, 0.85, 0.3))
@@ -516,8 +516,8 @@ func _build_overlay() -> void:
 	add_child(overlay)
 	Juice.register(player.cam, overlay)
 
-func hud_hitmark(crit := false) -> void:
-	if hud: hud.hitmark(crit)
+func hud_hitmark(crit := false, kill := false) -> void:
+	if hud: hud.hitmark(crit, kill)
 
 var toast_log: Array = []   # every toast this match (selftest scans it for banned words)
 
@@ -636,16 +636,10 @@ func _toggle_pause() -> void:
 		var v := VBoxContainer.new(); v.set_anchors_preset(Control.PRESET_CENTER); v.position = Vector2(-200, -160); v.custom_minimum_size.x = 400
 		v.add_theme_constant_override("separation", 12); r.add_child(v)
 		GameHUD.label(v, "PAUSED", 48, Color(0.8, 0.9, 1.0)).horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		for bus in ["Music", "SFX"]:
-			var hb := HBoxContainer.new(); v.add_child(hb)
-			GameHUD.label(hb, bus, 18).custom_minimum_size.x = 90
-			var s := HSlider.new(); s.min_value = 0; s.max_value = 1; s.step = 0.05
-			s.value = db_to_linear(AudioServer.get_bus_volume_db(AudioServer.get_bus_index(bus)))
-			s.custom_minimum_size.x = 280
-			s.value_changed.connect(func(val): Audio.set_bus_volume(bus, val))
-			hb.add_child(s)
+		Audio.build_volume_rows(v)   # Master / Music / SFX / UI, saved to user://settings.cfg (SIDE A 3)
 		var b := Button.new(); b.text = "Resume (Esc)"; b.pressed.connect(close_panel); v.add_child(b)
 		var q := Button.new(); q.text = "Quit"; q.pressed.connect(quit_game); v.add_child(q)
+		for pb in [b, q]: pb.pressed.connect(func(): Audio.play_ui("click", -10.0))
 	elif state == S.PAUSE:
 		close_panel()
 
@@ -983,6 +977,9 @@ func _selftest_ui(R: Array) -> void:
 	if has_bb: await _sim_click(bb)
 	await get_tree().process_frame
 	_check("real input: shop buy click with 2000 shards (shards %d, items %d -> %d)" % [p.shards, n0, p.items_owned.size()], has_bb and p.shards == 1200 and p.items_owned.size() == n0 + 1 and state == S.SHOP, R)
+	_check("music keeps playing with the shop open (tree paused: %s, music %s, ui voices ALWAYS)" % [get_tree().paused, Audio.music.playing], get_tree().paused and Audio.music.playing and not Audio.music.stream_paused, R)
+	var shop_fit := HudCheck.shop_fits(hud)
+	_check("shop fits the 1920x1080 canvas%s" % ("" if shop_fit == "" else ": " + shop_fit), shop_fit == "", R)
 	await _sim_key(KEY_B)
 	await _sim_key(KEY_ESCAPE)
 	var paused_ok := state == S.PAUSE and get_tree().paused
@@ -990,7 +987,7 @@ func _selftest_ui(R: Array) -> void:
 	_check("real input: Esc pauses, Esc resumes", paused_ok and state == S.PLAY and not get_tree().paused and mouse_wanted == cap, R)
 	await _sim_key(KEY_ESCAPE)
 	await get_tree().process_frame
-	var sl := _find_slider(_panel)
+	var sl: HSlider = (_panel.find_child("vol_Music", true, false) as HSlider) if _panel else null
 	var bus := AudioServer.get_bus_index("Music")
 	var v0 := AudioServer.get_bus_volume_db(bus)
 	if sl: await _sim_click(sl, Vector2(0.85, 0.5))
@@ -1092,6 +1089,13 @@ func _selftest_orbs(R: Array) -> void:
 	p._try_fire()
 	await get_tree().physics_frame
 	_check("a shot through a fire patch still hits the grunt (hp %.0f -> %.0f)" % [hp0, g.hp], g.hp < hp0, R)
+	# MAIN 2c: the shot that kills the grunt shows the kill marker (hud.hitmark(crit, kill): 0.25 s, 1.5x)
+	if is_instance_valid(g) and g.alive:
+		g.hp = 1.0
+		p._fire_cd = 0.0
+		p._try_fire()
+		await get_tree().physics_frame
+		_check("kill hit marker: the killing shot sets the kill tick (grunt dead %s, marker %.2f s left)" % [str(not is_instance_valid(g) or not g.alive), hud._hitmark_t], hud.get("_hit_kill") == true and hud._hitmark_t > 0.15, R)
 	p.gun_spread = spread
 	if is_instance_valid(g): g.queue_free()
 	if is_instance_valid(fp): fp.queue_free()
@@ -1137,6 +1141,13 @@ func _run_selftest() -> void:
 	_check("buy tier-3 weapon item raises gun damage", p.buy_item(Data.item("w5")) and p.gun_damage > d0 * 1.3, R)
 	var hp0 := p.max_hp
 	_check("buy vigor item raises max health", p.buy_item(Data.item("v1")) and p.max_hp > hp0, R)
+	# SIDE A 3 (round 3): HUD parity + AUDIO 1
+	await get_tree().process_frame
+	var hud_fails := HudCheck.run(hud)
+	_check("HUD check (stats plate, 18 glyphs, minimap 255x375 with lanes + diamonds, pictograms, no overlap)%s" % ("" if hud_fails.is_empty() else ": " + " | ".join(hud_fails)), hud_fails.is_empty(), R)
+	_check("3D audio pool: 24 voices, max distance 45 m", Audio.pool3d_size() == 24 and is_equal_approx(Audio.pool3d_max_distance(), 45.0), R)
+	_check("play_at 60 m from the listener is culled (inaudible)", not Audio.play_at("hit", p.cam.global_position + Vector3(60, 0, 0)), R)
+	_check("music + UI sounds keep playing while paused", Audio.music.process_mode == Node.PROCESS_MODE_ALWAYS and Audio._ui_pool[0].process_mode == Node.PROCESS_MODE_ALWAYS, R)
 	_check("buy active item + use it (Z)", p.buy_item(Data.item("v2")) and p.use_active(0), R)
 	_check("item cost tiers are 800/1600/3200", Data.ITEMS.all(func(it): return it.cost == [0, 800, 1600, 3200][it.tier]), R)
 	# ability points

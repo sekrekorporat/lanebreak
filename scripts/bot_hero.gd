@@ -201,14 +201,14 @@ func _shoot(tgt, scale: float) -> void:
 	get_tree().current_scene.add_child(proj)
 	var col := Color(0.6, 0.95, 1.0) if hero_id == "sable" else Color(1.0, 0.75, 0.4)
 	proj.setup(muzzle, (aim-muzzle).normalized(), team, atk_dmg * scale, 60.0 if hero_id == "sable" else 46.0, col, false)
-	Audio.play("shoot_heavy" if hero_id == "sable" else "shoot", -16.0, 1.1)
+	Audio.play_at("shoot_heavy" if hero_id == "sable" else "shoot", global_position, -12.0, 1.1)
 
 func _ability(tgt, scale: float) -> void:
 	_ability_t = 7.0
 	if model: model.one_shot("Spell_Simple_Shoot", 0.35)
 	if hero_id == "sable":
 		# chain spark: instant hit + one bounce
-		Audio.play("zap", -10.0, 1.2)
+		Audio.play_at("zap", global_position, -10.0, 1.2)
 		tgt.take_damage(80.0 * scale, team, false, tgt.global_position)
 		for u in get_tree().get_nodes_in_group("unit"):
 			if u != tgt and is_instance_valid(u) and u.get("team") != team and u.get("team") != Data.NEUTRAL and not u.is_in_group("tower") and u.global_position.distance_to(tgt.global_position) < 7.0:
@@ -223,11 +223,11 @@ func _ability(tgt, scale: float) -> void:
 		var patch = preload("res://scripts/fire_patch.gd").new()
 		get_tree().current_scene.add_child(patch)
 		patch.setup(pos, 3.0, 60.0 * scale, 1.5, team)
-	Audio.play("ability", -10.0, 0.8)
+	Audio.play_at("ability", global_position, -10.0, 0.8)
 
 func _ult(tgt, scale: float) -> void:
 	_ult_t = 75.0
-	Audio.play("ult", -6.0)
+	Audio.play_at("ult", global_position, -6.0)
 	var patch = preload("res://scripts/fire_patch.gd").new()
 	get_tree().current_scene.add_child(patch)
 	patch.setup(tgt.global_position if hero_id == "sable" else global_position, 6.0, 120.0 * scale, 2.0, team)
@@ -246,7 +246,7 @@ func _die(from_team: int) -> void:
 	visible = false
 	deaths += 1
 	_respawn_t = 8.0 + 2.0 * level_t
-	Audio.play("death", -6.0, 0.9)
+	Audio.play_at("death", global_position, -6.0, 0.9)
 	var m = _main()
 	if m and m.has_method("on_hero_killed"):
 		m.on_hero_killed(self, from_team)
