@@ -351,7 +351,20 @@ func _shrink_under(m: MeshInstance3D) -> void:
 		var n = arr[Mesh.ARRAY_NORMAL]
 		var b = arr[Mesh.ARRAY_BONES]
 		var w = arr[Mesh.ARRAY_WEIGHTS]
-		var fl := 0
+		# round 6 (spec SIDE A 2 item 2): keep the source surface's custom-channel formats and the 8-weights flag.
+		# With fl = 0 the real renderer reads custom0..3 as RGBA8 and wants PackedByteArray, so every rendered run of
+		# v1.5 logged 'Invalid array format for surface' 5x and kept the UNSHRUNK body (Vess's back showed through).
+		var fmt := am.surface_get_format(si)
+		var custom_bits := 0
+		for ch in 4:
+			custom_bits |= fmt & (Mesh.ARRAY_FORMAT_CUSTOM_MASK << (Mesh.ARRAY_FORMAT_CUSTOM_BASE + ch * Mesh.ARRAY_FORMAT_CUSTOM_BITS))
+		var fl := custom_bits | (fmt & Mesh.ARRAY_FLAG_USE_8_BONE_WEIGHTS)
+		var bsa := am.surface_get_blend_shape_arrays(si)
+		if si == 0:
+			out.blend_shape_mode = am.blend_shape_mode
+			for bi2 in am.get_blend_shape_count():
+				out.add_blend_shape(am.get_blend_shape_name(bi2))
+		if bsa.size() != out.get_blend_shape_count(): bsa = []
 		if n is PackedVector3Array and n.size() == v.size() and b != null and w != null and b.size() > 0 and v.size() > 0:
 			var per: int = b.size() / v.size()
 			if per == 8: fl |= Mesh.ARRAY_FLAG_USE_8_BONE_WEIGHTS
@@ -363,7 +376,7 @@ func _shrink_under(m: MeshInstance3D) -> void:
 				if s > 0.001:
 					v[vi] -= n[vi] * shrink_amount * minf(s, 1.5); moved += 1
 			arr[Mesh.ARRAY_VERTEX] = v
-		out.add_surface_from_arrays(am.surface_get_primitive_type(si), arr, [], {}, fl)
+		out.add_surface_from_arrays(am.surface_get_primitive_type(si), arr, bsa, {}, fl)
 		if out.get_surface_count() != si + 1:
 			# the headless (dummy) renderer hands back arrays it will not take again: keep the source mesh there
 			_shrunk[key] = am
