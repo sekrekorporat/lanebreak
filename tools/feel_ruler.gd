@@ -443,6 +443,22 @@ func side05a(main: Node) -> Array:
 	var n_conf: int = Audio.kill_confirms - c0
 	out.append(["kill confirm only on the player's last hit on a hero (observer gone %s, %d/%d cases, %d confirm)" % [str(observer_gone), cases.count(true), cases.size(), n_conf],
 		observer_gone and cases.size() == 4 and not cases.has(false) and n_conf == 1])
+	# SIDE A 2 item 3 (Interface 3): a grunt between the camera and the hero fades to 25 %, and back when it leaves
+	var fg := Creep.new()
+	fg.setup(Data.BLUE, false, Vector3(0, 0, -1))
+	main.add_child(fg)
+	await tree.physics_frame
+	var cp: Vector3 = pl.cam.global_position
+	var chest: Vector3 = pl.global_position + Vector3(0, 1.2, 0)
+	fg.global_position = cp.lerp(chest, 0.5) - Vector3(0, 0.9, 0)
+	pl._fade_line(true)
+	var a_in: float = fg.fade_alpha()
+	fg.global_position = pl.global_position + (chest - cp).normalized() * 12.0
+	pl._fade_line(true)
+	var a_out: float = fg.fade_alpha()
+	fg.queue_free()
+	out.append(["camera-line fade: grunt between camera and hero at %.2f, 12 m past the hero at %.2f" % [a_in, a_out],
+		absf(a_in - 0.25) < 0.01 and absf(a_out - 1.0) < 0.01])
 	# SIDE A 2 item 4: objective sounds (tower.gd calls these after the merge) + item 7: the street ambience loop
 	Audio.obj_log.clear()
 	var tw := Node3D.new()

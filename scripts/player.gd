@@ -428,6 +428,7 @@ func _resolve_cam_collision() -> void:
 	else:
 		cam.position = off
 	_set_hero_fade(cam.global_position.distance_to(from) < CAM_FADE_HEAD)
+	_fade_line()
 
 # hero at 30 % when the camera is very close (per-instance transparency works for every material incl. shaders)
 func _set_hero_fade(on: bool) -> void:
@@ -439,6 +440,54 @@ func _set_hero_fade(on: bool) -> void:
 	for g in _fade_meshes:
 		if is_instance_valid(g):
 			(g as GeometryInstance3D).transparency = 0.7 if on else 0.0
+
+# round 5 (spec SIDE A 2 item 3, Interface 3; V7: an allied grunt covered the lower left of the frame): every unit
+# nearer to the camera than the hero fades to 25 % when it stands within 1 m of the camera->chest line or, judged by
+# its size on screen, would cover more than 2 % of the frame. Checked 20 times a second; restored as soon as it leaves.
+# Real game: allies and minions between the over-shoulder camera and the hero go see-through (IGN_FhJDzbVRSgE lane
+# fights: minions crossing in front of the camera are drawn faint).
+const LINE_FADE_A := 0.25
+const LINE_FADE_R := 1.0
+const LINE_FADE_COVER := 0.02
+var _line_faded := {}      # instance id -> faded node (has set_fade)
+var _line_t := 0.0
+func _fade_line(force := false) -> void:
+	_line_t -= get_physics_process_delta_time()
+	if _line_t > 0.0 and not force: return
+	_line_t = 0.05
+	if cam == null or not cam.is_inside_tree(): return
+	var now := {}
+	if cam.current:
+		var cp := cam.global_position
+		var chest := global_position + Vector3(0, 1.2, 0)
+		var fwd := -cam.global_basis.z
+		var hero_d := (chest - cp).dot(fwd)
+		var seg := chest - cp
+		var th := tan(deg_to_rad(cam.fov) * 0.5)
+		var vs := get_viewport().get_visible_rect().size
+		var aspect := vs.x / maxf(vs.y, 1.0)
+		var wide := Rect2(-vs * 0.2, vs * 1.4)
+		for u in get_tree().get_nodes_in_group("unit"):
+			if u == self or not is_instance_valid(u) or not (u is Node3D): continue
+			var tgt = u if u.has_method("set_fade") else u.get("model")
+			if tgt == null or not (tgt is Object) or not tgt.has_method("set_fade"): continue
+			var up: Vector3 = (u as Node3D).global_position + Vector3(0, 0.9, 0)
+			var d := (up - cp).dot(fwd)
+			if d <= 0.05 or d >= hero_d - 0.3: continue
+			var k := clampf((up - cp).dot(seg) / maxf(seg.length_squared(), 0.001), 0.0, 1.0)
+			var fade := (cp + seg * k).distance_to(up) < LINE_FADE_R
+			if not fade:
+				var hh := 1.8 / (2.0 * d * th)
+				var ww := 0.7 / (2.0 * d * th * aspect)
+				fade = hh * ww > LINE_FADE_COVER and wide.has_point(cam.unproject_position(up))
+			if fade: now[tgt.get_instance_id()] = tgt
+	for id in _line_faded:
+		if not now.has(id) and is_instance_valid(_line_faded[id]): _line_faded[id].set_fade(1.0)
+	for id in now: now[id].set_fade(LINE_FADE_A)
+	_line_faded = now
+
+func line_faded_count() -> int:
+	return _line_faded.size()
 
 func hero_faded() -> bool:
 	return _faded

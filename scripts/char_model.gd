@@ -142,6 +142,22 @@ func locomotion(horiz_speed: float, on_floor: bool, sliding := false, sprint_spe
 	else:
 		play("Pistol_Aim_Neutral" if firing else "Pistol_Idle_Loop", 0.2)
 
+# round 5 Interface 3 (spec SIDE A 2 item 3): the player camera fades units standing between it and the hero.
+# Per-instance transparency multiplies every material (incl. shaders), so no material is swapped.
+var _fade_a := 1.0
+var _fade_geo: Array = []
+func set_fade(a: float) -> void:
+	a = clampf(a, 0.0, 1.0)
+	if absf(a - _fade_a) < 0.01: return
+	_fade_a = a
+	if _fade_geo.is_empty() or not is_instance_valid(_fade_geo[0]):
+		_fade_geo = find_children("*", "GeometryInstance3D", true, false)
+	for g in _fade_geo:
+		if is_instance_valid(g): (g as GeometryInstance3D).transparency = 1.0 - a
+
+func fade_alpha() -> float:
+	return _fade_a
+
 func _process(delta: float) -> void:
 	if _lock_t > 0.0:
 		_lock_t -= delta
