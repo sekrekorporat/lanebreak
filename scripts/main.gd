@@ -153,7 +153,7 @@ func _build_world() -> void:
 		e.glow_enabled = true
 		e.glow_intensity = 0.35
 		e.adjustment_enabled = true
-		e.adjustment_saturation = 1.0    # round 4 MAIN 1b: grey stone, the warmth comes from light, lamps and signs
+		e.adjustment_saturation = 0.82   # round 4 MAIN 1b: grey stone (lookcheck sat <= 0.20), the warmth comes from light, lamps and signs
 		e.adjustment_contrast = 1.05
 	env.environment = e
 	add_child(env)
