@@ -140,10 +140,17 @@ class FxPart extends MeshInstance3D:
 		# round 5 fixed views (V4 t=18): an Ashward ash card orbiting at 1.8 m passed right in front of the play camera
 		# (1.7 m behind the hero) and washed half the frame white (lum 197). Small parts now fade out within 1.6 m
 		# of the camera (gone at 0.8 m); big rings/planes (scale >= 3) are left alone.
-		if scale.x < 3.0:
-			var vp := get_viewport()
-			var cam: Camera3D = vp.get_camera_3d() if vp else null
-			if cam: cur_alpha *= smoothstep(0.8, 1.6, cam.global_position.distance_to(global_position))
+		var vp := get_viewport()
+		var cam: Camera3D = vp.get_camera_3d() if vp else null
+		if cam:
+			var dc := cam.global_position.distance_to(global_position)
+			if mesh is SphereMesh:
+				# a shell (Ashward) seen from inside shows only its back faces = a white wash round the hero when the
+				# camera is pulled in by a wall (V4 t=18, lum 197): gone while the camera is inside, back at 0.9 m out
+				var lp := global_transform.affine_inverse() * cam.global_position   # ellipsoid-aware (flat cloud disc)
+				cur_alpha *= smoothstep(1.0, 1.35, lp.length() / maxf((mesh as SphereMesh).radius, 0.001))
+			elif scale.x < 3.0:
+				cur_alpha *= smoothstep(0.8, 1.6, dc)
 		if mat: mat.set_shader_parameter("alpha", cur_alpha)
 		if s_time > 0.0:
 			scale = s0.lerp(s1, clampf(t / s_time, 0.0, 1.0))
@@ -436,9 +443,12 @@ static func _trail_dot(root: Node, pos: Vector3, c: Color) -> void:
 static func _ashward(root: Node, caster: Node3D, c: Color) -> void:
 	var dur := 4.0
 	var chest := Vector3(0, 1.05, 0)
-	var shell := _part(root, "ashward", _sphere(1.0), _mat(c.lerp(Color(0.6, 0.85, 1.0), 0.35), 2.2, 3), caster.global_position + chest, [0.05, dur - 0.5, 0.45])
-	shell.follow = caster; shell.offset = chest
-	shell.s0 = Vector3.ONE * 0.7; shell.s1 = Vector3(1.25, 1.35, 1.25); shell.s_time = 0.2
+	# shell hugs the body (0.62 x 1.05 m): the old 1.25 m bubble, seen from the over-shoulder camera 1.7 m back, filled
+	# ~90 % of the frame with a white fresnel wash (fixed view V4 t=18, lum 199). Real game: a self-shield reads as a
+	# tight tinted outline on the hero, not a room-sized bubble.
+	var shell := _part(root, "ashward", _sphere(1.0), _mat(c.lerp(Color(0.6, 0.85, 1.0), 0.35), 1.2, 3), caster.global_position + chest, [0.05, dur - 0.5, 0.45])
+	shell.follow = caster; shell.offset = chest; shell.a_max = 0.6
+	shell.s0 = Vector3(0.45, 0.8, 0.45); shell.s1 = Vector3(0.62, 1.05, 0.62); shell.s_time = 0.2
 	# ash swirl: 8 cards orbiting the caster at 1.0 m (was 1.8 m: crossed the camera), heights 0.3-2.4 m, ember-grey
 	var pivot := _part(root, "ashward", _plane(Vector2(2, 2)), _mat(c, 1.6, 1), caster.global_position + Vector3(0, 0.08, 0), [0.05, dur - 0.5, 0.45])
 	pivot.follow = caster; pivot.offset = Vector3(0, 0.08, 0); pivot.spin = 2.4
