@@ -124,7 +124,8 @@ func run(main: Node) -> int:
 	# torso right edge >= 70 px left of the crosshair at 1280 = <= 0.445 W), level and at pitch -8 deg
 	_line("framing: hero centre x (level)", fr.x, 0.31, 0.37, "W", "[frames] IGN/MikaelS/Mast grid, spec 03 g")
 	_line("framing: head top y (level)", fr.y, 0.44, 0.52, "H", "[frames] IGN/MikaelS/Mast grid, spec 03 g")
-	_line("framing: hip y (bottom edge cuts hips)", fr.z, 0.95, 1.08, "H", "[frames] IGN/MikaelS/Mast grid")
+	_line("framing: hip y (frame shows to the upper thigh)", fr.z, 0.84, 0.95, "H", "[frames] IGN @ 2:40: visible to mid-thigh (round 4 1d; round 3 band 0.95-1.08 cut the hips)")
+	_line("framing: hood top to belt (level, 720p)", belt_px(p), 230.0, 250.0, "px", "[frames] IGN @ 2:40 ~235 px (spec 04 SIDE A 1d)")
 	_line("framing: torso right edge x (level)", torso_edge(p), 0.0, 0.445, "W", "[spec 03 g] >= 70 px left of the crosshair at 1280")
 	p.set_look(0.0, deg_to_rad(-8.0))
 	await _phys(30)
@@ -132,7 +133,6 @@ func run(main: Node) -> int:
 	_line("framing: hero centre x (pitch -8)", fr8.x, 0.31, 0.37, "W", "[spec 03 g]")
 	_line("framing: head top y (pitch -8)", fr8.y, 0.44, 0.52, "H", "[spec 03 g]")
 	_line("framing: torso right edge x (pitch -8)", torso_edge(p), 0.0, 0.445, "W", "[spec 03 g]")
-	p.set_look(0.0, 0.0)
 	# --- recoil + bloom (round 3, spec MAIN 2e): [design] numbers until a footage count replaces them ---
 	await _reset(start)
 	p.set_look(0.0, 0.0)
@@ -175,8 +175,60 @@ func run(main: Node) -> int:
 				t_die = i / 60.0
 				break
 		_line("lone hero 12 m from an enemy Bulwark + %d enemy heroes: seconds to die" % foes, t_die, 3.0, 8.0, "s", "[design] QA 2 saw about 5 s; not retuned this round")
+	# --- round 4 lines, run AFTER the lone-hero line so the extra game time does not change the round-3 numbers above ---
+	if not p.alive: p.respawn(start)
+	await _reset(start)
+	p.set_look(0.0, 0.0)
+	await _phys(30)
+	p.set_look(0.0, deg_to_rad(8.0))
+	await _phys(30)
+	var fu8 := framing(p)
+	_line("framing: head top y (pitch +8)", fu8.y, 0.44, 0.52, "H", "[spec 04 SIDE A 1d] V5-V7 read 0.41-0.42 H in round 3")
+	_line("framing: hero centre x (pitch +8)", fu8.x, 0.31, 0.37, "W", "[spec 03 g]")
+	p.set_look(0.0, 0.0)
+	# --- round 4 (spec SIDE A 1c): shots you can see. 2 s of sustained fire at a grunt 20 m ahead, sampled at 30 fps:
+	# a tracer or a muzzle flash must exist in >= 80 % of the frames. Real game: a streak + flare on nearly every
+	# firing frame (IGN_FhJDzbVRSgE @ 2:40, 3:00).
+	await _reset(start)
+	p.set_look(0.0, 0.0)
+	await _phys(2)
+	var fwd: Vector3 = -p.cam.global_basis.z
+	fwd.y = 0.0
+	var tgt := Creep.new()
+	tgt.setup(Data.RED, false, Vector3(0, 0, 1))
+	m.add_child(tgt)
+	tgt.speed = 0.0
+	tgt.global_position = Vector3(p.cam.global_position.x, p.global_position.y, p.cam.global_position.z) + fwd.normalized() * 20.0
+	tgt.max_hp = 1.0e9; tgt.hp = 1.0e9
+	var TR = load("res://scripts/tracer.gd")
+	var PL = load("res://scripts/player.gd")
+	var seen := 0
+	var frames := 0
+	p.want_fire = true
+	for i in 120:
+		p.ammo = p.gun_mag; p._reloading = false
+		await get_tree().physics_frame
+		if i % 2 == 1:
+			frames += 1
+			if TR.live > 0 or PL.flashes_live > 0: seen += 1
+	p.want_fire = false
+	tgt.queue_free()
+	_line("tracer/flash on screen while firing at 20 m", 100.0 * seen / maxf(frames, 1), 80.0, 100.0, "%", "[frames] IGN_FhJDzbVRSgE @ 2:40/3:00: streak or flare in nearly every firing frame")
+	_line("tracer core width at 60 m (720p)", TR.px_at(60.0, p.fov_base), 3.0, 8.0, "px", "[frames] IGN @ 3:00 streak ~6 px at 1080p; spec >= 3 px at any range")
 	print("[ruler] RESULT %d/%d pass" % [lines.size() - fails, lines.size()])
 	return 0 if fails == 0 else 1
+
+# hood top (rendered head top) to the belt (0.63 of the model height above the feet), px of a 720-line frame
+func belt_px(pl: Node) -> float:
+	var cam: Camera3D = pl.cam
+	var inv := cam.global_transform.affine_inverse()
+	var tv := tan(deg_to_rad(cam.fov) * 0.5)
+	var ht: Vector3 = pl.model.head_top_w
+	var gp: Vector3 = pl.global_position
+	var belt := Vector3(gp.x, gp.y + (ht.y - gp.y) * 0.63, gp.z)
+	var a: Vector3 = inv * ht
+	var b: Vector3 = inv * belt
+	return ((a.y / -a.z) - (b.y / -b.z)) / (2.0 * tv) * 720.0
 
 # screen x (16:9 fraction) of the torso's right edge: chest height, 0.24 m right of the body centre
 func torso_edge(pl: Node) -> float:
@@ -216,3 +268,69 @@ func framing(pl: Node) -> Vector3:
 	var mid_f: Vector2 = proj.call(Vector3(gp.x, feet + height * 0.75, gp.z))
 	print("[ruler] info model height %.2f m, cam local %s, pitch %.2f, 16:9, head top %.2f m above the feet" % [height, str(cam.position), p.pitch, (ht - gp).y])
 	return Vector3(mid_f.x, head_f.y, hip_f.y)
+
+
+# ---- round 4 SIDE A checks for the selftest (main.gd calls this once; returns [[name, ok], ...]) ----
+func side04a(main: Node) -> Array:
+	var out: Array = []
+	var tree: SceneTree = main.get_tree()
+	var pl: Node = main.player
+	# 1b grunt models
+	var specs := [[Data.BLUE, false, "blue melee"], [Data.RED, true, "red ranged"]]
+	var ok_g := true
+	var txt: Array = []
+	var made: Array = []
+	for sp in specs:
+		var g := Creep.new()
+		g.setup(sp[0], sp[1], Vector3(0, 0, -1))
+		main.add_child(g)
+		made.append(g)
+		var rep: Dictionary = g._model.grunt_report()
+		var has: bool = rep.parts.has("Helmet") and rep.parts.has("PlateL") and rep.parts.has("PlateR") and rep.parts.has("TeamLight")
+		ok_g = ok_g and has and rep.lights == 1
+		txt.append("%s: %s, lights %d" % [sp[2], ",".join(rep.parts), rep.lights])
+	var j := Creep.new()
+	j.setup(Data.NEUTRAL, false, Vector3(0, 0, -1))
+	main.add_child(j)
+	made.append(j)
+	var jr: Dictionary = j._model.grunt_report()
+	ok_g = ok_g and jr.parts.has("EyeL") and jr.parts.has("EyeR")
+	txt.append("jungle: %s" % ",".join(jr.parts))
+	out.append(["grunt models: helmet + 2 plates + ONE team light; jungle 2 eyes (%s)" % "; ".join(txt), ok_g])
+	# 1b push-apart: an ally grunt dropped onto the player (speed 0) is >= 1.0 m away 0.5 s later
+	var ag: Creep = made[0]
+	ag.speed = 0.0
+	ag.global_position = pl.global_position + Vector3(0.15, 0.3, 0.0)
+	for i in 30: await tree.physics_frame
+	var dd := Vector2(ag.global_position.x - pl.global_position.x, ag.global_position.z - pl.global_position.z).length()
+	out.append(["an ally grunt never stands inside the player: %.2f m apart 0.5 s after landing on him (>= 1.0)" % dd, dd >= 1.0])
+	for g in made:
+		if is_instance_valid(g): g.queue_free()
+	# 1a coat: no atlas texture on coat/hood (the salmon patch came from pale atlas islands)
+	var tex_left := 0
+	var coat_parts := 0
+	for mi in pl.model.find_children("*", "MeshInstance3D", true, false):
+		var nm := String(mi.name)
+		if nm.ends_with("_Body") or nm.ends_with("Head_Hood"):
+			coat_parts += 1
+			for si in mi.mesh.get_surface_count():
+				var mt = mi.get_surface_override_material(si)
+				if mt is BaseMaterial3D and (mt as BaseMaterial3D).albedo_texture != null and not String(mt.resource_name).contains("Regular"):
+					tex_left += 1
+	out.append(["hero coat + hood are one flat colour (%d coat parts, %d textured surfaces left)" % [coat_parts, tex_left], coat_parts >= 1 and tex_left == 0])
+	# 1d mouse turn: the same physical motion at a 1280x720 and a 1920x1080 window (canvas base 1920x1080)
+	var PL = load("res://scripts/player.gd")
+	var turns: Array = []
+	for win in [Vector2(1280, 720), Vector2(1920, 1080)]:
+		var e := InputEventMouseMotion.new()
+		e.screen_relative = Vector2(100, 40)
+		e.relative = Vector2(100, 40) * (1920.0 / win.x)    # what the stretched canvas reports
+		turns.append(PL.mouse_turn(e))
+	var ratio: float = turns[0].x / turns[1].x
+	out.append(["mouse turn independent of window size: 100 px -> %.4f rad at 1280x720, %.4f at 1920x1080 (ratio %.3f)" % [turns[0].x, turns[1].x, ratio], absf(ratio - 1.0) <= 0.02])
+	# 1c tracer width
+	var TR = load("res://scripts/tracer.gd")
+	var w60: float = TR.px_at(60.0, pl.fov_base)
+	var w5: float = TR.px_at(5.0, pl.fov_base)
+	out.append(["tracer core >= 3 px at 5 m and 60 m (%.1f / %.1f px at 720p)" % [w5, w60], w5 >= 3.0 and w60 >= 3.0])
+	return out

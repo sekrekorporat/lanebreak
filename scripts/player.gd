@@ -101,9 +101,18 @@ var items_owned: Array = []
 var yaw := 0.0
 var pitch := -0.06
 const CAM_PIVOT_Y := 1.62
-const CAM_SHOULDER := 0.50      # round 3 (spec MAIN 2g): torso edge >= 70 px left of the crosshair, hero centre 0.31-0.37 W (was 0.38)
+# round 4 (spec SIDE A 1d): the hero was ~1.25x the reference size (hood top to belt ~300 px at 720p vs ~235 px,
+# IGN_FhJDzbVRSgE @ 2:40) and cut at the waist; the camera now stands 1.62 m back (was 1.30) so hood-to-belt is
+# 230-250 px and the frame shows down to the upper thigh; the shoulder offset grows 0.50 -> 0.55 to keep the hero
+# centre at 0.31-0.37 W.
+const CAM_SHOULDER := 0.55      # round 3: 0.50 (torso edge >= 70 px left of the crosshair, hero centre 0.31-0.37 W)
 const CAM_UP := 0.08            # round 3: rendered head top (Head bone after the aim pose) 0.47 H; 0.20 put the hood at 0.55 H in look render 2 (round 2: 0.12)
-var cam_dist := 1.30              # round 2 (was 2.45): head top ~0.44 H, bottom edge cuts the hips, hero centre ~0.37 W
+const CAM_UP_PER_RAD := 0.0     # extra camera height per radian of upward pitch (round 4 1d: head top stays 0.44-0.52 H at +8 deg)
+const CAM_MIN_HEAD := 1.0       # round 4 (QA 2/3 S2): near walls the camera keeps >= 1.0 m from the head ...
+const CAM_FADE_HEAD := 1.2      # ... and the hero fades to 30 % when the camera is closer than 1.2 m
+var cam_dist := 1.62              # round 4 (was 1.30; round 2 was 2.45)
+var _faded := false
+var _fade_meshes: Array = []
 var fov_base := 62.0              # vertical FOV (≈ 90° horizontal at 16:9)
 var _cam_low := 0.0
 
@@ -189,7 +198,7 @@ func _build_camera() -> void:
 	cam_pitch = Node3D.new()
 	cam_yaw.add_child(cam_pitch)
 	cam = Camera3D.new()
-	cam.position = Vector3(CAM_SHOULDER, CAM_UP, cam_dist)  # over the right shoulder, behind (local +Z = back)
+	cam.position = cam_offset()  # over the right shoulder, behind (local +Z = back)
 	cam.fov = fov_base
 	cam.near = 0.08
 	cam.current = true
@@ -203,8 +212,16 @@ func _unhandled_input(event: InputEvent) -> void:
 	if bot_mode or not alive:
 		return
 	if event is InputEventMouseMotion and Input.get_mouse_mode() == Input.MOUSE_MODE_CAPTURED:
-		yaw -= event.relative.x * 0.0022
-		pitch = clampf(pitch - event.relative.y * 0.0022, -1.25, 0.9)
+		var d := mouse_turn(event)
+		yaw -= d.x
+		pitch = clampf(pitch - d.y, -1.25, 0.9)
+
+# round 4 (spec SIDE A 1d, QA 2/3 S2): turn from the mouse's physical motion (screen_relative), not the
+# stretched canvas delta (relative), so the same hand movement turns the same angle in any window size.
+# 0.0022 rad per physical pixel = round 3's rate at a 1920x1080 window (the fixed, halved rate is kept).
+const MOUSE_RAD_PER_PX := 0.0022
+static func mouse_turn(e: InputEventMouseMotion) -> Vector2:
+	return e.screen_relative * MOUSE_RAD_PER_PX
 
 func in_combat() -> bool:
 	return _combat_t < OOC_SPRINT_DELAY
@@ -386,18 +403,40 @@ func _physics_process(delta: float) -> void:
 			if Input.is_action_just_pressed("item_%d" % (k+1)):
 				use_active(k)
 
+func cam_offset() -> Vector3:
+	return Vector3(CAM_SHOULDER, CAM_UP + CAM_UP_PER_RAD * maxf(pitch, 0.0), cam_dist)
+
 func _resolve_cam_collision() -> void:
 	var from := cam_pitch.global_position
-	var desired := cam_pitch.to_global(Vector3(CAM_SHOULDER, CAM_UP, cam_dist))
+	var off := cam_offset()
+	var desired := cam_pitch.to_global(off)
 	var sp := get_world_3d().direct_space_state
 	var q := PhysicsRayQueryParameters3D.create(from, desired, WORLD)
 	var hit := sp.intersect_ray(q)
 	if hit:
 		var d := from.distance_to(hit.position) - 0.25
-		var t := clampf(d / from.distance_to(desired), 0.2, 1.0)
-		cam.position = Vector3(CAM_SHOULDER * t, CAM_UP, cam_dist * t)
+		# round 4 (QA 2/3 S2): never closer than CAM_MIN_HEAD to the head (round 3 allowed 0.2 x = 0.33 m: the
+		# camera sat on the hood); a wall nearer than that is seen from inside (its back faces are culled)
+		var t_min := clampf(CAM_MIN_HEAD / off.length(), 0.2, 1.0)
+		var t := clampf(d / from.distance_to(desired), t_min, 1.0)
+		cam.position = Vector3(off.x * t, off.y, off.z * t)
 	else:
-		cam.position = Vector3(CAM_SHOULDER, CAM_UP, cam_dist)
+		cam.position = off
+	_set_hero_fade(cam.global_position.distance_to(from) < CAM_FADE_HEAD)
+
+# hero at 30 % when the camera is very close (per-instance transparency works for every material incl. shaders)
+func _set_hero_fade(on: bool) -> void:
+	if on == _faded or model == null:
+		return
+	_faded = on
+	if _fade_meshes.is_empty() or not is_instance_valid(_fade_meshes[0]):
+		_fade_meshes = model.find_children("*", "GeometryInstance3D", true, false)
+	for g in _fade_meshes:
+		if is_instance_valid(g):
+			(g as GeometryInstance3D).transparency = 0.7 if on else 0.0
+
+func hero_faded() -> bool:
+	return _faded
 
 func start_reload() -> void:
 	if _reloading or ammo == gun_mag:
@@ -501,39 +540,56 @@ func _tracer(a: Vector3, b: Vector3, _c: Color) -> void:
 		tr.setup(a, b, Color("#FFB04A"), Color("#FF5A1E"), cam)
 	_muzzle_flash(a, Color("#3FA9FF") if hero_id == "sable" else Color("#FF8A2A"))
 
-static var _flash_tex: GradientTexture2D = null
+static var _flash_tex: ImageTexture = null
+
+# round 4 (spec SIDE A 1c): a 4-point star 0.35 m, hero colour at HDR energy 4 (blooms), 0.07 s.
+# Real game: a muzzle flare on nearly every firing frame (IGN_FhJDzbVRSgE @ 2:40). The light stays as in round 3.
+const FLASH_SIZE := 0.35
+const FLASH_TIME := 0.07
+const FLASH_ENERGY := 4.0
+static var flashes_live := 0
+
+static func _star_tex() -> ImageTexture:
+	var n := 64
+	var img := Image.create(n, n, false, Image.FORMAT_RGBA8)
+	for y in n:
+		for x in n:
+			var u := (x + 0.5) / n * 2.0 - 1.0
+			var v := (y + 0.5) / n * 2.0 - 1.0
+			var r := sqrt(u * u + v * v)
+			# two crossed thin rays + a round core, fading to 0 at the edge
+			var ray := maxf(exp(-absf(v) * 22.0) * (1.0 - absf(u)), exp(-absf(u) * 22.0) * (1.0 - absf(v)))
+			var core := clampf(1.0 - r / 0.38, 0.0, 1.0)
+			var a := clampf(maxf(ray, core * core), 0.0, 1.0)
+			img.set_pixel(x, y, Color(1, 1, 1, a))
+	return ImageTexture.create_from_image(img)
 
 func _muzzle_flash(at: Vector3, c: Color) -> void:
 	if _flash_tex == null:
-		var g := Gradient.new()
-		g.set_color(0, Color(1, 1, 1, 1))
-		g.set_color(1, Color(1, 1, 1, 0))
-		g.add_point(0.35, Color(1, 0.95, 0.8, 0.8))
-		_flash_tex = GradientTexture2D.new()
-		_flash_tex.gradient = g
-		_flash_tex.fill = GradientTexture2D.FILL_RADIAL
-		_flash_tex.fill_from = Vector2(0.5, 0.5)
-		_flash_tex.fill_to = Vector2(0.5, 0.0)
-		_flash_tex.width = 64
-		_flash_tex.height = 64
+		_flash_tex = _star_tex()
 	var fl := MeshInstance3D.new()
 	var q := QuadMesh.new()
-	q.size = Vector2(0.30, 0.30)
+	q.size = Vector2(FLASH_SIZE, FLASH_SIZE)
 	fl.mesh = q
+	fl.name = "MuzzleFlash"
 	fl.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var m := StandardMaterial3D.new()
 	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	m.albedo_texture = _flash_tex
-	m.albedo_color = c.lerp(Color(1, 1, 1), 0.2)
+	var hc := c.lerp(Color(1, 1, 1), 0.25)
+	m.albedo_color = Color(hc.r * FLASH_ENERGY, hc.g * FLASH_ENERGY, hc.b * FLASH_ENERGY, 1.0)
 	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
 	m.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	m.no_depth_test = false
 	fl.material_override = m
 	get_tree().current_scene.add_child(fl)
 	fl.global_position = at
-	fl.rotation.z = randf() * TAU
-	var tw := create_tween()
-	tw.tween_property(m, "albedo_color:a", 0.0, 0.05)
+	fl.rotation.z = fposmod(at.x * 7.13 + at.z * 3.71, TAU)   # no RNG draw: Data.rng stays as in round 3 (demo repeats)
+	flashes_live += 1
+	fl.tree_exiting.connect(func(): flashes_live = maxi(flashes_live - 1, 0))
+	var tw := fl.create_tween()
+	tw.tween_property(m, "albedo_color:a", 0.0, FLASH_TIME).set_ease(Tween.EASE_IN)
 	tw.tween_callback(fl.queue_free)
 
 func _spark(_p: Vector3) -> void:

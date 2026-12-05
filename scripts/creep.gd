@@ -5,6 +5,8 @@ class_name Creep
 
 const WORLD := 1
 const UNIT := 2
+const PUSH_R := 1.2       # round 4: push-apart radius from heroes (m)
+const PUSH_SPEED := 6.0   # m/s at contact, falling to 0 at PUSH_R
 
 var team := 0
 var ranged := false
@@ -48,20 +50,18 @@ func _ready() -> void:
 	cap.radius = 0.4; cap.height = 1.3
 	cs.shape = cap; cs.position.y = 0.65
 	add_child(cs)
-	var c := Data.team_color(team)
 	_model = CharModel.new()
 	add_child(_model)
-	# round 3 (spec MAIN 1): grunts lose the heroes' colours (muted team blue/red) and stand 0.85x a hero
-	# (Real game: troopers are smaller than heroes and read by a duller team tint)
-	var gc := Color("#3E6FA8") if team == Data.BLUE else Color("#A8443E")
+	# round 4 (spec SIDE A 1b): dark cloth + iron helmet/plates + ONE team-coloured visor light, 0.85x a hero;
+	# jungle creatures hunched moss-green with two yellow eyes (scripts/char_model.gd build_grunt / build_jungle).
+	# Real game: small dark lane units, one glowing team-colour light each (IGN_FhJDzbVRSgE @ 3:00).
 	var sc := 1.05 if neutral else 0.85
 	if neutral:
-		_model.build(Color(0.45, 0.4, 0.3), c, c, sc, ranged, 0.4)
+		_model.build_jungle(sc)
 	else:
-		_model.build(gc, gc.darkened(0.4), gc.lightened(0.15), sc, ranged, 0.4)
+		_model.build_grunt(team, sc, ranged)
 	if neutral:
 		home = global_position
-		_model.style = "zombie"
 	_build_bar()
 
 func _build_bar() -> void:
@@ -107,6 +107,19 @@ func _physics_process(delta: float) -> void:
 	else:
 		velocity.x = move_toward(velocity.x, 0, 30*delta)
 		velocity.z = move_toward(velocity.z, 0, 30*delta)
+	# round 4 (spec SIDE A 1b): never stand inside a hero (V7 t=55 had an ally grunt inside the player):
+	# a soft push-apart inside 1.2 m of any hero (grunts do not collide with units)
+	if not neutral:
+		for h in get_tree().get_nodes_in_group("hero"):
+			if not is_instance_valid(h) or h.get("alive") == false: continue
+			var away: Vector3 = global_position - h.global_position
+			away.y = 0.0
+			var l := away.length()
+			if l < PUSH_R:
+				var dirp := away / l if l > 0.01 else Vector3(1, 0, 0)
+				var k := (PUSH_R - l) / PUSH_R
+				velocity.x += dirp.x * PUSH_SPEED * k
+				velocity.z += dirp.z * PUSH_SPEED * k
 	if not is_on_floor():
 		velocity.y -= 24 * delta
 	else:
