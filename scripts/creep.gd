@@ -161,6 +161,8 @@ func _attack(tgt) -> void:
 		get_tree().current_scene.add_child(proj)
 		var muzzle := global_position + Vector3(0,1.0,0)
 		proj.setup(muzzle, (tgt.global_position + Vector3(0,0.8,0) - muzzle).normalized(), team, atk_dmg, 24.0, Data.team_color(team).lightened(0.2), false)
+		# round 4 (spec SIDE A 1c): a 3 m streak at 60 % width in the team colour (visual only)
+		preload("res://scripts/tracer.gd").shoot(self, muzzle, tgt.global_position + Vector3(0,0.8,0), Data.team_color(team).lightened(0.4), Data.team_color(team), 3.0, 0.6)
 		Audio.play_at("creep_shot", global_position, -16.0)
 	else:
 		if tgt.has_method("take_damage"):
