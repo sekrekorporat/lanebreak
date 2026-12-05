@@ -372,7 +372,7 @@ func update(delta: float) -> void:
 	var mt: float = main.match_time
 	h.clock.text = "%d:%02d" % [int(mt) / 60, int(mt) % 60]
 	h.score_b.text = str(main.team_kills[0]); h.score_r.text = str(main.team_kills[1])
-	h.hptext.text = "%d / %d" % [int(ceil(player.hp)), int(player.max_hp)]
+	h.hptext.text = "%d / %d" % [maxi(0, int(ceil(player.hp))), int(player.max_hp)]
 	var k := Data.hero(player.hero_id)
 	h.hero.text = "%s · %s" % [k.name.to_upper(), k.gun_name]
 	var nxt := ""
