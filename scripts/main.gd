@@ -29,6 +29,8 @@ var selftest := false
 var safe_gfx := false
 var net_mode := ""        # "", "host", "join"
 var demo_t := 0.0
+var qa_view := ""
+var _qa_done := false
 var demo_phase := 0
 var _last_log := 0.0
 var _shots: Array = []        # --shots=2,5.5,9  (demo times to save PNGs, for look checks)
@@ -62,6 +64,7 @@ func _ready() -> void:
 				_shots.append(ct); ct += 1.0 / cf
 			_shot_mode = true; _clip_mode = true
 		if a.begins_with("--demo-end="): demo_end = float(a.substr(11))
+		if a.begins_with("--qa="): qa_view = a.substr(5)   # --qa=shop: the demo opens the shop at 1.5 s and keeps it open (fixed shop view)
 	_build_world()
 	_build_overlay()
 	hud = GameHUD.new()
@@ -654,6 +657,9 @@ func _demo_step(delta: float) -> void:
 	if _demo_wall0 < 0:
 		_demo_wall0 = Time.get_ticks_msec()
 	demo_t += delta
+	if qa_view == "shop" and not _qa_done and demo_t > 1.5:
+		_qa_done = true
+		hud.open_shop()
 	if _shot_mode:
 		# software GL under xvfb renders ~0.3 fps: only draw the few frames right before each shot
 		RenderingServer.render_loop_enabled = not _shots.is_empty() and demo_t >= float(_shots[0]) - 0.15
