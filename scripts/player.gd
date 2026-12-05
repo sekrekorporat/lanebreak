@@ -203,8 +203,16 @@ func _unhandled_input(event: InputEvent) -> void:
 	if bot_mode or not alive:
 		return
 	if event is InputEventMouseMotion and Input.get_mouse_mode() == Input.MOUSE_MODE_CAPTURED:
-		yaw -= event.relative.x * 0.0022
-		pitch = clampf(pitch - event.relative.y * 0.0022, -1.25, 0.9)
+		var d := mouse_turn(event)
+		yaw -= d.x
+		pitch = clampf(pitch - d.y, -1.25, 0.9)
+
+# round 4 (spec SIDE A 1d, QA 2/3 S2): turn from the mouse's physical motion (screen_relative), not the
+# stretched canvas delta (relative), so the same hand movement turns the same angle in any window size.
+# 0.0022 rad per physical pixel = round 3's rate at a 1920x1080 window (the fixed, halved rate is kept).
+const MOUSE_RAD_PER_PX := 0.0022
+static func mouse_turn(e: InputEventMouseMotion) -> Vector2:
+	return e.screen_relative * MOUSE_RAD_PER_PX
 
 func in_combat() -> bool:
 	return _combat_t < OOC_SPRINT_DELAY
@@ -501,39 +509,56 @@ func _tracer(a: Vector3, b: Vector3, _c: Color) -> void:
 		tr.setup(a, b, Color("#FFB04A"), Color("#FF5A1E"), cam)
 	_muzzle_flash(a, Color("#3FA9FF") if hero_id == "sable" else Color("#FF8A2A"))
 
-static var _flash_tex: GradientTexture2D = null
+static var _flash_tex: ImageTexture = null
+
+# round 4 (spec SIDE A 1c): a 4-point star 0.35 m, hero colour at HDR energy 4 (blooms), 0.07 s.
+# Real game: a muzzle flare on nearly every firing frame (IGN_FhJDzbVRSgE @ 2:40). The light stays as in round 3.
+const FLASH_SIZE := 0.35
+const FLASH_TIME := 0.07
+const FLASH_ENERGY := 4.0
+static var flashes_live := 0
+
+static func _star_tex() -> ImageTexture:
+	var n := 64
+	var img := Image.create(n, n, false, Image.FORMAT_RGBA8)
+	for y in n:
+		for x in n:
+			var u := (x + 0.5) / n * 2.0 - 1.0
+			var v := (y + 0.5) / n * 2.0 - 1.0
+			var r := sqrt(u * u + v * v)
+			# two crossed thin rays + a round core, fading to 0 at the edge
+			var ray := maxf(exp(-absf(v) * 22.0) * (1.0 - absf(u)), exp(-absf(u) * 22.0) * (1.0 - absf(v)))
+			var core := clampf(1.0 - r / 0.38, 0.0, 1.0)
+			var a := clampf(maxf(ray, core * core), 0.0, 1.0)
+			img.set_pixel(x, y, Color(1, 1, 1, a))
+	return ImageTexture.create_from_image(img)
 
 func _muzzle_flash(at: Vector3, c: Color) -> void:
 	if _flash_tex == null:
-		var g := Gradient.new()
-		g.set_color(0, Color(1, 1, 1, 1))
-		g.set_color(1, Color(1, 1, 1, 0))
-		g.add_point(0.35, Color(1, 0.95, 0.8, 0.8))
-		_flash_tex = GradientTexture2D.new()
-		_flash_tex.gradient = g
-		_flash_tex.fill = GradientTexture2D.FILL_RADIAL
-		_flash_tex.fill_from = Vector2(0.5, 0.5)
-		_flash_tex.fill_to = Vector2(0.5, 0.0)
-		_flash_tex.width = 64
-		_flash_tex.height = 64
+		_flash_tex = _star_tex()
 	var fl := MeshInstance3D.new()
 	var q := QuadMesh.new()
-	q.size = Vector2(0.30, 0.30)
+	q.size = Vector2(FLASH_SIZE, FLASH_SIZE)
 	fl.mesh = q
+	fl.name = "MuzzleFlash"
 	fl.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var m := StandardMaterial3D.new()
 	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	m.albedo_texture = _flash_tex
-	m.albedo_color = c.lerp(Color(1, 1, 1), 0.2)
+	var hc := c.lerp(Color(1, 1, 1), 0.25)
+	m.albedo_color = Color(hc.r * FLASH_ENERGY, hc.g * FLASH_ENERGY, hc.b * FLASH_ENERGY, 1.0)
 	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
 	m.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	m.no_depth_test = false
 	fl.material_override = m
 	get_tree().current_scene.add_child(fl)
 	fl.global_position = at
-	fl.rotation.z = randf() * TAU
-	var tw := create_tween()
-	tw.tween_property(m, "albedo_color:a", 0.0, 0.05)
+	fl.rotation.z = fposmod(at.x * 7.13 + at.z * 3.71, TAU)   # no RNG draw: Data.rng stays as in round 3 (demo repeats)
+	flashes_live += 1
+	fl.tree_exiting.connect(func(): flashes_live = maxi(flashes_live - 1, 0))
+	var tw := fl.create_tween()
+	tw.tween_property(m, "albedo_color:a", 0.0, FLASH_TIME).set_ease(Tween.EASE_IN)
 	tw.tween_callback(fl.queue_free)
 
 func _spark(_p: Vector3) -> void:

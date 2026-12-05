@@ -342,11 +342,106 @@ func _q_outfit(path: String, parts: Array, L: Dictionary) -> void:
 			if src is BaseMaterial3D:
 				var d := (src as BaseMaterial3D).duplicate() as BaseMaterial3D
 				d.albedo_color = tint.lightened(0.25)
+				if hit in ["Body", "Head_Hood"]:
+					# round 4 (spec SIDE A 1a): the Ranger atlas has pale grey-white patches inside the coat islands; tinted
+					# they showed as a ~120x85 px salmon patch on Vess's back (V2/V4/V5/V7). Coat + hood are now one flat
+					# colour = the tint x the atlas' mean coat-cloth colour (linear), so the coat reads exactly as before
+					# minus the patches; folds stay from the normal + ORM maps.
+					d.albedo_texture = null
+					d.albedo_color = coat_flat(tint)
 				d.rim_enabled = true; d.rim = 0.3; d.rim_tint = 0.6
 				d.grow = true; d.grow_amount = 0.02 if hit != "Head_Hood" else 0.03   # outfits fit a slimmer base than the hero body
 				m.set_surface_override_material(si, d)
 		skel.add_child(m); m.transform = Transform3D.IDENTITY; m.skeleton = NodePath("..")
 	q.free()
+
+# --- lane grunts + jungle creatures (round 4, spec SIDE A 1b) ------------------------------------------
+# Real game: lane units are small, dark-bodied and carry ONE bright team-coloured light (IGN_FhJDzbVRSgE @ 3:00).
+# Ours (own design): dark cloth body, a round iron helmet with a glowing visor slit in the team colour, two iron
+# shoulder plates, a short rifle for ranged ones. Jungle creatures: hunched, moss-green, two yellow eyes.
+const GRUNT_CLOTH := Color("#2B2F38")
+const GRUNT_IRON := Color("#3A3F4A")
+const GRUNT_LIGHT := {0: Color("#4FB3FF"), 1: Color("#FF6658")}   # Data.BLUE / Data.RED
+const MOSS := Color("#5C6B3A")
+const EYE_YELLOW := Color("#E6C84F")
+var parts := {}   # name -> Node3D (selftest: "Helmet", "PlateL", "PlateR", "TeamLight", "EyeL", "EyeR")
+
+func _mat(c: Color, metal := 0.0, rough := 0.8) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new(); m.albedo_color = c; m.metallic = metal; m.roughness = rough
+	return m
+
+func _glow(c: Color, energy: float) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new(); m.albedo_color = c; m.emission_enabled = true; m.emission = c
+	m.emission_energy_multiplier = energy; m.roughness = 0.4
+	return m
+
+func _no_glow() -> void:
+	if mesh == null: return
+	for si in mesh.mesh.get_surface_count():
+		var m := mesh.get_surface_override_material(si) as StandardMaterial3D
+		if m:
+			m.emission_enabled = false; m.rim = 0.15
+	if gun:
+		for c in gun.get_children():
+			var mi := c as MeshInstance3D
+			if mi and mi.material_override is StandardMaterial3D:
+				(mi.material_override as StandardMaterial3D).emission_enabled = false
+				(mi.material_override as StandardMaterial3D).albedo_color = Color(0.13, 0.13, 0.15)
+
+func _part(nm: String, bone: String, m: Mesh, mat: Material, off: Vector3, rot := Vector3.ZERO) -> void:
+	var mi := MeshInstance3D.new(); mi.name = nm; mi.mesh = m; mi.material_override = mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF if mat is StandardMaterial3D and (mat as StandardMaterial3D).emission_enabled else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	_attach_rest(bone, mi, off, rot)
+	if mi.is_inside_tree() or mi.get_parent() != null:
+		parts[nm] = mi
+
+func build_grunt(team: int, sc: float, ranged: bool) -> void:
+	build(GRUNT_CLOTH, GRUNT_CLOTH.darkened(0.25), Color(0, 0, 0), sc, ranged, 0.4)
+	_no_glow()
+	if skel == null: return
+	var head := skel.get_bone_global_rest(skel.find_bone("Head")).origin if skel.find_bone("Head") >= 0 else Vector3(0, 1.57, 0)
+	var iron := _mat(GRUNT_IRON, 0.6, 0.45)
+	var dome := SphereMesh.new(); dome.radius = 0.14; dome.height = 0.15; dome.is_hemisphere = true
+	dome.radial_segments = 14; dome.rings = 5
+	_part("Helmet", "Head", dome, iron, Vector3(0, 0.115, 0.0))
+	var brim := CylinderMesh.new(); brim.top_radius = 0.155; brim.bottom_radius = 0.16; brim.height = 0.03; brim.radial_segments = 14
+	_part("Brim", "Head", brim, iron, Vector3(0, 0.105, 0.0))
+	# the ONE team light: a visor slit across the face (0.16 x 0.05 m)
+	var vis := BoxMesh.new(); vis.size = Vector3(0.16, 0.05, 0.04)
+	_part("TeamLight", "Head", vis, _glow(GRUNT_LIGHT.get(team, Color.WHITE), 1.5), Vector3(0, 0.085, 0.115))
+	var pl := BoxMesh.new(); pl.size = Vector3(0.17, 0.05, 0.19)
+	_part("PlateL", "upperarm_l", pl, iron, Vector3(0.03, 0.07, 0.0), Vector3(0, 0, -18))
+	_part("PlateR", "upperarm_r", pl, iron, Vector3(-0.03, 0.07, 0.0), Vector3(0, 0, 18))
+
+func build_jungle(sc: float) -> void:
+	build(MOSS, MOSS.darkened(0.35), Color(0, 0, 0), sc, false, 0.4)
+	_no_glow()
+	style = "zombie"
+	if skel == null: return
+	var eye := SphereMesh.new(); eye.radius = 0.028; eye.height = 0.056; eye.radial_segments = 8; eye.rings = 4
+	var em := _glow(EYE_YELLOW, 2.0)
+	_part("EyeL", "Head", eye, em, Vector3(0.045, 0.085, 0.105))
+	_part("EyeR", "Head", eye, em, Vector3(-0.045, 0.085, 0.105))
+
+# selftest helper: names of the visual parts a grunt carries, and how many team-coloured lights it shows
+func grunt_report() -> Dictionary:
+	var lights := 0
+	for c in find_children("*", "MeshInstance3D", true, false):
+		var mi := c as MeshInstance3D
+		var m := mi.material_override as StandardMaterial3D
+		if m and m.emission_enabled and m.emission_energy_multiplier >= 1.0: lights += 1
+	if mesh:
+		for si in mesh.mesh.get_surface_count():
+			var m2 := mesh.get_surface_override_material(si) as StandardMaterial3D
+			if m2 and m2.emission_enabled and m2.emission != Color(0, 0, 0): lights += 1
+	return {"parts": parts.keys(), "lights": lights}
+
+# mean colour (linear) of the green coat-cloth pixels of T_Ranger_BaseColor.png (44 % of the atlas), measured 5 Dec
+const COAT_TEX_LIN := Color(0.0195, 0.0482, 0.0095)
+const COAT_GAIN := 1.0
+static func coat_flat(tint: Color) -> Color:
+	var l := tint.lightened(0.25).srgb_to_linear()
+	return Color(l.r * COAT_TEX_LIN.r, l.g * COAT_TEX_LIN.g, l.b * COAT_TEX_LIN.b).linear_to_srgb() * COAT_GAIN
 
 func _local_xf(m: Node, root: Node) -> Transform3D:
 	var xf := Transform3D.IDENTITY
