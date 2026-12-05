@@ -1,7 +1,8 @@
 # HANDOFF (top = newest)
 
 ## Round 5 (BUILDER 5 MAIN = job 0d67 + SIDE BUILDER a = job b98c, 6 Dec 2026) → v1.5
-- State: **master cd31fd4** (merge of side/05a READY at minute 65). Selftest 55/55, ruler 37/37 (+ tower beam to
+- State: **master ee400c7** = code cd31fd4 (merge of side/05a READY at minute 65) + side/05a's 2 late fx commits
+  (Ashward shell no longer washes V4 white), merged at minute 80. Selftest 55/55, ruler 37/37 (+ tower beam to
   damage 0.00 s), `--demo --hudcheck` PASS, 900 s demo (two identical runs): `[pace]` first enemy Bulwark 3:33 PASS, 2 Colossi down, Hollow bot deaths
   11/11 (band 1–10, miss), 1 `[stuck]` (miss), `[follow]` 12:00 FAIL. Release v1.5 (Linux + Windows x86_64, built not
   launched on ARM) is made by the heavy-queue ticket `lb-build05` (/work/deadlock/loop/iter_05/final.sh: fixed views,
