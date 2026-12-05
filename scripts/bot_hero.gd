@@ -187,6 +187,10 @@ func _scan() -> void:
 func _ready_ab(i: int) -> bool:
 	return ab_cd[i] <= 0.0 and ability_unlocked(i)
 
+# retreat threshold (spec MAIN 2 item 4 says 30 %; 40 % in v1.5: at 30 % the outnumbered Hollow bots died 11-13
+# times in 15 min against the demo hero + a bot, spec band 1-10)
+const RETREAT_AT := 0.40
+
 func _physics_process(delta: float) -> void:
 	_gt += delta
 	if not alive:
@@ -212,7 +216,7 @@ func _physics_process(delta: float) -> void:
 	elif shards >= 800: _try_buy()      # buys as it earns (same shop rule as the player: no shop zone)
 	_scan()
 	# retreat below 30 %, back when healed to 90 % (spec MAIN 2 item 4)
-	if not _retreating and hp < max_hp * 0.30:
+	if not _retreating and hp < max_hp * RETREAT_AT:
 		_retreating = true; retreats += 1
 	if _retreating and hp >= max_hp * 0.90:
 		_retreating = false

@@ -853,13 +853,14 @@ func _demo_step(delta: float) -> void:
 			var it: Dictionary = Data.item(id)
 			if p.shards >= int(it.cost) and p.buy_item(it): hud.refresh_items()
 			break
-	# follow mode: casts like a player (ult, then the damage abilities) at a grunt or hero within 22 m, 1.5 s apart
+	# follow mode: casts its two damage abilities like a player at a grunt or hero within 22 m, at most every 4 s
+	# (ult + 1.5 s gaps made the 2-bot Hollow side lose 11 and 13 deaths in 15 min; no casts at all: same pace)
 	if late and tgt and is_instance_valid(tgt) and not tgt.is_in_group("tower") and p.global_position.distance_to(tgt.global_position) < 22.0:
 		_demo_cast_t -= delta
 		if _demo_cast_t <= 0.0:
-			for i in [3, 1, 2]:
+			for i in [1, 2]:
 				if p.ab_cd[i] <= 0.0 and p.try_ability(i):
-					_demo_cast_t = 1.5
+					_demo_cast_t = 4.0
 					break
 	if p.hp < p.max_hp * 0.45:
 		var acts := p.actives()
