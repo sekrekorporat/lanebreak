@@ -133,6 +133,13 @@ func _physics_process(delta: float) -> void:
 		if hs > 0.3: look_at_flat(global_position + Vector3(velocity.x, 0, velocity.z))
 		_model.locomotion(hs, true, false, 99.0, not moving)
 
+# round 5 Interface 3: faded by the player camera when standing between it and the hero (char_model.gd)
+func set_fade(a: float) -> void:
+	if _model: _model.set_fade(a)
+
+func fade_alpha() -> float:
+	return _model.fade_alpha() if _model else 1.0
+
 func look_at_flat(p: Vector3) -> void:
 	var f := p - global_position
 	f.y = 0

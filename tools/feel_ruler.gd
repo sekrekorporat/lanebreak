@@ -215,8 +215,62 @@ func run(main: Node) -> int:
 	tgt.queue_free()
 	_line("tracer/flash on screen while firing at 20 m", 100.0 * seen / maxf(frames, 1), 80.0, 100.0, "%", "[frames] IGN_FhJDzbVRSgE @ 2:40/3:00: streak or flare in nearly every firing frame")
 	_line("tracer core width at 60 m (720p)", TR.px_at(60.0, p.fov_base), 3.0, 8.0, "px", "[frames] IGN @ 3:00 streak ~6 px at 1080p; spec >= 3 px at any range")
+	await fx_lines()
 	print("[ruler] RESULT %d/%d pass" % [lines.size() - fails, lines.size()])
 	return 0 if fails == 0 else 1
+
+# --- round 5 (spec SIDE A 1b): every ability is SEEN. A caster stands 12 m in front of the play camera and casts
+# sideways (across the view); per frame the screen box of the effect's parts (each part's AABB unprojected through the
+# play camera, only parts at >= 20 % opacity, clipped to the frame) must cover >= 3 % of the frame for >= 0.4 s.
+# Real game: casts fill 10-15 % of the frame (iter_05/visual/ability_brief.jpg). The caster is a plain node (the bot
+# path: Cinderbloom flies its own visual ember; the player's real projectile does the same with hit()).
+func fx_lines() -> void:
+	var FX = load("res://scripts/ability_fx.gd")
+	var cam: Camera3D = p.cam
+	p.set_look(0.0, 0.0)
+	await _phys(2)
+	var fwd: Vector3 = -cam.global_basis.z; fwd.y = 0.0; fwd = fwd.normalized()
+	var right := fwd.cross(Vector3.UP).normalized()
+	var vs: Vector2 = cam.get_viewport().get_visible_rect().size
+	for id in FX.IDS:
+		var c := Node3D.new()
+		m.add_child(c)
+		var g := Vector3(cam.global_position.x, p.global_position.y, cam.global_position.z) + fwd * 12.0
+		c.global_position = g
+		c.look_at(g + right, Vector3.UP)
+		var col: Color = Data.hero("sable" if id in ["arcstep", "chainspark", "capacitor", "thunderhead"] else "vess").color
+		var from := g; var to := g
+		match id:
+			"emberdash": to = g + right * 9.0
+			"cinderbloom": from = g + Vector3(0, 1.4, 0); to = g + right * 8.0
+			"arcstep": from = g + Vector3(0, 1.0, 0); to = g + right * 9.0 + Vector3(0, 1.0, 0)
+			"chainspark": from = g + Vector3(0, 1.4, 0); to = g + right * 8.0 + Vector3(0, 1.0, 0)
+		FX.cast(id, c, from, to, col)
+		var over := 0
+		var best := 0.0
+		for f in 150:
+			await get_tree().process_frame
+			var lo := Vector2(1e9, 1e9); var hi := Vector2(-1e9, -1e9); var any := false
+			for part in FX.FxPart.live_parts():
+				if part.fx_id != id or not part.visible or part.cur_alpha < 0.2: continue
+				var bb: AABB = part.global_transform * part.get_aabb()
+				for k in 8:
+					var q: Vector3 = bb.get_endpoint(k)
+					if cam.is_position_behind(q): continue
+					var sp: Vector2 = cam.unproject_position(q)
+					lo = lo.min(sp); hi = hi.max(sp); any = true
+			if not any: continue
+			lo = lo.clamp(Vector2.ZERO, vs); hi = hi.clamp(Vector2.ZERO, vs)
+			var frac := maxf(hi.x - lo.x, 0.0) * maxf(hi.y - lo.y, 0.0) / (vs.x * vs.y)
+			best = maxf(best, frac)
+			if frac >= 0.03: over += 1
+		var secs := over / 60.0
+		print("[fx] %-12s max %.1f %% of the frame, >= 3 %% for %.2f s" % [id, best * 100.0, secs])
+		_line("fx %s: screen box >= 3 %% (12 m)" % id, secs, 0.4, 99.0, "s", "[spec 05 SIDE A 1b] max %.1f %% of the frame; reference casts 10-15 %%" % (best * 100.0))
+		for part in FX.FxPart.live_parts():
+			if part.fx_id == id: part.queue_free()
+		c.queue_free()
+		await _phys(2)
 
 # hood top (rendered head top) to the belt (0.63 of the model height above the feet), px of a 720-line frame
 func belt_px(pl: Node) -> float:
@@ -333,4 +387,97 @@ func side04a(main: Node) -> Array:
 	var w60: float = TR.px_at(60.0, pl.fov_base)
 	var w5: float = TR.px_at(5.0, pl.fov_base)
 	out.append(["tracer core >= 3 px at 5 m and 60 m (%.1f / %.1f px at 720p)" % [w5, w60], w5 >= 3.0 and w60 >= 3.0])
+	return out
+
+
+# ---- round 5 SIDE A checks for the selftest (main.gd calls this once; returns [[name, ok], ...]) ----
+func side05a(main: Node) -> Array:
+	var out: Array = []
+	var tree: SceneTree = main.get_tree()
+	var pl: Node = main.player
+	# SIDE A 2 item 1: ability unlocks at 0/400/900/1800 shards earned after the start grant (Interface 2)
+	var keep_all: bool = pl.unlock_all
+	var keep_earned: int = pl.shards_earned
+	var keep_cd: float = pl.ab_cd[1]
+	pl.unlock_all = false
+	pl.shards_earned = Data.SHARD_START + 100
+	pl.ab_cd[1] = 0.0
+	var a0: bool = pl.ability_unlocked(0)
+	var l1: bool = pl.ability_unlocked(1)
+	var tried: bool = pl.try_ability(1)
+	var cd_left: float = pl.ab_cd[1]
+	pl.shards_earned = Data.SHARD_START + 400
+	var u1: bool = pl.ability_unlocked(1)
+	var l2: bool = pl.ability_unlocked(2)
+	pl.shards_earned = Data.SHARD_START + 1800
+	var u3: bool = pl.ability_unlocked(3)
+	pl.unlock_all = keep_all
+	pl.shards_earned = keep_earned
+	pl.ab_cd[1] = keep_cd
+	out.append(["ability unlocks: at +100 shards 1 open / 2 locked (cast refused %s, no cooldown %s); +400 opens 2 (%s), 3 still locked (%s); +1800 opens 4 (%s)" % [str(not tried), str(cd_left == 0.0), str(u1), str(not l2), str(u3)],
+		a0 and not l1 and not tried and cd_left == 0.0 and u1 and not l2 and u3])
+	# SIDE A 1d: the old "kills went up" observer is gone; kill confirm only for the player's last hit on a hero
+	var k0: int = Audio.kill_plays
+	pl.kills += 1
+	for i in 3: await tree.process_frame
+	pl.kills -= 1
+	var observer_gone: bool = Audio.kill_plays == k0
+	var bots := tree.get_nodes_in_group("bot")
+	var c0: int = Audio.kill_confirms
+	var cases: Array = []
+	if bots.size() > 0:
+		var b: Node = bots[0]
+		var keep_alive: bool = b.alive
+		b.alive = true
+		cases.append(pl._confirm_kill(b, true) == false)       # hero hit but still alive
+		b.alive = false
+		cases.append(pl._confirm_kill(b, true) == true)        # this shot killed a hero
+		cases.append(pl._confirm_kill(b, false) == false)      # already dead before the shot
+		b.alive = keep_alive
+	var g := Creep.new()
+	g.setup(Data.RED, false, Vector3(0, 0, -1))
+	main.add_child(g)
+	g.alive = false
+	cases.append(pl._confirm_kill(g, true) == false)           # a grunt last hit: no kill confirm
+	g.queue_free()
+	var n_conf: int = Audio.kill_confirms - c0
+	out.append(["kill confirm only on the player's last hit on a hero (observer gone %s, %d/%d cases, %d confirm)" % [str(observer_gone), cases.count(true), cases.size(), n_conf],
+		observer_gone and cases.size() == 4 and not cases.has(false) and n_conf == 1])
+	# SIDE A 2 item 3 (Interface 3): a grunt between the camera and the hero fades to 25 %, and back when it leaves
+	var fg := Creep.new()
+	fg.setup(Data.BLUE, false, Vector3(0, 0, -1))
+	main.add_child(fg)
+	await tree.physics_frame
+	var cp: Vector3 = pl.cam.global_position
+	var chest: Vector3 = pl.global_position + Vector3(0, 1.2, 0)
+	fg.global_position = cp.lerp(chest, 0.5) - Vector3(0, 0.9, 0)
+	pl._fade_line(true)
+	var a_in: float = fg.fade_alpha()
+	fg.global_position = pl.global_position + (chest - cp).normalized() * 12.0
+	pl._fade_line(true)
+	var a_out: float = fg.fade_alpha()
+	fg.queue_free()
+	out.append(["camera-line fade: grunt between camera and hero at %.2f, 12 m past the hero at %.2f" % [a_in, a_out],
+		absf(a_in - 0.25) < 0.01 and absf(a_out - 1.0) < 0.01])
+	# SIDE A 2 item 4: objective sounds (tower.gd calls these after the merge) + item 7: the street ambience loop
+	Audio.obj_log.clear()
+	var tw := Node3D.new()
+	main.add_child(tw)
+	Audio.objective_charge(Vector3.ZERO)
+	Audio.objective_fell(tw, Data.RED)     # an enemy objective fell -> taken
+	Audio.objective_fell(tw, Data.BLUE)    # ours fell -> lost
+	tw.queue_free()
+	var ol: Array = Audio.obj_log.duplicate()
+	var want := ["obj_charge", "obj_fall", "obj_taken", "obj_fall", "obj_lost"]
+	var lens := []
+	for nm in ["obj_charge", "obj_fall", "obj_taken", "obj_lost"]:
+		var st = Audio._streams.get(nm)
+		lens.append(snappedf(st.get_length(), 0.01) if st else -1.0)
+	out.append(["objective sounds: %s (lengths %s s; obj_fall range %.0f m)" % [", ".join(ol), str(lens), Audio.FAR_DIST],
+		ol == want and lens[0] == 0.25 and lens[1] == 1.2 and Audio.FAR_DIST >= 120.0])
+	var amb: AudioStreamWAV = Audio.ambience.stream if Audio.ambience else null
+	var amb_len := amb.get_length() if amb else 0.0
+	var bus := AudioServer.get_bus_index("Ambience")
+	out.append(["street ambience: %.1f s loop (%s) on bus Ambience at %.0f dB" % [amb_len, "loops" if amb and amb.loop_mode == AudioStreamWAV.LOOP_FORWARD else "no loop", AudioServer.get_bus_volume_db(bus) if bus >= 0 else 0.0],
+		amb != null and amb_len >= 28.0 and amb.loop_mode == AudioStreamWAV.LOOP_FORWARD and bus >= 0 and absf(AudioServer.get_bus_volume_db(bus) + 20.0) < 0.5])
 	return out

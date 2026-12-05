@@ -65,6 +65,16 @@ func _ready() -> void:
 	_streams["respawn"] = _make(0.55, Callable(self, "_v_respawn"))
 	_streams["alert"] = _make(0.70, Callable(self, "_v_alert"))
 	_streams["item_active"] = _make(0.32, Callable(self, "_v_item_active"))
+	# round 5 (spec SIDE A 1c, SOUND 4's AUDIO 2b item 2): one own-synth voice per ability, played by
+	# scripts/ability_fx.gd (2D for the player, 3D for bots). Synthesized here at load like the other voices, so no
+	# new files need an import step (a fresh clone runs without the editor's import pass).
+	for ab in AB_VOICES:
+		_streams["ab_" + ab] = _make(AB_VOICES[ab], Callable(self, "_v_ab_" + ab))
+	# round 5 (spec SIDE A 2 item 4, AUDIO 2b item 3): objective sounds, own synth
+	_streams["obj_charge"] = _make(0.25, Callable(self, "_v_obj_charge"))
+	_streams["obj_fall"] = _make(1.2, Callable(self, "_v_obj_fall"))
+	_streams["obj_taken"] = _make(0.9, Callable(self, "_v_obj_taken"))
+	_streams["obj_lost"] = _make(1.0, Callable(self, "_v_obj_lost"))
 	_streams["dash"] = _streams["ability"]
 	_streams["slide"] = _streams["reload"]
 	_streams["zap"] = _streams["crit"]
@@ -106,6 +116,14 @@ func _ready() -> void:
 		add_child(q)
 		_pool3d.append(q)
 		_p3_t.append(-1.0)
+	_setup_ambience()
+	_far = AudioStreamPlayer3D.new()
+	_far.bus = "SFX"
+	_far.attenuation_model = AudioStreamPlayer3D.ATTENUATION_INVERSE_DISTANCE
+	_far.unit_size = 30.0        # an objective falling is heard across the map (spec: audible at 120 m)
+	_far.max_distance = FAR_DIST
+	_far.doppler_tracking = AudioStreamPlayer3D.DOPPLER_TRACKING_DISABLED
+	add_child(_far)
 	music = _music_player("res://assets/audio/music_loop.ogg")
 	music_fight = _music_player("res://assets/audio/music_fight.ogg")
 	music_fight.volume_db = -80.0
@@ -240,6 +258,7 @@ func fight_mix() -> float:
 func play(name: String, vol_db := -6.0, pitch := 1.0) -> void:
 	if not _streams.has(name):
 		return
+	if name == "kill": kill_plays += 1
 	if _audiolog: _alog("2d", name)
 	var p := _pool[_idx]
 	_idx = (_idx + 1) % _pool.size()
@@ -303,6 +322,112 @@ func play_at(name: String, pos: Vector3, vol_db := -6.0, pitch := 1.0) -> bool:
 	if _audiolog: _alog("3d", name)
 	return true
 
+# ---------------- objectives (round 5, spec SIDE A 2 item 4) ----------------
+const FAR_DIST := 160.0
+var _far: AudioStreamPlayer3D
+var obj_log: Array = []      # selftest: [name, ...] of objective sounds played
+
+# tower.gd: the 0.25 s wind-up before an objective's shot (3D, normal range)
+func objective_charge(pos: Vector3) -> void:
+	obj_log.append("obj_charge")
+	play_at("obj_charge", pos, -7.0)
+
+# tower.gd _die(): a 3D crash heard up to FAR_DIST + a UI sting: taken (an enemy objective fell) or lost (ours)
+func objective_fell(tower: Node3D, tower_team: int) -> void:
+	var pl = _player() if get_tree() else null
+	var my_team: int = Data.BLUE
+	if pl != null and pl.get("team") != null: my_team = int(pl.get("team"))
+	if _far and is_instance_valid(tower) and tower.is_inside_tree():
+		_far.stop()
+		_far.stream = _streams["obj_fall"]
+		_far.global_position = tower.global_position
+		_far.volume_db = -2.0
+		_far.play()
+		if _audiolog: _alog("3d", "obj_fall")
+	obj_log.append("obj_fall")
+	var sting := "obj_lost" if tower_team == my_team else "obj_taken"
+	obj_log.append(sting)
+	play_ui(sting, -5.0)
+
+# ---------------- street ambience (round 5, spec SIDE A 2 item 7) ----------------
+# A 30 s loop made here (own synth, 11.025 kHz is plenty for a distant bed): low traffic/wind rumble with slow swells,
+# a faint mains hum, far-off metal clinks and a few bird chirps; the last 0.6 s is crossfaded into the start so the
+# loop has no seam. Plays on its own Ambience bus at -20 dB (under the music, above silence).
+const AMB_SR := 11025
+const AMB_LEN := 30.0
+const AMB_BUS_DB := -20.0
+var ambience: AudioStreamPlayer
+
+func _setup_ambience() -> void:
+	if AudioServer.get_bus_index("Ambience") == -1:
+		AudioServer.add_bus()
+		var i := AudioServer.bus_count - 1
+		AudioServer.set_bus_name(i, "Ambience")
+		AudioServer.set_bus_send(i, "Master")
+		AudioServer.set_bus_volume_db(i, AMB_BUS_DB)
+	ambience = AudioStreamPlayer.new()
+	ambience.bus = "Ambience"
+	ambience.stream = _make_ambience()
+	add_child(ambience)
+
+func _make_ambience() -> AudioStreamWAV:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 51505          # fixed: same bed every run, never touches the gameplay RNG
+	var n := int(AMB_LEN * AMB_SR)
+	var buf := PackedFloat32Array()
+	buf.resize(n)
+	var lp1 := 0.0
+	var lp2 := 0.0
+	var clinks: Array = []
+	for k in 9: clinks.append([rng.randf_range(0.5, AMB_LEN - 1.0), rng.randf_range(900.0, 2400.0)])
+	var birds: Array = []
+	for k in 5: birds.append([rng.randf_range(1.0, AMB_LEN - 1.0), rng.randf_range(2600.0, 3800.0)])
+	var peak := 0.0
+	for i in n:
+		var t := float(i) / AMB_SR
+		var w := rng.randf_range(-1.0, 1.0)
+		lp1 += (w - lp1) * 0.02
+		lp2 += (lp1 - lp2) * 0.05
+		var swell := 0.65 + 0.35 * sin(TAU * t / 7.5) * sin(TAU * t / 3.0 + 1.3)
+		var s := lp2 * 9.0 * swell + lp1 * 0.6
+		s += sin(TAU * 50.0 * t) * 0.025 + sin(TAU * 100.0 * t) * 0.012
+		for c in clinks:
+			var dt: float = t - c[0]
+			if dt >= 0.0 and dt < 0.35:
+				s += sin(TAU * c[1] * dt) * 0.10 * exp(-dt * 14.0)
+		for b in birds:
+			var db: float = t - b[0]
+			if db >= 0.0 and db < 0.5 and fmod(db, 0.12) < 0.07:
+				s += sin(TAU * (b[1] + 900.0 * fmod(db, 0.12)) * db) * 0.035
+		buf[i] = s
+	var xf := int(0.6 * AMB_SR)
+	for i in xf:
+		var a := float(i) / xf
+		buf[i] = buf[i] * a + buf[n - xf + i] * (1.0 - a)
+	n -= xf
+	for i in n: peak = maxf(peak, absf(buf[i]))
+	var g := 0.8 / maxf(peak, 0.0001)
+	var data := PackedByteArray()
+	data.resize(n * 2)
+	for i in n: data.encode_s16(i * 2, int(clampf(buf[i] * g, -1.0, 1.0) * 32767.0))
+	var wv := AudioStreamWAV.new()
+	wv.format = AudioStreamWAV.FORMAT_16_BITS
+	wv.mix_rate = AMB_SR
+	wv.stereo = false
+	wv.data = data
+	wv.loop_mode = AudioStreamWAV.LOOP_FORWARD
+	wv.loop_begin = 0
+	wv.loop_end = n
+	return wv
+
+# Kill confirm (spec SIDE A 1d): only when the player's own shot took a hero from alive to dead (player.gd).
+var kill_confirms := 0
+var kill_plays := 0   # every "kill" sound (selftest: the old kills observer must not play it any more)
+func kill_confirm() -> void:
+	kill_confirms += 1
+	if _audiolog: _alog("2d", "kill_confirm")
+	play("kill", -4.0)
+
 func _stream_for(name: String) -> AudioStream:
 	if name == "step" and _steps.size() > 0:
 		return _steps[randi() % _steps.size()]
@@ -335,6 +460,8 @@ func _player():
 
 func _physics_process(delta: float) -> void:
 	_t += delta
+	if ambience and ambience.stream and not ambience.playing and music and music.playing:
+		ambience.play()      # the street bed starts with the match music
 	_music_tick(delta)
 	var p = _player()
 	if p == null or not is_instance_valid(p) or not p.is_inside_tree(): return
@@ -371,8 +498,9 @@ func _observe_player(p, delta: float) -> void:
 				o.step_t = 0.2
 			if hp < o.hp - 0.5:
 				hurt(o.hp - hp)
-		if kills > o.kills:
-			play("kill", -4.0)
+		# round 5 (spec SIDE A 1d): the kill sound is no longer observed from p.kills (main.gd credits the nearest
+		# hero, so it also rang for kills the player never touched); player.gd calls kill_confirm() when its own shot
+		# was the last hit on a hero.
 	o.node_id = p.get_instance_id(); o.on_floor = on_floor; o.vy = vy; o.alive = alive; o.hp = hp; o.kills = kills
 	_obs["player"] = o
 
@@ -508,3 +636,98 @@ func _v_alert(t: float, dur: float) -> float:
 func _v_item_active(t: float, dur: float) -> float:
 	var f := lerpf(440.0, 660.0, t / dur)
 	return (sin(TAU * f * t) * 0.4 + sin(TAU * f * 1.25 * t) * 0.3 + _noise() * 0.15) * _env(t, dur, 0.01, 1.1)
+
+# ---------------- ability voices (round 5, own synth) ----------------
+const AB_VOICES := {"emberdash": 0.45, "cinderbloom": 0.5, "ashward": 0.6, "pyreclaim": 0.95, "arcstep": 0.36,
+	"chainspark": 0.42, "capacitor": 0.6, "thunderhead": 1.0}
+var _ph := 0.0
+var _ph2 := 0.0
+func _sweep(t: float, f: float, sr := float(SR)) -> float:
+	if t == 0.0: _ph = 0.0
+	_ph += TAU * f / sr
+	return sin(_ph)
+func _sweep2(t: float, f: float, sr := float(SR)) -> float:
+	if t == 0.0: _ph2 = 0.0
+	_ph2 += TAU * f / sr
+	return sin(_ph2)
+
+# Emberdash: a fiery whoosh (filtered noise swelling and falling) over a low thump.
+func _v_ab_emberdash(t: float, dur: float) -> float:
+	var k := lerpf(0.05, 0.5, sin(PI * clampf(t / dur, 0.0, 1.0)))
+	var wh := _lpn(k) * sin(PI * clampf(t / dur, 0.0, 1.0)) * 1.4
+	var th := _sweep(t, lerpf(140.0, 55.0, minf(t / 0.12, 1.0))) * _env(t, 0.16, 0.003, 2.0) if t < 0.16 else 0.0
+	return wh + th * 0.8 + _noise() * 0.08 * _env(t, dur, 0.01, 3.0)
+
+# Cinderbloom: a hollow launch "thoonk" (300 -> 110 Hz) with ember crackle.
+func _v_ab_cinderbloom(t: float, dur: float) -> float:
+	var f := lerpf(300.0, 110.0, minf(t / 0.18, 1.0))
+	var body := _sweep(t, f) * _env(t, dur, 0.004, 1.6)
+	var crk := (_noise() if fmod(t * 97.0, 1.0) < 0.18 else 0.0) * 0.35 * _env(t, dur, 0.02, 1.0)
+	return body * 0.9 + crk
+
+# Ashward: a shimmering shield chord (520/780/1040 Hz) with tremolo, swelling in.
+func _v_ab_ashward(t: float, dur: float) -> float:
+	var trem := 0.7 + 0.3 * sin(TAU * 11.0 * t)
+	var ch := sin(TAU * 520.0 * t) + 0.6 * sin(TAU * 780.0 * t) + 0.4 * sin(TAU * 1040.0 * t)
+	return ch * 0.35 * trem * _env(t, dur, 0.06, 1.2) + _lpn(0.2) * 0.3 * _env(t, dur, 0.02, 2.0)
+
+# Pyreclaim: an eruption (70 -> 38 Hz boom + noise burst + a roaring tail).
+func _v_ab_pyreclaim(t: float, dur: float) -> float:
+	var boom := _sweep(t, lerpf(70.0, 38.0, minf(t / 0.4, 1.0))) * _env(t, dur, 0.004, 1.3)
+	var burst := _noise() * _env(t, 0.25, 0.002, 2.5) if t < 0.25 else 0.0
+	var roar := _lpn(0.12) * 1.6 * _env(t, dur, 0.05, 0.9)
+	return boom * 0.9 + burst * 0.5 + roar
+
+# Arc Step: a blink zap (FM chirp 1800 -> 400 Hz) with a buzz.
+func _v_ab_arcstep(t: float, dur: float) -> float:
+	var f := lerpf(1800.0, 400.0, minf(t / dur, 1.0))
+	var fm := _sweep(t, f + 300.0 * sin(TAU * 90.0 * t))
+	var bz := (1.0 if fmod(t * 120.0, 1.0) < 0.5 else -1.0) * 0.25
+	return (fm * 0.7 + bz) * _env(t, dur, 0.002, 1.5)
+
+# Chain Spark: crackling electricity: a gated 220 Hz buzz + bright noise snaps.
+func _v_ab_chainspark(t: float, dur: float) -> float:
+	var gate := 1.0 if fmod(t * 37.0 + sin(t * 61.0), 1.0) < 0.55 else 0.15
+	var bz := (1.0 if fmod(t * 220.0, 1.0) < 0.5 else -1.0) * 0.4 * gate
+	var sn := _noise() * 0.5 * (1.0 if fmod(t * 53.0, 1.0) < 0.12 else 0.2)
+	return (bz + sn) * _env(t, dur, 0.002, 1.1)
+
+# Capacitor: a charge-up whine (200 -> 1200 Hz) with a buzz underneath.
+func _v_ab_capacitor(t: float, dur: float) -> float:
+	var f := lerpf(200.0, 1200.0, pow(minf(t / dur, 1.0), 0.7))
+	var wh := _sweep(t, f) * 0.6
+	var bz := _sweep2(t, 110.0) * 0.3 * (0.6 + 0.4 * sin(TAU * 30.0 * t))
+	return (wh + bz) * _env(t, dur, 0.03, 0.6)
+
+# Thunderhead: a thunder crack (bright noise burst) rolling into a low rumble.
+func _v_ab_thunderhead(t: float, dur: float) -> float:
+	var crack := _noise() * _env(t, 0.18, 0.001, 2.0) if t < 0.18 else 0.0
+	var rumble := _lpn(0.04) * 3.0 * _env(t, dur, 0.05, 0.8) * (0.7 + 0.3 * sin(TAU * 7.0 * t))
+	return crack * 0.8 + rumble
+
+# --- objectives (round 5) ---
+# obj_charge: a rising electric whine (300 -> 900 Hz) with a hum, 0.25 s, ends right as the shot fires.
+func _v_obj_charge(t: float, dur: float) -> float:
+	var f := lerpf(300.0, 900.0, t / dur)
+	return (_sweep(t, f) * 0.6 + _sweep2(t, f * 0.5) * 0.3) * minf(t / 0.2, 1.0) * (1.0 if t < dur - 0.01 else 0.0)
+
+# obj_fall: a stone tower collapsing: a deep boom (55 -> 30 Hz), a crack, then tumbling rubble noise.
+func _v_obj_fall(t: float, dur: float) -> float:
+	var boom := _sweep(t, lerpf(55.0, 30.0, minf(t / 0.6, 1.0))) * _env(t, dur, 0.005, 1.1)
+	var crack := _noise() * _env(t, 0.12, 0.001, 2.0) if t < 0.12 else 0.0
+	var rub := _lpn(0.08) * 2.2 * _env(t, dur, 0.08, 0.8) * (0.6 + 0.4 * (1.0 if fmod(t * 13.0, 1.0) < 0.35 else 0.0))
+	return boom * 0.9 + crack * 0.6 + rub
+
+# obj_taken: a bright rising two-note brass-like sting (D5 -> A5), saw + square.
+func _v_obj_taken(t: float, dur: float) -> float:
+	var f := 587.33 if t < 0.22 else 880.0
+	var saw := 2.0 * fmod(t * f, 1.0) - 1.0
+	var sq := 1.0 if fmod(t * f * 0.5, 1.0) < 0.5 else -1.0
+	var e := _env(t, dur, 0.01, 1.2) * (0.6 if t < 0.22 else 1.0)
+	return (saw * 0.35 + sq * 0.15) * e
+
+# obj_lost: a low falling minor sting (A3 -> F3 -> D3).
+func _v_obj_lost(t: float, dur: float) -> float:
+	var f := 220.0 if t < 0.25 else (174.61 if t < 0.5 else 146.83)
+	var saw := 2.0 * fmod(t * f, 1.0) - 1.0
+	return (saw * 0.4 + sin(TAU * f * 0.5 * t) * 0.3) * _env(t, dur, 0.01, 1.0)

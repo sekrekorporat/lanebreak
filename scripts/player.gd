@@ -139,6 +139,8 @@ signal stats_changed
 signal ap_gained(n)
 
 func _ready() -> void:
+	for flag in ["--demo", "--selftest", "--ruler", "--bench", "--hudcheck"]:
+		if flag in OS.get_cmdline_user_args(): unlock_all = true
 	add_to_group("unit")
 	add_to_group("hero")
 	collision_layer = UNIT
@@ -388,6 +390,9 @@ func _physics_process(delta: float) -> void:
 			_reloading = false
 			ammo = gun_mag
 			emit_signal("stats_changed")
+	# round 5 (spec SIDE A 2 item 2, QA 4 bug 2): an empty magazine reloads by itself, fire held or not
+	if alive and ammo <= 0 and not _reloading:
+		start_reload()
 	var firing := want_fire if bot_mode else Input.is_action_pressed("fire")
 	if firing and alive and not _sliding:
 		_try_fire()
@@ -423,6 +428,7 @@ func _resolve_cam_collision() -> void:
 	else:
 		cam.position = off
 	_set_hero_fade(cam.global_position.distance_to(from) < CAM_FADE_HEAD)
+	_fade_line()
 
 # hero at 30 % when the camera is very close (per-instance transparency works for every material incl. shaders)
 func _set_hero_fade(on: bool) -> void:
@@ -434,6 +440,54 @@ func _set_hero_fade(on: bool) -> void:
 	for g in _fade_meshes:
 		if is_instance_valid(g):
 			(g as GeometryInstance3D).transparency = 0.7 if on else 0.0
+
+# round 5 (spec SIDE A 2 item 3, Interface 3; V7: an allied grunt covered the lower left of the frame): every unit
+# nearer to the camera than the hero fades to 25 % when it stands within 1 m of the camera->chest line or, judged by
+# its size on screen, would cover more than 2 % of the frame. Checked 20 times a second; restored as soon as it leaves.
+# Real game: allies and minions between the over-shoulder camera and the hero go see-through (IGN_FhJDzbVRSgE lane
+# fights: minions crossing in front of the camera are drawn faint).
+const LINE_FADE_A := 0.25
+const LINE_FADE_R := 1.0
+const LINE_FADE_COVER := 0.02
+var _line_faded := {}      # instance id -> faded node (has set_fade)
+var _line_t := 0.0
+func _fade_line(force := false) -> void:
+	_line_t -= get_physics_process_delta_time()
+	if _line_t > 0.0 and not force: return
+	_line_t = 0.05
+	if cam == null or not cam.is_inside_tree(): return
+	var now := {}
+	if cam.current:
+		var cp := cam.global_position
+		var chest := global_position + Vector3(0, 1.2, 0)
+		var fwd := -cam.global_basis.z
+		var hero_d := (chest - cp).dot(fwd)
+		var seg := chest - cp
+		var th := tan(deg_to_rad(cam.fov) * 0.5)
+		var vs := get_viewport().get_visible_rect().size
+		var aspect := vs.x / maxf(vs.y, 1.0)
+		var wide := Rect2(-vs * 0.2, vs * 1.4)
+		for u in get_tree().get_nodes_in_group("unit"):
+			if u == self or not is_instance_valid(u) or not (u is Node3D): continue
+			var tgt = u if u.has_method("set_fade") else u.get("model")
+			if tgt == null or not (tgt is Object) or not tgt.has_method("set_fade"): continue
+			var up: Vector3 = (u as Node3D).global_position + Vector3(0, 0.9, 0)
+			var d := (up - cp).dot(fwd)
+			if d <= 0.05 or d >= hero_d - 0.3: continue
+			var k := clampf((up - cp).dot(seg) / maxf(seg.length_squared(), 0.001), 0.0, 1.0)
+			var fade := (cp + seg * k).distance_to(up) < LINE_FADE_R
+			if not fade:
+				var hh := 1.8 / (2.0 * d * th)
+				var ww := 0.7 / (2.0 * d * th * aspect)
+				fade = hh * ww > LINE_FADE_COVER and wide.has_point(cam.unproject_position(up))
+			if fade: now[tgt.get_instance_id()] = tgt
+	for id in _line_faded:
+		if not now.has(id) and is_instance_valid(_line_faded[id]): _line_faded[id].set_fade(1.0)
+	for id in now: now[id].set_fade(LINE_FADE_A)
+	_line_faded = now
+
+func line_faded_count() -> int:
+	return _line_faded.size()
 
 func hero_faded() -> bool:
 	return _faded
@@ -458,6 +512,8 @@ func _try_fire() -> void:
 	var rate := gun_fire_rate * (1.6 if _overclock_t > 0.0 else 1.0) * (1.4 if _capacitor_t > 0.0 else 1.0)
 	_fire_cd = 1.0 / rate
 	ammo -= 1
+	if ammo <= 0:
+		start_reload.call_deferred()   # after this last shot is fired (spec SIDE A 2 item 2)
 	_combat_t = 0.0
 	emit_signal("stats_changed")
 	Audio.play("shoot_heavy" if hero_id == "sable" else "shoot", -8.0, randf_range(0.95, 1.05))
@@ -512,6 +568,8 @@ func _try_fire() -> void:
 					heal(dmg * lifesteal)
 				# MAIN 2c: kill marker when this shot (or its Capacitor bonus) took the target from alive to dead
 				_hitmark(crit, was_alive and is_instance_valid(col) and col.get("alive") == false)
+				# round 5 (spec SIDE A 1d): kill confirm only when this shot was the last hit on a hero
+				_confirm_kill(col, was_alive)
 	var from := model.muzzle_tip.global_position if model and model.muzzle_tip else muzzle.global_position
 	_tracer(from, endp, Color(0.6, 0.95, 1.0) if hero_id == "sable" else Color(1.0, 0.85, 0.5))
 
@@ -534,7 +592,10 @@ func _tracer(a: Vector3, b: Vector3, _c: Color) -> void:
 	# round 3 (spec MAIN 2a): a 6 m streak flying at 180 m/s (scripts/tracer.gd), hero colours core -> tail
 	var tr = preload("res://scripts/tracer.gd").new()
 	get_tree().current_scene.add_child(tr)
-	if hero_id == "sable":
+	if hero_id == "sable" and _capacitor_t > 0.0:
+		# Capacitor (spec SIDE A 1b): charged shots draw a deeper electric-blue streak, 40 % wider
+		tr.setup(a, b, Color("#9FE0FF"), Color("#2F6BFF"), cam, tr.LEN, 1.4)
+	elif hero_id == "sable":
 		tr.setup(a, b, Color("#BFF3FF"), Color("#3FA9FF"), cam)
 	else:
 		tr.setup(a, b, Color("#FFB04A"), Color("#FF5A1E"), cam)
@@ -625,8 +686,30 @@ func _check_ap() -> void:
 		emit_signal("ap_gained", got)
 
 # ---------- abilities ----------
+# round 5 (spec SIDE A 2 item 1, QA 4 bug 5; Interface 2 for MAIN's HUD lock): ability i unlocks after this many
+# shards earned AFTER the start grant. Real game: a hero starts with one ability and unlocks the rest from souls
+# (deadlock.wiki: abilities unlock at soul thresholds). --demo / --selftest / --ruler / --bench / --hudcheck: all open.
+const UNLOCK_AT := [0, 400, 900, 1800]
+var unlock_all := false
+
+func ability_unlocked(i: int) -> bool:
+	if unlock_all: return true
+	return maxi(0, shards_earned - Data.SHARD_START) >= UNLOCK_AT[clampi(i, 0, 3)]
+
+var ability_unlock_at: Array = UNLOCK_AT   # hud.gd reads this for the "unlocks at N" label
+
+# spec SIDE A 1d: called where the player's shot is credited; true (and the sound) only for a last hit on a hero
+func _confirm_kill(col: Object, was_alive: bool) -> bool:
+	if was_alive and is_instance_valid(col) and col.get("alive") == false and col.is_in_group("hero"):
+		Audio.kill_confirm()
+		return true
+	return false
+
 func try_ability(i: int) -> bool:
 	if not alive or ab_cd[i] > 0.0:
+		return false
+	if not ability_unlocked(i):
+		Audio.play_ui("ui", -14.0, 0.7)
 		return false
 	ab_cd[i] = ab_max[i] * (1.0 - cdr) * ab_cd_mult(i)
 	_combat_t = 0.0
@@ -672,12 +755,19 @@ func arcane_hit(u, amount: float, crit := false) -> void:
 	Juice.by_player = false
 	if arcane_lifesteal > 0.0: heal(amount * arcane_lifesteal)
 
+# round 5 (spec SIDE A 1b/1c): every cast goes through scripts/ability_fx.gd (effect + the ability's own voice), the
+# same path the bot heroes use; the old shared "zap"/"ability"/"ult" sounds are gone from here.
+const FX := preload("res://scripts/ability_fx.gd")
+
+func _fx_col() -> Color:
+	return Data.hero(hero_id).color
+
 # --- Vess ---
 func _ab_dash() -> void:
-	Audio.play("ability", -6.0)
 	var fwd := -global_basis.z
 	fwd.y = 0; fwd = fwd.normalized()
 	var far := 1.35 if ab_level[0] >= 3 else 1.0
+	FX.cast("emberdash", self, global_position, global_position + fwd * 10.0 * far, _fx_col())
 	velocity = fwd * 26.0 * far
 	velocity.y = 4.0
 	Juice.shake(0.12)
@@ -688,13 +778,14 @@ func _ab_dash() -> void:
 			_spawn_fire_patch(pos, 2.2, 22.0 * arcane * ab_power(0), life))
 
 func _ab_bloom() -> void:
-	Audio.play("ability", -5.0, 0.9)
 	var tgt := aim_point(45.0)
 	var proj = preload("res://scripts/projectile.gd").new()
+	proj.trail = true
 	get_tree().current_scene.add_child(proj)
 	var from := muzzle.global_position
 	proj.setup(from, (tgt - from).normalized(), team, 0.0, 34.0, Color(1.0,0.5,0.2), true)
 	proj.by_player = true
+	FX.cast("cinderbloom", self, from, tgt, _fx_col())
 	var r := 3.4 * (1.6 if ab_level[1] >= 3 else 1.0)
 	var dmg := 90.0 * arcane * ab_power(1)
 	proj.on_impact = func(pos):
@@ -702,10 +793,11 @@ func _ab_bloom() -> void:
 			arcane_hit(u, dmg, true)
 		_spawn_fire_patch(pos, r, dmg * 0.25, 2.0)   # burn: 25% of the burst per second for 2 s
 		Juice.shake(0.1)
-		Audio.play("ult", -10.0, 1.4)
+		FX.hit("cinderbloom", pos, _fx_col(), self)
+		Audio.play("ab_pyreclaim", -12.0, 1.6)
 
 func _ab_ward() -> void:
-	Audio.play("shield", -6.0)
+	FX.cast("ashward", self, global_position, global_position, _fx_col())
 	var s := 220.0 * arcane * ab_power(2)
 	shield += s
 	if ab_level[2] >= 3: heal(s * 0.4)
@@ -715,7 +807,7 @@ func _ab_ward() -> void:
 	emit_signal("stats_changed")
 
 func _ab_ult() -> void:
-	Audio.play("ult", -2.0)
+	FX.cast("pyreclaim", self, global_position, global_position, _fx_col())
 	Juice.shake(0.7)
 	Juice.flash(Color(1.0,0.55,0.2), 0.5)
 	Juice.hitstop(0.08)
@@ -730,7 +822,6 @@ func _ab_ult() -> void:
 
 # --- Sable ---
 func _ab_arcstep() -> void:
-	Audio.play("zap", -5.0)
 	var dist := 18.0 if ab_level[0] >= 3 else 9.0
 	var fwd := -cam.global_basis.z
 	fwd.y = clampf(fwd.y, -0.2, 0.35)
@@ -740,7 +831,7 @@ func _ab_arcstep() -> void:
 	var q := PhysicsRayQueryParameters3D.create(from, from + fwd * dist, WORLD)
 	var hit := sp.intersect_ray(q)
 	var dest: Vector3 = (hit.position - fwd * 0.8) if hit else (from + fwd * dist)
-	_zap_line(from, dest)
+	FX.cast("arcstep", self, from, dest, _fx_col())
 	global_position = dest - Vector3(0, 1.0, 0)
 	velocity = Vector3(fwd.x, 0.15, fwd.z) * 6.0
 	Juice.flash(Color(0.5, 0.9, 1.0), 0.15)
@@ -748,7 +839,6 @@ func _ab_arcstep() -> void:
 		arcane_hit(u, 70.0 * arcane * ab_power(0))
 
 func _ab_chain() -> void:
-	Audio.play("zap", -4.0, 1.2)
 	var jumps := 7 if ab_level[1] >= 3 else 4
 	var dmg := 85.0 * arcane * ab_power(1)
 	var origin := cam.global_position
@@ -765,13 +855,18 @@ func _ab_chain() -> void:
 			if d < best: best = d; first = u
 	var src := muzzle.global_position
 	if first == null:
-		_zap_line(src, aim_point(40.0))
+		FX.cast("chainspark", self, src, aim_point(40.0), _fx_col())
 		return
 	var done := []
 	var cur = first
 	for k in jumps:
 		if cur == null: break
-		_zap_line(src, cur.global_position + Vector3(0, 1.0, 0))
+		var dst: Vector3 = cur.global_position + Vector3(0, 1.0, 0)
+		if k == 0:
+			FX.cast("chainspark", self, src, dst, _fx_col())
+		else:
+			FX.bolt(self, "chainspark", src, dst, _fx_col(), 1.3, 0.0, 0.25)
+			FX.hit("chainspark", dst, _fx_col(), self)
 		arcane_hit(cur, dmg * pow(0.9, k))
 		done.append(cur)
 		src = cur.global_position + Vector3(0, 1.0, 0)
@@ -784,21 +879,21 @@ func _ab_chain() -> void:
 		cur = nxt
 
 func _ab_capacitor() -> void:
-	Audio.play("zap", -6.0, 0.7)
 	_capacitor_t = 8.0 if ab_level[2] >= 3 else 5.0
+	FX.cast("capacitor", self, global_position, global_position, _fx_col())
 	Juice.flash(Color(0.5, 0.9, 1.0), 0.2)
 
 func _ab_thunder() -> void:
-	Audio.play("ult", -2.0, 1.3)
 	Juice.flash(Color(0.6, 0.85, 1.0), 0.4)
 	var center := aim_point(60.0)
+	FX.cast("thunderhead", self, global_position, center, _fx_col())
 	var r := 14.0 * (1.5 if ab_level[3] >= 3 else 1.0)
 	var dmg := 70.0 * arcane * ab_power(3)
 	for k in 6:
 		get_tree().create_timer(0.6 + k * 0.35).timeout.connect(func():
 			if not is_instance_valid(self): return
 			Juice.shake(0.25)
-			Audio.play("zap", -6.0, randf_range(0.8, 1.1))
+			Audio.play("ab_arcstep", -9.0, randf_range(0.6, 0.8))
 			for u in enemies_near(center, r):
 				_zap_line(u.global_position + Vector3(0, 12, 0), u.global_position)
 				arcane_hit(u, dmg))

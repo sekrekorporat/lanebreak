@@ -142,6 +142,22 @@ func locomotion(horiz_speed: float, on_floor: bool, sliding := false, sprint_spe
 	else:
 		play("Pistol_Aim_Neutral" if firing else "Pistol_Idle_Loop", 0.2)
 
+# round 5 Interface 3 (spec SIDE A 2 item 3): the player camera fades units standing between it and the hero.
+# Per-instance transparency multiplies every material (incl. shaders), so no material is swapped.
+var _fade_a := 1.0
+var _fade_geo: Array = []
+func set_fade(a: float) -> void:
+	a = clampf(a, 0.0, 1.0)
+	if absf(a - _fade_a) < 0.01: return
+	_fade_a = a
+	if _fade_geo.is_empty() or not is_instance_valid(_fade_geo[0]):
+		_fade_geo = find_children("*", "GeometryInstance3D", true, false)
+	for g in _fade_geo:
+		if is_instance_valid(g): (g as GeometryInstance3D).transparency = 1.0 - a
+
+func fade_alpha() -> float:
+	return _fade_a
+
 func _process(delta: float) -> void:
 	if _lock_t > 0.0:
 		_lock_t -= delta
@@ -262,6 +278,7 @@ func _q_body(female: bool, hair: String, hair_col: Color) -> void:
 		m.get_parent().remove_child(m); m.owner = null
 		_tint_surfaces(m, Color(1, 1, 1), hair_col)
 		if m.skin:
+			_shrink_under(m)
 			_undershirt(m)
 			skel.add_child(m); m.transform = Transform3D.IDENTITY; m.skeleton = NodePath("..")
 		else:
@@ -299,6 +316,62 @@ void fragment() {
 }
 """
 var under_col := Color(0.12, 0.11, 0.1)
+
+# round 5 (spec SIDE A 1a): the coat-coloured under-body still poked through the Ranger coat on the back and the upper
+# arms (green probe ~ a 110 x 90 px blob, black under fire light in V5). Every base-body vertex is moved inward along
+# its normal by UNDER_SHRINK x (its skin weight on the bones the outfit covers): torso, upper arms, legs sink inside
+# the coat; hands (hand_*, fingers), neck and head have weight 0 there and stay exactly where they were. Done once per
+# source mesh (cached), so a hero build costs one pass over the vertices.
+const UNDER_SHRINK := 0.06
+# factor x UNDER_SHRINK = metres inward: the torso is deep (1.5 = 9 cm), limbs are thin (arms 0.8 = 4.8 cm, so they
+# never turn inside out); the probe (5 back views, Vess + Sable) picked these
+const SHRINK_BONES := {"pelvis": 1.5, "spine_01": 1.5, "spine_02": 1.5, "spine_03": 1.5, "clavicle_l": 1.2,
+	"clavicle_r": 1.2, "upperarm_l": 0.8, "upperarm_r": 0.8, "lowerarm_l": 0.8, "lowerarm_r": 0.8, "thigh_l": 1.0,
+	"thigh_r": 1.0, "calf_l": 0.8, "calf_r": 0.8}
+static var _shrunk := {}
+var shrink_amount := UNDER_SHRINK   # probe/selftest may change it before build_hero
+
+func _shrink_under(m: MeshInstance3D) -> void:
+	var am := m.mesh as ArrayMesh
+	var sk := m.skin
+	if am == null or sk == null or shrink_amount <= 0.0: return
+	if DisplayServer.get_name() == "headless": return   # no picture there, and the dummy renderer rejects the arrays
+	var key := "%d:%.4f" % [am.get_instance_id(), shrink_amount]
+	if _shrunk.has(key):
+		m.mesh = _shrunk[key]; return
+	var f := PackedFloat32Array(); f.resize(sk.get_bind_count())
+	for i in sk.get_bind_count():
+		var bn := String(sk.get_bind_name(i))
+		f[i] = float(SHRINK_BONES.get(bn, 0.0))
+	var out := ArrayMesh.new()
+	var moved := 0
+	for si in am.get_surface_count():
+		var arr := am.surface_get_arrays(si)
+		var v: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+		var n = arr[Mesh.ARRAY_NORMAL]
+		var b = arr[Mesh.ARRAY_BONES]
+		var w = arr[Mesh.ARRAY_WEIGHTS]
+		var fl := 0
+		if n is PackedVector3Array and n.size() == v.size() and b != null and w != null and b.size() > 0 and v.size() > 0:
+			var per: int = b.size() / v.size()
+			if per == 8: fl |= Mesh.ARRAY_FLAG_USE_8_BONE_WEIGHTS
+			for vi in v.size():
+				var s := 0.0
+				for k in per:
+					var bi: int = b[vi * per + k]
+					if bi >= 0 and bi < f.size(): s += f[bi] * w[vi * per + k]
+				if s > 0.001:
+					v[vi] -= n[vi] * shrink_amount * minf(s, 1.5); moved += 1
+			arr[Mesh.ARRAY_VERTEX] = v
+		out.add_surface_from_arrays(am.surface_get_primitive_type(si), arr, [], {}, fl)
+		if out.get_surface_count() != si + 1:
+			# the headless (dummy) renderer hands back arrays it will not take again: keep the source mesh there
+			_shrunk[key] = am
+			return
+		out.surface_set_material(si, am.surface_get_material(si))
+		out.surface_set_name(si, am.surface_get_name(si))
+	_shrunk[key] = out
+	m.mesh = out
 
 func _undershirt(m: MeshInstance3D) -> void:
 	var nb := skel.find_bone("neck_01")

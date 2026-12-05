@@ -11,6 +11,9 @@ No footage, audio, art or assets from any commercial game are included.
   string ostinato, horn motif, risers), crossfaded in game by `scripts/audio.gd`.
 - Guns, grunt/tower shots, kill, hurt, jump, land, respawn, objective alert and item-active sounds: synthesized at
   runtime in `scripts/audio.gd` (own work, round 3).
+- Ability voices (8, one per ability), objective sounds (`obj_charge`, `obj_fall`, `obj_taken`, `obj_lost`) and the 30 s
+  street ambience loop: own synth, made at runtime in `scripts/audio.gd` (own work, round 5; no samples). Ability
+  effects (`scripts/ability_fx.gd`): meshes and shaders made in code, own work (round 5).
 - HUD pictograms (18 item glyphs, 8 ability icons, minimap) are drawn in code (`scripts/hud_glyphs.gd`, `scripts/hud.gd`).
 - Most sound effects (shots, shards, reload, death, abilities) are synthesized at runtime in `scripts/audio.gd`.
 
