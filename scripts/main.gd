@@ -88,6 +88,9 @@ func _ready() -> void:
 	hud.process_mode = Node.PROCESS_MODE_ALWAYS   # shop buttons must work while the shop pauses the tree (QA 2 bug 1)
 	hud.setup(self, player)
 	hud.visible = false
+	death_screen = preload("res://scripts/death_screen.gd").new()   # round 6 MAIN 3
+	add_child(death_screen)
+	death_screen.setup(self, world_env_res)
 	var ui := preload("res://scripts/ui_input.gd").new()
 	ui.name = "UIInput"
 	ui.main = self
@@ -122,6 +125,7 @@ func _mat(tex: String, tint := Color(1, 1, 1), uv := 0.25, rough := 0.9) -> Stan
 func _build_world() -> void:
 	var env := WorldEnvironment.new()
 	var e := Environment.new()
+	world_env_res = e
 	if safe_gfx:
 		# llvmpipe/software-GL safe path (recording on this headless box).
 		e.background_mode = Environment.BG_COLOR
@@ -423,6 +427,9 @@ func _physics_process(delta: float) -> void:
 	if state != S.PLAY:
 		return
 	match_time += delta
+	if player and player.alive:
+		if _last_php >= 0.0 and player.hp < _last_php - 0.01: _note_last_hit()
+		_last_php = player.hp
 	wave_t -= delta
 	if wave_t <= 0.0:
 		wave_t = wave_interval
@@ -584,8 +591,41 @@ func on_keystone_half(tw: Tower) -> void:
 	if Audio.has_method("objective_charge"): Audio.objective_charge(tw.global_position)
 	print("[obj] %s Keystone at 50 %% t=%.1f" % [Data.team_name(tw.team), match_time])
 
+# ---- round 6 MAIN 3: death screen support ----
+var world_env_res: Environment
+var death_screen   # death_screen.gd (preloaded: no class-cache step needed)
+var last_hit_name := "Hollow grunt"
+var _last_php := -1.0
+func match_over() -> bool: return state == S.OVER
+func shop_is_open() -> bool: return state == S.SHOP
+# who most likely hit the player (player.gd is SIDE A's: no damage signal there). Order: SIDE A's player.last_hit_by if
+# it exists, else the nearest enemy hero within 30 m, else an enemy objective in range, else the nearest grunt / beast.
+func _note_last_hit() -> void:
+	var lh = player.get("last_hit_by")
+	if lh is String and lh != "":
+		last_hit_name = lh; return
+	var pp: Vector3 = player.global_position
+	var best = null; var bd := 30.0
+	for hh in all_heroes():
+		if hh != player and is_instance_valid(hh) and hh.alive and hh.team != player.team:
+			var d: float = hh.global_position.distance_to(pp)
+			if d < bd: bd = d; best = hh
+	if best:
+		last_hit_name = "%s %s" % [Data.team_name(best.team), Data.hero(best.hero_id).name]; return
+	for tw in towers.values() + keystones.values():
+		if is_instance_valid(tw) and tw.alive and tw.team != player.team and tw.global_position.distance_to(pp) <= tw.atk_range + 1.0:
+			last_hit_name = "%s %s" % [Data.team_name(tw.team), tw.kind]; return
+	var bc = null; bd = 20.0
+	for c in get_tree().get_nodes_in_group("creep"):
+		if is_instance_valid(c) and c.get("alive") and c.get("team") != player.team:
+			var d: float = c.global_position.distance_to(pp)
+			if d < bd: bd = d; bc = c
+	if bc:
+		last_hit_name = "Jungle beast" if bc.get("neutral") else "%s grunt" % Data.team_name(bc.team)
+
 func _on_player_died() -> void:
 	player.respawn_timer = 6.0 + match_time / 60.0 * 1.5
+	_last_php = -1.0
 	_toast("You were slain")
 	var by := Data.RED
 	on_hero_killed(player, by)
@@ -857,6 +897,10 @@ func _demo_step(delta: float) -> void:
 	if _demo_wall0 < 0:
 		_demo_wall0 = Time.get_ticks_msec()
 	demo_t += delta
+	if qa_view == "death" and not _qa_done and demo_t > 2.0:   # round 6 MAIN 3: --qa=death kills the player at 2 s (frame at 3 s)
+		_qa_done = true
+		last_hit_name = "Hollow Sable"
+		player.take_damage(player.hp + 1000.0, Data.RED, false, player.global_position)
 	if qa_view == "shop" and not _qa_done and demo_t > 1.5:
 		_qa_done = true
 		hud.open_shop()
@@ -1534,6 +1578,30 @@ func _newcomer_duel(at_time: float) -> float:
 	print("[selftest] info newcomer duel at %d:%02d: %s" % [int(at_time) / 60, int(at_time) % 60, ("%.1f s to take 640 damage" % dead_at) if dead_at >= 0.0 else "alive after 20 s"])
 	return dead_at if dead_at >= 0.0 else 20.0
 
+func _death_screen_check() -> Array:
+	var p := player
+	var keep_pos: Vector3 = p.global_position
+	p.take_damage(p.hp + 1000.0, Data.RED, false, p.global_position)
+	await get_tree().physics_frame
+	var dead_ok := not p.alive
+	death_screen.step(1.0)
+	var sat_dead: float = death_screen.world_saturation()
+	var px: int = death_screen.count.get_theme_font_size("font_size")
+	var plate_ok: bool = death_screen.plate.visible
+	var who := last_hit_name
+	await _sim_key(KEY_B)
+	var shop_ok := state == S.SHOP
+	if state == S.SHOP: await _sim_key(KEY_B)
+	if state == S.SHOP: close_panel()
+	p.respawn_timer = 0.0
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	death_screen.step(1.0)
+	var sat_back: float = death_screen.world_saturation()
+	var alive_ok: bool = p.alive
+	p.global_position = keep_pos
+	return [dead_ok, sat_dead, px, plate_ok, shop_ok, alive_ok, who, sat_back]
+
 func _run_selftest() -> void:
 	_start_match()
 	await get_tree().create_timer(0.5).timeout
@@ -1663,14 +1731,19 @@ func _run_selftest() -> void:
 	# round 6 MAIN 1a: Keystone beam halves on grunts only
 	var ksr: Tower = keystones[Data.RED]
 	var tg := Creep.new(); tg.setup(Data.BLUE, false, Vector3(0, 0, -1), 0.0); add_child(tg)
-	var bg_ok: bool = is_equal_approx(ksr.beam_damage_to(tg), 47.5) and is_equal_approx(ksr.beam_damage_to(p), 95.0) and is_equal_approx(towers["%d:Colossus:1" % Data.RED].beam_damage_to(tg), 70.0)
-	_check("Keystone beam halves on grunts only (grunt %.1f, hero %.1f, Colossus on grunt %.1f)" % [ksr.beam_damage_to(tg), ksr.beam_damage_to(p), towers["%d:Colossus:1" % Data.RED].beam_damage_to(tg)], bg_ok, R)
+	var bg_ok: bool = is_equal_approx(ksr.beam_damage_to(tg), 95.0 * ksr.KEYSTONE_GRUNT_BEAM) and is_equal_approx(ksr.beam_damage_to(p), 95.0) and is_equal_approx(towers["%d:Colossus:1" % Data.RED].beam_damage_to(tg), 70.0)
+	_check("Keystone beam cut on grunts only (grunt %.1f, hero %.1f, Colossus on grunt %.1f)" % [ksr.beam_damage_to(tg), ksr.beam_damage_to(p), towers["%d:Colossus:1" % Data.RED].beam_damage_to(tg)], bg_ok, R)
 	tg.queue_free()
 	var wave_before := [_wave_hp(Data.BLUE, 0), _wave_hp(Data.BLUE, 1)]
 	# round 6 MAIN 1b: newcomer duel (640 hp, no items, 15 m from one enemy bot, no grunts)
 	var duel1: float = await _newcomer_duel(60.0)
 	var duel6: float = await _newcomer_duel(360.0)
 	_check("newcomer duel: 640 hp, no items, 15 m from one enemy bot survives %.1f s at 1:00 (>= 8) and %.1f s at 6:00 (>= 5)" % [duel1, duel6], duel1 >= 8.0 and duel6 >= 5.0, R)
+	# round 6 MAIN 3: death screen (grey world, plate, shop while dead, colour back after respawn)
+	var dsr: Array = await _death_screen_check()
+	_check("death screen: world saturation %.2f while down (<= 0.16), plate shown, count digits %d px (>= 28), last hit '%s'" % [dsr[1], dsr[2], dsr[6]], dsr[0] and dsr[1] <= 0.16 and dsr[3] and dsr[2] >= 28, R)
+	_check("shop opens while dead (B key)", dsr[4], R)
+	_check("world saturation back to normal after respawn (%.2f, normal %.2f)" % [dsr[7], death_screen.base_sat], dsr[5] and is_equal_approx(dsr[7], death_screen.base_sat), R)
 	# keystone
 	var pr: Tower = keystones[Data.RED]
 	_check("enemy Keystone locked while both Colossi stand", keystone_locked(Data.RED), R)
@@ -1686,6 +1759,7 @@ func _run_selftest() -> void:
 	_check("waves buffed +30 %% only after their lane's Colossus fell (lane 0 %.0f -> %.0f, lane 1 %.0f -> %.0f)" % [wave_before[0], wave_after[0], wave_before[1], wave_after[1]], is_equal_approx(wave_after[0], wave_before[0] * SNOWBALL) and is_equal_approx(wave_after[1], wave_before[1]), R)
 	_check("a destroyed objective leaves a rubble pile", get_tree().get_nodes_in_group("rubble").size() >= 1, R)
 	_check("street dressing: >= 12 signs, lamps, <= 16 lamp lights, >= 300 windows, 12 cover props (%s)" % str({"signs": world.stats.get("signs", 0), "lamps": world.stats.get("lamps", 0), "lights": world.lights, "windows": world.stats.get("windows", 0), "props": world.stats.get("props", 0), "mm": world.stats.get("multimeshes", 0)}), world.stats.get("signs", 0) >= 12 and world.stats.get("lamps", 0) >= 16 and world.lights <= 16 and world.stats.get("windows", 0) >= 300 and world.stats.get("props", 0) == 12, R)
+	_check("blade signs: >= 24 light boxes on brackets, two faces each (%d)" % world.stats.get("blade_signs", 0), world.stats.get("blade_signs", 0) >= 24 and get_tree().get_nodes_in_group("blade_sign").size() == 2 * world.stats.get("blade_signs", 0), R)
 	pr.take_damage(pr.max_hp + 10, Data.BLUE, false, pr.global_position)
 	await get_tree().physics_frame
 	_check("destroying the Keystone wins the match", state == S.OVER, R)

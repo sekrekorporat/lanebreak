@@ -141,6 +141,11 @@ func next_height_to(lo: float, hi: float, nlo: float, nhi: float) -> float:
 	return nlo + (h - lo) / (hi - lo) * (nhi - nlo)
 
 # round 5 MAIN 3c: visual-only choice from the window's position (never world.rng / Data.rng)
+# round 6 MAIN 3: the death screen greys the world through the environment's adjustment
+static func set_world_saturation(e: Environment, sat: float, enabled := true) -> void:
+	e.adjustment_enabled = enabled
+	e.adjustment_saturation = sat
+
 static func hash01(p: Vector3) -> float:
 	var ix := roundi(p.x * 10.0); var iy := roundi(p.y * 10.0); var iz := roundi(p.z * 10.0)
 	var hv: int = (ix * 73856093) ^ (iy * 19349663) ^ (iz * 83492791)
