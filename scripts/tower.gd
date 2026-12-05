@@ -28,6 +28,10 @@ const RAMP_MIN := 0.40
 var HERO_RAMP_MIN := float(OS.get_environment("LB_HRM")) if OS.get_environment("LB_HRM") != "" else 0.12
 const COLOSSUS_GRUNT := 0.55
 var KEYSTONE_GRUNT_BEAM := float(OS.get_environment("LB_KSB")) if OS.get_environment("LB_KSB") != "" else 0.5
+# round 6 MAIN 1a: the Keystone falls to the wave AND the heroes (spec: heroes 25-75 % of its damage). v1.6 first pass
+# (end1/end2: 12:02) had heroes 97 %: grunts deal x KEYSTONE_GRUNT to it, heroes x KEYSTONE_HERO.
+var KEYSTONE_GRUNT := float(OS.get_environment("LB_KSG")) if OS.get_environment("LB_KSG") != "" else 6.0
+var KEYSTONE_HERO := float(OS.get_environment("LB_KSH")) if OS.get_environment("LB_KSH") != "" else 0.45
 var dmg_hero := 0.0             # damage taken from heroes (gun, abilities) — the [end] line's keystone_dmg split
 var dmg_grunt := 0.0            # damage taken from grunts
 var _grunt_hit := false
@@ -484,6 +488,8 @@ func grunt_mult() -> float:
 		return lerpf(RAMP_MIN, 1.0, k)
 	if kind == "Colossus":
 		return COLOSSUS_GRUNT
+	if kind == "Keystone":
+		return KEYSTONE_GRUNT
 	return 1.0
 
 # round 6 MAIN 1a (builder's rule, see dev.md): Bulwark fortification also against heroes. The first enemy Bulwark took
@@ -493,6 +499,8 @@ func hero_mult() -> float:
 	if kind == "Bulwark":
 		var k := clampf((_match_time() - RAMP_FROM) / (RAMP_TO - RAMP_FROM), 0.0, 1.0)
 		return lerpf(HERO_RAMP_MIN, 1.0, k)
+	if kind == "Keystone":
+		return KEYSTONE_HERO
 	return 1.0
 
 # a grunt's hit (melee, or a ranged grunt's shot: creep.gd applies it when it fires, its projectile is visual only)
