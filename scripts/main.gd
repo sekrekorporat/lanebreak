@@ -1017,7 +1017,7 @@ func _demo_step(delta: float) -> void:
 		dest = Vector3(lx if dz > -36.0 else lerpf(lx, stand.x, clampf((-36.0 - dz) / maxf(-36.0 - stand.z, 0.1), 0.0, 1.0)), 0, dz)
 		var hero_close: bool = tgt != null and tgt.is_in_group("hero") and p.global_position.distance_to(tgt.global_position) < 15.0
 		hero_close = hero_close or (tgt != null and tgt.is_in_group("creep") and p.global_position.distance_to(tgt.global_position) < 12.0)   # clear grunts at arm's length first
-		if not hero_close and not orb and p.global_position.distance_to(kp) < p.gun_range:
+		if not hero_close and not orb and p.global_position.distance_to(kp) < p.gun_range and not ks_open._protected_from_hero():
 			var dirk := (kp + Vector3(0, 4.0, 0)) - p.cam.global_position
 			p.set_look(lerp_angle(p.yaw, atan2(-dirk.x, -dirk.z), 0.25), lerpf(p.pitch, clampf(atan2(dirk.y, maxf(0.1, Vector2(dirk.x, dirk.z).length())), -0.35, 0.35), 0.25))
 			p.want_fire = true
@@ -1769,7 +1769,10 @@ func _run_selftest() -> void:
 	_check("a destroyed objective leaves a rubble pile", get_tree().get_nodes_in_group("rubble").size() >= 1, R)
 	_check("street dressing: >= 12 signs, lamps, <= 16 lamp lights, >= 300 windows, 12 cover props (%s)" % str({"signs": world.stats.get("signs", 0), "lamps": world.stats.get("lamps", 0), "lights": world.lights, "windows": world.stats.get("windows", 0), "props": world.stats.get("props", 0), "mm": world.stats.get("multimeshes", 0)}), world.stats.get("signs", 0) >= 12 and world.stats.get("lamps", 0) >= 16 and world.lights <= 16 and world.stats.get("windows", 0) >= 300 and world.stats.get("props", 0) == 12, R)
 	_check("blade signs: >= 24 light boxes on brackets, two faces each (%d)" % world.stats.get("blade_signs", 0), world.stats.get("blade_signs", 0) >= 24 and get_tree().get_nodes_in_group("blade_sign").size() == 2 * world.stats.get("blade_signs", 0), R)
-	pr.take_damage(pr.max_hp + 10, Data.BLUE, false, pr.global_position)
+	var php2 := pr.hp
+	pr.take_damage(500, Data.BLUE, false, pr.global_position + Vector3(0, 4, 0))
+	_check("unlocked Keystone ignores a lone hero (no attacking grunt within 22 m): %.0f -> %.0f" % [php2, pr.hp], pr.hp == php2 and pr._protected_from_hero(), R)
+	pr.grunt_damage(pr.max_hp + 10, Data.BLUE, pr.global_position)
 	await get_tree().physics_frame
 	_check("destroying the Keystone wins the match", state == S.OVER, R)
 	await get_tree().process_frame

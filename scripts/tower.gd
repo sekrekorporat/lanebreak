@@ -47,7 +47,7 @@ func setup(t: int, k: String, ln := 0) -> void:
 	if k == "Keystone":
 		max_hp = 6000.0; atk_dmg = 95.0; atk_range = 22.0; atk_cd = 0.9
 	elif k == "Colossus":
-		max_hp = 3400.0; atk_dmg = 70.0; atk_range = 20.0
+		max_hp = 4200.0; atk_dmg = 70.0; atk_range = 20.0   # round 6 MAIN 1a: 3400 -> 4200 (first Colossus fell 3:01 after its Bulwark at 6:59)
 	else:
 		max_hp = 1500.0; atk_dmg = 48.0; atk_range = 18.0
 	hp = max_hp
@@ -407,7 +407,14 @@ func _fire_beam(to: Vector3) -> void:
 
 func _protected_from_hero() -> bool:
 	if kind == "Keystone":
-		return locked()
+		# round 6 MAIN 1a: unlocked, it still needs the attackers' grunts inside its beam (22 m) before heroes can hurt
+		# it (run expC: a lone demo hero did 96 % of the Keystone's damage and the match ended at 8:16)
+		if locked(): return true
+		for u in get_tree().get_nodes_in_group("creep"):
+			if is_instance_valid(u) and u.get("team") != team and not u.get("neutral") and u.get("alive"):
+				if global_position.distance_to(u.global_position) < atk_range:
+					return false
+		return true
 	# exposed (weak-point open) once below 50% HP; round 6 MAIN 1a: a Bulwark only from 5:00 (fortification ends)
 	if hp < max_hp * 0.5 and (kind != "Bulwark" or _match_time() >= RAMP_TO):
 		return false
