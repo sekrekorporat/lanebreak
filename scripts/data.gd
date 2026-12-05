@@ -133,7 +133,10 @@ const SHARD_JUNGLE := 70       # jungle creature orb
 const SHARD_HERO_KILL := 280
 const SHARD_BULWARK := 500
 const SHARD_COLOSSUS := 800
-const SHARD_START := 600
+# round 3 (QA 2 SHOULD 4a): one tier-1 item (800) affordable at 0:00 (was 600)
+const SHARD_START := 800
+# round 3 (SHOULD 4c): the one place the version lives (menu subtitle; the HUD watermark should read it too)
+const VERSION := "1.3"
 const SHARD_TRICKLE := 8        # shards/sec passive income
 
 # ---------------- input map (built in code so it is identical on every platform) ----------------

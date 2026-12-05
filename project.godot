@@ -42,7 +42,6 @@ move_back={"deadzone":0.2,"events":[{"type":"key","keycode":83}]}
 move_left={"deadzone":0.2,"events":[{"type":"key","keycode":65}]}
 move_right={"deadzone":0.2,"events":[{"type":"key","keycode":68}]}
 jump={"deadzone":0.5,"events":[{"type":"key","keycode":32}]}
-sprint={"deadzone":0.5,"events":[{"type":"key","keycode":4194325}]}
 fire={"deadzone":0.5,"events":[{"type":"mouse_button","button_index":1}]}
 reload={"deadzone":0.5,"events":[{"type":"key","keycode":82}]}
 ability_1={"deadzone":0.5,"events":[{"type":"key","keycode":49}]}

@@ -39,13 +39,21 @@ var _shot_mode := false
 var _clip_mode := false
 var _clip_n := 0
 var demo_end := 40.0
+# round 3 (MAIN 3): -- --bench runs the 60 s demo headless and prints mean / p95 ms per frame (process + physics).
+# The wall-clock monitors only measure; nothing in the game reads them.
+var bench := false
+var _bench_ms: Array = []
+var _bench_last_us := 0
 
 const TEX := "res://assets/textures/"
 
 func _ready() -> void:
 	randomize()
 	var args := OS.get_cmdline_args() + OS.get_cmdline_user_args()
-	demo = "--demo" in args
+	demo = "--demo" in args or "--bench" in args
+	bench = "--bench" in args
+	if bench:
+		demo_end = 60.0
 	if demo:
 		seed(20261205)   # same map + same fights every demo run, so the fixed views compare round to round
 	selftest = "--selftest" in args
@@ -548,7 +556,7 @@ func _build_menu() -> void:
 	r.add_child(v)
 	var title := GameHUD.label(v, "LANEBREAK", 96, Color(0.55, 0.9, 1.0))
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	var sub := GameHUD.label(v, "third-person lane shooter · 2 lanes · 2v2 with bots · v1", 20, Color(0.7, 0.72, 0.8))
+	var sub := GameHUD.label(v, "third-person lane shooter · 2 lanes · 2v2 with bots · v" + Data.VERSION, 20, Color(0.7, 0.72, 0.8))
 	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	var pick := GameHUD.label(v, "CHOOSE YOUR HERO", 24, Color(1, 0.85, 0.5))
 	pick.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -700,6 +708,11 @@ var _demo_retreat_z := 20.0
 var _demo_wall0 := -1
 
 func _demo_step(delta: float) -> void:
+	if bench:
+		var now_us := Time.get_ticks_usec()
+		if demo_t > 1.0 and _bench_last_us > 0:
+			_bench_ms.append((now_us - _bench_last_us) / 1000.0)
+		_bench_last_us = now_us
 	if _demo_wall0 < 0:
 		_demo_wall0 = Time.get_ticks_msec()
 	demo_t += delta
@@ -723,6 +736,11 @@ func _demo_step(delta: float) -> void:
 	if demo_t > demo_end:
 		var wall := (Time.get_ticks_msec() - _demo_wall0) / 1000.0
 		print("[demo] avg fps %.1f (frames drawn %d, process frames %d, %.1f s wall for %.1f s demo%s)" % [Engine.get_frames_drawn() / maxf(wall, 0.001), Engine.get_frames_drawn(), Engine.get_process_frames(), wall, demo_t, ", shot mode renders only near shots" if _shot_mode else ""])
+		if bench and not _bench_ms.is_empty():
+			var srt := _bench_ms.duplicate(); srt.sort()
+			var tot := 0.0
+			for x in srt: tot += x
+			print("[bench] %d frames, mean %.2f ms, p95 %.2f ms, max %.2f ms per frame (wall time between frames = process + physics, headless, %d cores)" % [srt.size(), tot / srt.size(), srt[int(srt.size() * 0.95)], srt[-1], OS.get_processor_count()])
 		print("[demo] reached end, quitting")
 		get_tree().quit()
 		return

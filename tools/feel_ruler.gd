@@ -153,6 +153,27 @@ func run(main: Node) -> int:
 	_line("crosshair gap from bloom", p.crosshair_gap_px, 0.0 if p.hero_id == "sable" else 17.0, 0.5 if p.hero_id == "sable" else 21.0, "px", "[design] 12 px per degree (HUD reads player.crosshair_gap_px)")
 	await _phys(int(0.4 * 60) + 2)
 	_line("bloom reset after 0.35 s without firing", p.bloom_deg, 0.0, 0.81, "deg", "[design] resets after 0.35 s")
+	# --- lone hero under an enemy Bulwark with two enemy heroes (round 3 MAIN 3, QA 2 feel note: ~5 s) ---
+	var eb = m.towers.get("%d:Bulwark:0" % Data.RED)
+	if is_instance_valid(eb):
+		var spot: Vector3 = eb.global_position + Vector3(-4.5, 0.3, 12.0)
+		await _reset(spot)
+		p.hp = p.max_hp
+		p.set_look(0.0, 0.0)
+		var foes := 0
+		for b in m.bots:
+			if is_instance_valid(b) and b.team == Data.RED and foes < 2:
+				b.global_position = spot + Vector3(-3.0 + foes * 6.0, 0, -8.0)
+				b.velocity = Vector3.ZERO
+				foes += 1
+		var t_die := -1.0
+		for i in 60 * 30:
+			await get_tree().physics_frame
+			p.want_move = Vector3.ZERO; p.want_fire = false
+			if not p.alive:
+				t_die = i / 60.0
+				break
+		_line("lone hero 12 m from an enemy Bulwark + %d enemy heroes: seconds to die" % foes, t_die, 3.0, 8.0, "s", "[design] QA 2 saw about 5 s; not retuned this round")
 	print("[ruler] RESULT %d/%d pass" % [lines.size() - fails, lines.size()])
 	return 0 if fails == 0 else 1
 
