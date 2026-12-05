@@ -71,6 +71,8 @@ func _ready() -> void:
 	_build_menu()
 	if selftest:
 		_run_selftest()
+	elif "--ruler" in args:
+		_run_ruler()
 	elif demo:
 		_start_match()
 	else:
@@ -813,6 +815,15 @@ func _check(name: String, ok: bool, results: Array) -> void:
 	results.append(ok)
 	print("[selftest] %s %s" % ["PASS" if ok else "FAIL", name])
 
+func _run_ruler() -> void:
+	# feel ruler (tools/feel_ruler.gd): movement + camera numbers with PASS/FAIL and their source
+	_start_match()
+	await get_tree().create_timer(0.3).timeout
+	var r: Node = load("res://tools/feel_ruler.gd").new()
+	add_child(r)
+	var code: int = await r.run(self)
+	get_tree().quit(code)
+
 func _run_selftest() -> void:
 	_start_match()
 	await get_tree().create_timer(0.5).timeout
@@ -865,6 +876,12 @@ func _run_selftest() -> void:
 	var bad := _banned_words_on_screen()
 	hud.close_shop()
 	_check("no Valve-specific word in HUD/shop/menu/toasts/data%s" % ("" if bad.is_empty() else ": " + ", ".join(bad.slice(0, 4))), bad.is_empty(), R)
+	# camera framing from the reference frames (round 2 ruler, tools/feel_ruler.gd)
+	p.set_look(p.yaw, 0.0)
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	var fr: Vector3 = load("res://tools/feel_ruler.gd").new().framing(p)
+	_check("camera framing: hero x %.2f W, head %.2f H, hips %.2f H" % [fr.x, fr.y, fr.z], fr.x > 0.33 and fr.x < 0.40 and fr.y > 0.42 and fr.y < 0.46 and fr.z > 0.95 and fr.z < 1.08, R)
 	# keystone
 	var pr: Tower = keystones[Data.RED]
 	_check("enemy Keystone locked while both Colossi stand", keystone_locked(Data.RED), R)

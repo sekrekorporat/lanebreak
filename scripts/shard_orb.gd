@@ -24,7 +24,7 @@ func _ready() -> void:
 	m.albedo_color = Color(0.7, 0.9, 1.0)
 	m.emission_enabled = true
 	m.emission = Color(0.5, 0.8, 1.0)
-	m.emission_energy_multiplier = 3.0
+	m.emission_energy_multiplier = 1.4   # round 2: was 3.0 and blew out to white (eval 1)
 	_mesh.material_override = m
 	add_child(_mesh)
 	var light := OmniLight3D.new()

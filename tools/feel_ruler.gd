@@ -1,0 +1,151 @@
+extends Node
+# Feel ruler (round 2). Run: godot --headless --path . --fixed-fps 60 -- --ruler
+# Measures the player controller and camera in the running game and prints one
+# PASS/FAIL line per number, each with its source:
+#   [wiki]    = deadlock.wiki / liquipedia text found by web search (not measured from footage)
+#   [frames]  = evaluator's framing grid of reference frames (iter_01/evaldata/crops/framing_grid.jpg)
+#   [design]  = our own value, no outside source yet (listed so changes are visible round to round)
+# Exit code 0 when every line passes.
+
+var m: Node
+var p: Node
+var lines: Array = []
+var fails := 0
+
+func _line(name: String, val: float, lo: float, hi: float, unit: String, src: String) -> void:
+	var ok := val >= lo and val <= hi
+	if not ok: fails += 1
+	var s := "[ruler] %s %-34s %7.2f %-4s target %.2f..%.2f  %s" % ["PASS" if ok else "FAIL", name, val, unit, lo, hi, src]
+	lines.append(s)
+	print(s)
+
+func _phys(n: int) -> void:
+	for i in n:
+		await get_tree().physics_frame
+
+func _reset(at: Vector3) -> void:
+	p.velocity = Vector3.ZERO
+	p.global_position = at
+	p.want_move = Vector3.ZERO
+	p.want_dash = false; p.want_jump = false; p.want_slide = false
+	p.stamina = float(p.stamina_max)
+	await _phys(20)
+
+func run(main: Node) -> int:
+	m = main
+	p = m.player
+	p.bot_mode = true
+	p.want_fire = false
+	var start: Vector3 = p.global_position + Vector3(0, 0.3, 0)
+	var dir := Vector3(0, 0, -1)
+	p.set_look(0.0, 0.0)
+	# --- run speed (in combat, so no sprint) ---
+	await _reset(start)
+	p._combat_t = 0.0
+	p.want_move = dir
+	await _phys(60)
+	var z0: float = p.global_position.z
+	for i in 30:
+		p._combat_t = 0.0
+		await get_tree().physics_frame
+	var run_v: float = absf(p.global_position.z - z0) / 0.5
+	_line("run speed (in combat)", run_v, 6.2, 8.2, "m/s", "[wiki] hero base move speed 6.2-8.2, most 6.3-7.0")
+	# --- out-of-combat sprint: delay and added speed ---
+	await _reset(start)
+	p._combat_t = 0.0
+	p.want_move = dir
+	var t_sprint := -1.0
+	for i in 60 * 8:
+		await get_tree().physics_frame
+		if p.sprinting and t_sprint < 0.0:
+			t_sprint = i / 60.0
+			break
+	_line("sprint starts after (out of combat)", t_sprint, 4.5, 5.5, "s", "[wiki] sprint after ~5 s out of combat")
+	await _phys(40)
+	var z1: float = p.global_position.z
+	await _phys(30)
+	var spr_v: float = absf(p.global_position.z - z1) / 0.5
+	_line("sprint adds", spr_v - run_v, 1.3, 1.9, "m/s", "[wiki] sprint +1.6 m/s")
+	# --- dash ---
+	await _reset(start)
+	p._combat_t = 0.0
+	var dz0: float = p.global_position.z
+	p.want_move = dir
+	p.want_dash = true
+	await _phys(2)
+	var spent: float = float(p.stamina_max) - p.stamina
+	p.want_move = Vector3.ZERO
+	await _phys(40)
+	var dash_d: float = absf(p.global_position.z - dz0)
+	_line("dash distance (from standstill)", dash_d, 4.5, 6.5, "m", "[design] no source yet; DASH_SPEED %.0f x %.2f s + glide-out" % [p.DASH_SPEED, p.DASH_TIME])
+	_line("dash costs (stamina pips)", spent, 0.95, 1.05, "pip", "[wiki] dash spends 1 stamina")
+	# --- stamina ---
+	_line("stamina pips", float(p.stamina_max), 3, 3, "pip", "[wiki] 3 stamina bars")
+	_line("stamina regen per pip", p.STAMINA_REGEN, 4.0, 5.0, "s", "[wiki] ~4.5 s per bar")
+	# --- jump / double jump ---
+	await _reset(start)
+	var y0: float = p.global_position.y
+	p.want_jump = true
+	var ymax := y0
+	for i in 90:
+		await get_tree().physics_frame
+		ymax = maxf(ymax, p.global_position.y)
+	_line("jump height", ymax - y0, 1.2, 1.8, "m", "[design] JUMP_V %.1f, gravity %.0f" % [p.JUMP_V, p.GRAVITY])
+	await _reset(start)
+	y0 = p.global_position.y
+	p.want_jump = true
+	await _phys(20)
+	p.want_jump = true
+	ymax = y0
+	for i in 100:
+		await get_tree().physics_frame
+		ymax = maxf(ymax, p.global_position.y)
+	_line("double jump apex", ymax - y0, 2.2, 3.4, "m", "[design] second jump 0.9x, costs 1 pip")
+	# --- slide ---
+	await _reset(start)
+	p._combat_t = 0.0
+	p.want_move = dir
+	await _phys(50)
+	var sz0: float = p.global_position.z
+	p.want_slide = true
+	p.want_move = Vector3.ZERO
+	await _phys(110)
+	p.want_slide = false
+	_line("slide distance (from run)", absf(p.global_position.z - sz0), 4.0, 9.0, "m", "[design] boost %.0f, friction %.0f" % [p.SLIDE_BOOST, p.SLIDE_FRICTION])
+	# --- camera ---
+	await _reset(start)
+	p.set_look(0.0, 0.0)
+	await _phys(30)
+	var vfov: float = p.cam.fov
+	_line("vertical FOV at rest", vfov, 60.0, 64.0, "deg", "[design] 62 deg vertical = 90 deg horizontal at 16:9")
+	var fr := framing(p)
+	_line("framing: hero centre x", fr.x, 0.33, 0.40, "W", "[frames] IGN/MikaelS/Mast grid")
+	_line("framing: head top y", fr.y, 0.42, 0.46, "H", "[frames] IGN/MikaelS/Mast grid")
+	_line("framing: hip y (bottom edge cuts hips)", fr.z, 0.95, 1.08, "H", "[frames] IGN/MikaelS/Mast grid")
+	print("[ruler] RESULT %d/%d pass" % [lines.size() - fails, lines.size()])
+	return 0 if fails == 0 else 1
+
+# framing at level aim, 16:9: returns (hero centre x, head top y, hip y) as screen fractions
+func framing(pl: Node) -> Vector3:
+	p = pl
+	var cam: Camera3D = p.cam
+	var top := -INF
+	for mi in p.model.find_children("*", "MeshInstance3D", true, false):
+		if not mi.visible: continue
+		var ab: AABB = mi.global_transform * mi.get_aabb()
+		top = maxf(top, ab.end.y)
+	var feet: float = p.global_position.y
+	var height := top - feet
+	# exact projection for the 16:9 shipping aspect (Camera3D keeps the vertical FOV), so the
+	# result does not depend on the headless window size
+	var inv := cam.global_transform.affine_inverse()
+	var tv := tan(deg_to_rad(cam.fov) * 0.5)
+	var proj := func(w: Vector3) -> Vector2:
+		var c: Vector3 = inv * w
+		return Vector2(0.5 + (c.x / -c.z) / (2.0 * tv * 16.0 / 9.0), 0.5 - (c.y / -c.z) / (2.0 * tv))
+	var gp: Vector3 = p.global_position
+	var head_f: Vector2 = proj.call(Vector3(gp.x, top, gp.z))
+	var hip_f: Vector2 = proj.call(Vector3(gp.x, feet + height * 0.53, gp.z))
+	var mid_f: Vector2 = proj.call(Vector3(gp.x, feet + height * 0.75, gp.z))
+	print("[ruler] info model height %.2f m, cam local %s, pitch %.2f, 16:9" % [height, str(cam.position), p.pitch])
+	return Vector3(mid_f.x, head_f.y, hip_f.y)

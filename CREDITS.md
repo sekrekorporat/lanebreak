@@ -25,7 +25,7 @@ No footage, audio, art or assets from any commercial game are included.
   - "Rustic Stone Wall" by Dimitrios Savva — https://polyhaven.com/a/rustic_stone_wall
 - **Kenney** sound packs by Kenney (www.kenney.nl), licence **CC0 1.0** (`assets/audio/KENNEY_LICENSE.txt`):
   - Impact Sounds — hit.ogg, crit.ogg, slide.ogg
-  - Sci-fi Sounds — dash.ogg, shield.ogg, tower.ogg, ult.ogg, zap.ogg, shoot_heavy.ogg
+  - Sci-fi Sounds — dash.ogg, shield.ogg, tower.ogg, ult.ogg, zap.ogg, shoot_heavy.ogg (dash.ogg trimmed to 0.36 s with a fade by us, round 2)
   - Interface Sounds — buy.ogg, upgrade.ogg, ui.ogg
   - Music Jingles — win.ogg, lose.ogg
 

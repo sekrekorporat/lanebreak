@@ -221,7 +221,7 @@ class Portraits extends Control:
 				var sub := str(hh.kills) + "/" + str(hh.deaths)
 				if not hh.alive and hh.has_method("respawn_left"):
 					sub = "%ds" % int(ceil(hh.respawn_left()))
-				draw_string(font, c + Vector2(-20, 40), sub, HORIZONTAL_ALIGNMENT_CENTER, 40, 13, Color(0.8, 0.85, 0.9))
+				draw_string(font, c + Vector2(-26, 46), sub, HORIZONTAL_ALIGNMENT_CENTER, 52, 20, Color(0.85, 0.9, 0.95))
 
 func _build() -> void:
 	# crosshair
@@ -247,14 +247,19 @@ func _build() -> void:
 	h.clock.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	h.score_b = label(top, "0", 24, Data.team_color(Data.BLUE)); h.score_b.position = Vector2(-100, 12)
 	h.score_r = label(top, "0", 24, Data.team_color(Data.RED)); h.score_r.position = Vector2(80, 12)
-	h.lanes = label(top, "", 13, Color(0.8, 0.8, 0.85)); h.lanes.position = Vector2(-100, 40); h.lanes.custom_minimum_size.x = 200
+	h.lanes = label(top, "", 20, Color(0.8, 0.8, 0.85)); h.lanes.position = Vector2(-120, 64); h.lanes.custom_minimum_size.x = 240
 	h.lanes.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	var pr := Portraits.new(); pr.hud = self; pr.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	top.add_child(pr); h.portraits = pr
-	h.obj_name = label(top, "", 15, Color(1, 0.75, 0.6)); h.obj_name.position = Vector2(-160, 72); h.obj_name.custom_minimum_size.x = 320
+	# objective readout on its own dark plate (eval 1: orange text on the bright sky was unreadable)
+	var oplate := Panel.new(); oplate.position = Vector2(-190, 96); oplate.size = Vector2(380, 52)
+	var ops := StyleBoxFlat.new(); ops.bg_color = Color(0.03, 0.04, 0.06, 0.72); ops.set_corner_radius_all(6)
+	oplate.add_theme_stylebox_override("panel", ops); oplate.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	top.add_child(oplate); h.obj_plate = oplate
+	h.obj_name = label(top, "", 22, Color(1, 0.82, 0.68)); h.obj_name.position = Vector2(-190, 98); h.obj_name.custom_minimum_size.x = 380
 	h.obj_name.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	h.obj_bar = ProgressBar.new(); h.obj_bar.show_percentage = false; h.obj_bar.max_value = 1.0
-	h.obj_bar.position = Vector2(-160, 96); h.obj_bar.size = Vector2(320, 8)
+	h.obj_bar.position = Vector2(-175, 132); h.obj_bar.size = Vector2(350, 9)
 	var ob := StyleBoxFlat.new(); ob.bg_color = Color(0, 0, 0, 0.6)
 	var of := StyleBoxFlat.new(); of.bg_color = Data.team_color(Data.RED)
 	h.obj_bar.add_theme_stylebox_override("background", ob); h.obj_bar.add_theme_stylebox_override("fill", of)
@@ -276,21 +281,21 @@ func _build() -> void:
 	# bottom-left: stats column + shards + item slots
 	var bl := Control.new(); bl.set_anchors_preset(Control.PRESET_BOTTOM_LEFT); bl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(bl)
-	h.stats = label(bl, "", 15, Color(0.85, 0.88, 0.92)); h.stats.position = Vector2(24, -430)
+	h.stats = label(bl, "", 20, Color(0.85, 0.88, 0.92)); h.stats.position = Vector2(24, -400)
 	h.shards = label(bl, "", 30, TEAL); h.shards.position = Vector2(24, -170)
 	h.items = HBoxContainer.new(); h.items.position = Vector2(24, -122); h.items.add_theme_constant_override("separation", 6)
 	h.items.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	bl.add_child(h.items)
-	h.hint = label(bl, "B shop · Alt+1-4 upgrade · Z/X/V item actives", 13, Color(1, 1, 1, 0.45)); h.hint.position = Vector2(24, -34)
+	h.hint = label(bl, "B shop · Alt+1-4 upgrade · Z/X/V item actives", 20, Color(1, 1, 1, 0.6)); h.hint.position = Vector2(24, -40)
 
 	# health (left of centre, low)
 	var hc := Control.new(); hc.set_anchors_preset(Control.PRESET_CENTER_BOTTOM); hc.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(hc)
 	var hb := HealthBar.new(); hb.hud = self; hb.position = Vector2(-660, -150); hb.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hc.add_child(hb); h.hpbar = hb
-	h.hptext = label(hc, "", 34, Color(1, 1, 1)); h.hptext.position = Vector2(-650, -200)
-	h.hero = label(hc, "", 15, Color(0.75, 0.85, 0.95)); h.hero.position = Vector2(-650, -112)
-	h.apl = label(hc, "", 15, GOLD); h.apl.position = Vector2(-430, -112)
+	h.hptext = label(hc, "", 46, Color(1, 1, 1)); h.hptext.position = Vector2(-650, -212)
+	h.hero = label(hc, "", 20, Color(0.75, 0.85, 0.95)); h.hero.position = Vector2(-650, -112)
+	h.apl = label(hc, "", 20, GOLD); h.apl.position = Vector2(-430, -112)
 
 	# abilities bottom-centre
 	h.abil = []
@@ -299,7 +304,7 @@ func _build() -> void:
 		ai.position = Vector2(-170 + i * 86, -140); ai.custom_minimum_size = Vector2(68, 80); ai.size = Vector2(68, 80)
 		ai.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		hc.add_child(ai)
-		var k := label(hc, str(i + 1), 15, Color(1, 1, 1, 0.9)); k.position = Vector2(-170 + i * 86 + 28, -168)
+		var k := label(hc, str(i + 1), 20, Color(1, 1, 1, 0.9)); k.position = Vector2(-170 + i * 86 + 27, -172)
 		var cd := label(hc, "", 24, Color(1, 1, 1)); cd.position = Vector2(-170 + i * 86 + 18, -124); cd.custom_minimum_size.x = 32
 		cd.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		h.abil.append({"icon": ai, "cd": cd})
@@ -312,8 +317,8 @@ func _build() -> void:
 	var mm := Minimap.new(); mm.hud = self; mm.position = Vector2(-224, -324); mm.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	br.add_child(mm); h.minimap = mm
 
-	var wm := label(root, "LANEBREAK v1", 12, Color(1, 1, 1, 0.3))
-	wm.set_anchors_preset(Control.PRESET_TOP_RIGHT); wm.position = Vector2(-120, 6)
+	var wm := label(root, "LANEBREAK v1.2", 14, Color(1, 1, 1, 0.35))
+	wm.set_anchors_preset(Control.PRESET_TOP_RIGHT); wm.position = Vector2(-150, 6)
 
 func hitmark(crit: bool) -> void:
 	_hitmark_t = 0.12
@@ -330,7 +335,7 @@ func toast(txt: String) -> void:
 func feed(txt: String, col := Color(1, 1, 1)) -> void:
 	var p := PanelContainer.new()
 	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var l := label(p, txt, 15, col)
+	var l := label(p, txt, 20, col)
 	h.feed.add_child(p)
 	while h.feed.get_child_count() > 5:
 		h.feed.get_child(0).queue_free()
@@ -358,7 +363,7 @@ func refresh_items() -> void:
 		p.add_theme_stylebox_override("panel", sb)
 		p.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		h.items.add_child(p)
-		var t := label(p, "I".repeat(it.tier), 12, Color(1, 1, 1, 0.8)); t.position = Vector2(4, 1)
+		var t := label(p, "I".repeat(it.tier), 15, Color(1, 1, 1, 0.8)); t.position = Vector2(4, 1)
 		var ai := acts.find(it)
 		if ai >= 0:
 			var kl := label(p, Data.ACTIVE_KEYS[ai], 16, GOLD); kl.position = Vector2(26, 22)
@@ -430,23 +435,23 @@ func open_shop() -> void:
 		var cv := VBoxContainer.new(); cv.add_theme_constant_override("separation", 8); cols.add_child(cv)
 		label(cv, cat.to_upper(), 22, Data.cat_color(cat))
 		for tier in [1, 2, 3]:
-			label(cv, "TIER %d · %d" % [tier, [0, 800, 1600, 3200][tier]], 14, Color(0.7, 0.72, 0.78))
+			label(cv, "TIER %d · %d" % [tier, [0, 800, 1600, 3200][tier]], 16, Color(0.7, 0.72, 0.78))
 			for it in Data.ITEMS:
 				if it.cat == cat and it.tier == tier:
 					cv.add_child(_card(it))
 	# upgrades
 	var uv := VBoxContainer.new(); uv.add_theme_constant_override("separation", 8); cols.add_child(uv)
 	label(uv, "ABILITIES", 22, GOLD)
-	label(uv, "Spend AP (1 / 2 / 5). Earned from total shards.", 14, Color(0.7, 0.72, 0.78))
+	label(uv, "Spend AP (1 / 2 / 5). Earned from total shards.", 16, Color(0.7, 0.72, 0.78))
 	var kit := Data.hero(player.hero_id)
 	for i in 4:
 		var ab = kit.abilities[i]
 		var p := PanelContainer.new(); p.custom_minimum_size = Vector2(380, 0)
 		var pv := VBoxContainer.new(); p.add_child(pv)
 		label(pv, "%s  %s   %s" % [ab.key, ab.name, "●".repeat(player.ab_level[i]) + "○".repeat(3 - player.ab_level[i])], 18, Color(1, 1, 1))
-		label(pv, ab.desc, 13, Color(0.75, 0.78, 0.85)).autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		label(pv, ab.desc, 16, Color(0.75, 0.78, 0.85)).autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		if player.ab_level[i] < 3:
-			label(pv, "Next: " + ab.up[player.ab_level[i]], 13, GOLD).autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			label(pv, "Next: " + ab.up[player.ab_level[i]], 16, GOLD).autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 			var b := Button.new(); b.text = "Upgrade (%d AP)" % player.upgrade_cost(i)
 			b.disabled = player.ap < player.upgrade_cost(i)
 			b.pressed.connect(func():
@@ -468,7 +473,7 @@ func _card(it: Dictionary) -> Control:
 	var hb := HBoxContainer.new(); p.add_child(hb)
 	var tv := VBoxContainer.new(); tv.size_flags_horizontal = Control.SIZE_EXPAND_FILL; hb.add_child(tv)
 	label(tv, it.name + ("   [ACTIVE]" if it.has("active") else ""), 16, Color(1, 1, 1))
-	label(tv, it.blurb, 12, Color(0.75, 0.78, 0.85))
+	label(tv, it.blurb, 15, Color(0.75, 0.78, 0.85))
 	var b := Button.new()
 	if owned:
 		b.text = "Sell %d" % int(it.cost * 0.5)
