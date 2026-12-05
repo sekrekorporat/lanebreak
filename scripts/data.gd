@@ -89,16 +89,21 @@ func hero(id:String) -> Dictionary:
 	return HEROES.get(id, HEROES["vess"])
 
 # ---------------- items ----------------
-# Three categories, three tiers (800 / 1600 / 3200 Shards). "active" items get the
-# next free key of Z / X / C. effect keys are read by player.apply_items().
+# Three categories, four tiers (800 / 1600 / 3200 / 6400 Shards), 10 items each (3 / 3 / 2 / 2 per tier; round 6,
+# spec SIDE A 1 item 3: real game = four price rows per category). "active" items get the next free key of Z / X / V.
+# effect keys are read by player.apply_items() and bot_hero._apply_items(); names are our own (BANNED_WORDS-clean).
 const ITEMS := [
 	# --- Weapon (amber) ---
 	{"id":"w1","cat":"Weapon","tier":1,"name":"Scrapshot Rounds","cost":800,"effect":{"gun_damage_pct":0.18},"blurb":"+18% weapon damage"},
 	{"id":"w2","cat":"Weapon","tier":1,"name":"Quickcycle Spring","cost":800,"effect":{"fire_rate_pct":0.15,"reload_pct":-0.15},"blurb":"+15% fire rate, 15% faster reload"},
 	{"id":"w3","cat":"Weapon","tier":2,"name":"Deepdrum Magazine","cost":1600,"effect":{"mag_pct":0.5,"gun_damage_pct":0.10},"blurb":"+50% ammo, +10% weapon damage"},
-	{"id":"w4","cat":"Weapon","tier":2,"name":"Headhunter Sights","cost":1600,"effect":{"crit_add":0.45},"blurb":"Headshots deal +45% more"},
+	{"id":"w4","cat":"Weapon","tier":2,"name":"Keeneye Sights","cost":1600,"effect":{"crit_add":0.45},"blurb":"Headshots deal +45% more"},
 	{"id":"w5","cat":"Weapon","tier":3,"name":"Overpressure Chamber","cost":3200,"effect":{"gun_damage_pct":0.40},"blurb":"+40% weapon damage"},
 	{"id":"w6","cat":"Weapon","tier":3,"name":"Overclock Trigger","cost":3200,"effect":{"fire_rate_pct":0.12},"active":{"kind":"overclock","cd":30.0},"blurb":"+12% fire rate. ACTIVE: +60% fire rate for 5 s"},
+	{"id":"w7","cat":"Weapon","tier":1,"name":"Bloodtap Rounds","cost":800,"effect":{"lifesteal":0.08},"blurb":"Heal 8% of weapon damage dealt"},
+	{"id":"w8","cat":"Weapon","tier":2,"name":"Longbarrel Rig","cost":1600,"effect":{"gun_damage_pct":0.14,"crit_add":0.05},"blurb":"+14% weapon damage, +5% headshot damage"},
+	{"id":"w9","cat":"Weapon","tier":4,"name":"Stormfeed Belt","cost":6400,"effect":{"fire_rate_pct":0.35,"mag_pct":0.60},"blurb":"+35% fire rate, +60% ammo"},
+	{"id":"w10","cat":"Weapon","tier":4,"name":"Executioner's Bore","cost":6400,"effect":{"gun_damage_pct":0.55,"crit_add":0.30},"blurb":"+55% weapon damage, +30% headshot damage"},
 	# --- Vigor (green) ---
 	{"id":"v1","cat":"Vigor","tier":1,"name":"Ironhide Plate","cost":800,"effect":{"max_health_add":180.0},"blurb":"+180 health"},
 	{"id":"v2","cat":"Vigor","tier":1,"name":"Mending Draught","cost":800,"effect":{"regen_add":2.0},"active":{"kind":"heal","cd":30.0},"blurb":"+2 regen. ACTIVE: heal 260 over 3 s"},
@@ -106,6 +111,10 @@ const ITEMS := [
 	{"id":"v4","cat":"Vigor","tier":2,"name":"Blink Charm","cost":1600,"effect":{"max_health_add":100.0},"active":{"kind":"blink","cd":18.0},"blurb":"+100 health. ACTIVE: blink 10 m forward"},
 	{"id":"v5","cat":"Vigor","tier":3,"name":"Ironroot Heart","cost":3200,"effect":{"max_health_add":550.0,"regen_add":6.0},"blurb":"+550 health, +6 regen"},
 	{"id":"v6","cat":"Vigor","tier":3,"name":"Stoneweave Mantle","cost":3200,"effect":{"damage_reduction":0.20,"max_health_add":150.0},"blurb":"-20% damage taken, +150 health"},
+	{"id":"v7","cat":"Vigor","tier":1,"name":"Roadwraps","cost":800,"effect":{"move_speed_add":0.6,"stamina_add":1},"blurb":"+0.6 m/s, +1 stamina"},
+	{"id":"v8","cat":"Vigor","tier":2,"name":"Wardstitch Vest","cost":1600,"effect":{"damage_reduction":0.12,"max_health_add":120.0},"blurb":"-12% damage taken, +120 health"},
+	{"id":"v9","cat":"Vigor","tier":4,"name":"Mountain's Marrow","cost":6400,"effect":{"max_health_add":900.0,"regen_add":10.0},"blurb":"+900 health, +10 regen"},
+	{"id":"v10","cat":"Vigor","tier":4,"name":"Aegis of Cinders","cost":6400,"effect":{"damage_reduction":0.28,"max_health_add":300.0},"blurb":"-28% damage taken, +300 health"},
 	# --- Arcana (violet) ---
 	{"id":"s1","cat":"Arcana","tier":1,"name":"Hexfocus","cost":800,"effect":{"arcane_pct":0.18},"blurb":"+18% ability power"},
 	{"id":"s2","cat":"Arcana","tier":1,"name":"Emberwell","cost":800,"effect":{"cdr":0.12},"blurb":"-12% ability cooldowns"},
@@ -113,8 +122,42 @@ const ITEMS := [
 	{"id":"s4","cat":"Arcana","tier":2,"name":"Disruptor Pulse","cost":1600,"effect":{"arcane_pct":0.10},"active":{"kind":"pulse","cd":22.0},"blurb":"+10% power. ACTIVE: 160 damage burst around you"},
 	{"id":"s5","cat":"Arcana","tier":3,"name":"Archon Lens","cost":3200,"effect":{"arcane_pct":0.60},"blurb":"+60% ability power"},
 	{"id":"s6","cat":"Arcana","tier":3,"name":"Timewound Coil","cost":3200,"effect":{"cdr":0.28,"arcane_lifesteal":0.15},"blurb":"-28% cooldowns, 15% arcane lifesteal"},
+	{"id":"s7","cat":"Arcana","tier":1,"name":"Kindling Vial","cost":800,"effect":{"arcane_pct":0.10,"regen_add":1.0},"blurb":"+10% ability power, +1 regen"},
+	{"id":"s8","cat":"Arcana","tier":2,"name":"Leyline Tap","cost":1600,"effect":{"cdr":0.16,"arcane_lifesteal":0.06},"blurb":"-16% cooldowns, 6% arcane lifesteal"},
+	{"id":"s9","cat":"Arcana","tier":4,"name":"Worldsplit Prism","cost":6400,"effect":{"arcane_pct":0.95},"blurb":"+95% ability power"},
+	{"id":"s10","cat":"Arcana","tier":4,"name":"Hourglass of Ash","cost":6400,"effect":{"cdr":0.35,"arcane_pct":0.25},"blurb":"-35% cooldowns, +25% ability power"},
 ]
 const CATS := ["Weapon", "Vigor", "Arcana"]
+const TIER_COST := [0, 800, 1600, 3200, 6400]
+# round 6 (spec SIDE A 1 item 4) spending bonus [design, own numbers]: shards spent in a category (items owned now)
+# -> a bonus while they are owned. Real game: a per-category bar that grows with what you spend there.
+const INVEST_STEPS := [800, 2400, 4800, 8000, 12800]
+const INVEST_BONUS := {"Weapon": [0.05, 0.10, 0.16, 0.24, 0.34], "Vigor": [0.06, 0.12, 0.20, 0.30, 0.42],
+	"Arcana": [0.05, 0.10, 0.16, 0.24, 0.34]}
+const INVEST_WHAT := {"Weapon": "weapon damage", "Vigor": "max health", "Arcana": "ability power"}
+
+## Interface (1) of spec 6: bonus (0.05 = +5 %) for `spent` shards in category `cat`.
+func invest_bonus(cat: String, spent: int) -> float:
+	var b := 0.0
+	var steps: Array = INVEST_BONUS.get(cat, [])
+	for i in mini(INVEST_STEPS.size(), steps.size()):
+		if spent >= INVEST_STEPS[i]: b = steps[i]
+	return b
+
+## how many of the 5 steps are reached (0-5)
+func invest_step(spent: int) -> int:
+	var n := 0
+	for t in INVEST_STEPS:
+		if spent >= t: n += 1
+	return n
+
+## shards spent per category for a list of owned items (Dictionaries or ids)
+func spent_by_cat(owned: Array) -> Dictionary:
+	var out := {"Weapon": 0, "Vigor": 0, "Arcana": 0}
+	for o in owned:
+		var it: Dictionary = o if o is Dictionary else item(str(o))
+		if it.has("cat"): out[it.cat] = int(out.get(it.cat, 0)) + int(it.cost)
+	return out
 const ACTIVE_KEYS := ["Z", "X", "V"]
 const MAX_ITEMS := 12
 
@@ -147,8 +190,8 @@ const UNLOCK_AT := [0, 400, 900, 1800]
 # round 5 (spec MAIN 2 item 1): bot build orders (a tier-3 item only after two tier-2s; real game: bots buy as they
 # earn). The demo hero uses its hero's order from follow mode on.
 const BOT_BUILDS := {
-	"vess": ["w1", "v1", "w2", "v3", "w3", "v5", "w5", "v6", "s2", "w4"],
-	"sable": ["s1", "w1", "s2", "s3", "v3", "s5", "w5", "v6", "s6", "v1"],
+	"vess": ["w1", "v1", "w2", "v3", "w3", "v5", "w5", "v6", "s2", "w4", "w10", "v9"],
+	"sable": ["s1", "w1", "s2", "s3", "v3", "s5", "w5", "v6", "s6", "v1", "s9", "v10"],
 }
 
 # ---------------- input map (built in code so it is identical on every platform) ----------------

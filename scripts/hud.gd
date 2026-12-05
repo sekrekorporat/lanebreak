@@ -215,13 +215,13 @@ class AbilityIcon extends Control:
 		if idx == 3 and ready and not locked: ring = Color(1, 0.6, 0.25)
 		draw_arc(c, r, 0, TAU, 40, ring, 2.0)
 		# can-upgrade ring (steady; no wall clock)
-		if p.ab_level[idx] < 3 and p.ap >= p.upgrade_cost(idx):
+		if p.ab_level[idx] < 3 and p.ap >= p.upgrade_cost(idx) and not locked:   # round 6 QA 5 bug 1: never on a locked one
 			draw_arc(c, r + 4.5, 0, TAU, 40, UPGRADE_RING, 3.0)
-		# level pips
+		# level pips (dimmed while the ability is locked)
 		for i in 3:
 			var on: bool = p.ab_level[idx] > i
 			var pc := c + Vector2((i - 1) * 12.0, r + 11)
-			draw_circle(pc, 4.0, GOLD if on else Color(0, 0, 0, 0.7))
+			draw_circle(pc, 4.0, (GOLD if on else Color(0, 0, 0, 0.7)) * Color(1, 1, 1, 0.4 if locked else 1.0))
 			draw_arc(pc, 4.0, 0, TAU, 10, Color(1, 1, 1, 0.35), 1.0)
 		# key digit on a dark chip under the pips
 		var kr := Rect2(Vector2(22, 84), Vector2(24, 24))
@@ -645,8 +645,10 @@ func update(delta: float) -> void:
 	# round 5 MAIN 3f items 2 + 7 (QA 4 bug 7): no crosshair while dead; "Respawn in N" in the centre instead
 	h.cross.visible = player.alive
 	h.ammo.visible = player.alive
-	h.respawn_plate.visible = not player.alive
-	if not player.alive:
+	# round 6 (QA 5 bug 2): MAIN's death screen (scripts/death_screen.gd) carries the count from round 6 on: the old
+	# plate only shows in a build without it (no second "respawn" text)
+	h.respawn_plate.visible = not player.alive and not _has_death_screen
+	if not player.alive and h.respawn_plate.visible:
 		h.respawn.text = "Respawn in %d" % int(ceil(player.respawn_left()))
 	var mt: float = main.match_time
 	h.clock.text = "%d:%02d" % [int(mt) / 60, int(mt) % 60]
@@ -698,90 +700,37 @@ func update(delta: float) -> void:
 	h.lanes.text = " · ".join(lanes)
 
 # ---------------- shop ----------------
+# round 6 (spec SIDE A 1, MUST 2): the shop is a board of tiles (scripts/shop_ui.gd). The tab and the selected tile
+# survive a rebuild (buy / sell / tab switch rebuild the board in one frame).
+var _has_death_screen: bool = ResourceLoader.exists("res://scripts/death_screen.gd")
+var shop_tab := 0          # 0 Weapon, 1 Vigor, 2 Arcana, 3 Abilities
+var shop_sel := ""         # selected item id
+var shop_ui: Control
+
 func open_shop() -> void:
 	if not (shop_layer and is_instance_valid(shop_layer)):
 		Audio.play_ui("shop_open", -8.0)
 	close_shop(false)
 	shop_layer = CanvasLayer.new(); shop_layer.layer = 28
 	add_child(shop_layer)
-	var r := Control.new(); r.set_anchors_preset(Control.PRESET_FULL_RECT); r.theme = theme_
-	shop_layer.add_child(r)
-	var bg := ColorRect.new(); bg.color = Color(0.02, 0.03, 0.06, 0.86); bg.set_anchors_preset(Control.PRESET_FULL_RECT)
-	r.add_child(bg)
-	var v := VBoxContainer.new(); v.position = Vector2(60, 50); v.custom_minimum_size = Vector2(1700, 0)   # round 3: 60 + 3 x 440 + 380 + gaps = 1814 < 1920
-	v.add_theme_constant_override("separation", 10)
-	r.add_child(v)
-	var head := HBoxContainer.new(); v.add_child(head)
-	label(head, "SHOP", 40, Color(0.9, 0.95, 1.0))
-	var sp := Control.new(); sp.custom_minimum_size.x = 40; head.add_child(sp)
-	label(head, "◆ %s shards     ◇ %d AP     items %d/%d (actives %d/3)" % [_fmt(player.shards), player.ap, player.items_owned.size(), Data.MAX_ITEMS, player.actives().size()], 22, TEAL)
-	var cols := HBoxContainer.new(); cols.add_theme_constant_override("separation", 18); v.add_child(cols)
-	for cat in Data.CATS:
-		var cv := VBoxContainer.new(); cv.add_theme_constant_override("separation", 8); cols.add_child(cv)
-		label(cv, cat.to_upper(), 22, Data.cat_color(cat))
-		for tier in [1, 2, 3]:
-			label(cv, "TIER %d · %d" % [tier, [0, 800, 1600, 3200][tier]], 16, Color(0.7, 0.72, 0.78))
-			for it in Data.ITEMS:
-				if it.cat == cat and it.tier == tier:
-					cv.add_child(_card(it))
-	# upgrades
-	var uv := VBoxContainer.new(); uv.add_theme_constant_override("separation", 8); cols.add_child(uv)
-	label(uv, "ABILITIES", 22, GOLD)
-	label(uv, "Spend AP (1 / 2 / 5). Earned from total shards.", 16, Color(0.7, 0.72, 0.78))
-	var kit := Data.hero(player.hero_id)
-	for i in 4:
-		var ab = kit.abilities[i]
-		var p := PanelContainer.new(); p.custom_minimum_size = Vector2(380, 0)
-		var pv := VBoxContainer.new(); p.add_child(pv)
-		label(pv, "%s  %s   %s" % [ab.key, ab.name, "●".repeat(player.ab_level[i]) + "○".repeat(3 - player.ab_level[i])], 18, Color(1, 1, 1))
-		label(pv, ab.desc, 16, Color(0.75, 0.78, 0.85)).autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		if player.ab_level[i] < 3:
-			label(pv, "Next: " + ab.up[player.ab_level[i]], 16, GOLD).autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-			var b := Button.new(); b.text = "Upgrade (%d AP)" % player.upgrade_cost(i)
-			b.disabled = player.ap < player.upgrade_cost(i)
-			b.pressed.connect(func():
-				if player.upgrade_ability(i): open_shop())
-			_click(b)
-			pv.add_child(b)
-		uv.add_child(p)
-	var close := Button.new(); close.text = "Close  (B / Esc)"; close.custom_minimum_size = Vector2(240, 44)
-	close.pressed.connect(func(): main.close_panel())
-	_click(close)
-	uv.add_child(close)
+	shop_ui = load("res://scripts/shop_ui.gd").new()
+	shop_layer.add_child(shop_ui)
+	shop_ui.setup(self, player)
+	if _qa_hover:
+		var t = shop_ui.selected_tile()
+		if t: t.hovered = true; t._refresh()
 
-func _card(it: Dictionary) -> Control:
-	var owned: bool = player.owns(it.id)
-	var p := PanelContainer.new(); p.custom_minimum_size = Vector2(440, 0)   # fixed width: blurbs wrap (the glyph pushed the abilities column off screen)
-	var sb := StyleBoxFlat.new(); sb.bg_color = Color(0.08, 0.09, 0.13, 0.95)
-	sb.border_color = Data.cat_color(it.cat) if not owned else GOLD
-	sb.set_border_width_all(2); sb.set_corner_radius_all(5)
-	sb.content_margin_left = 8; sb.content_margin_right = 8; sb.content_margin_top = 4; sb.content_margin_bottom = 4
-	p.add_theme_stylebox_override("panel", sb)
-	var hb := HBoxContainer.new(); p.add_child(hb)
-	hb.add_theme_constant_override("separation", 8)
-	var gb := GlyphBox.new(); gb.it = it; gb.custom_minimum_size = Vector2(39, 39)
-	gb.size_flags_vertical = Control.SIZE_SHRINK_CENTER; gb.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	hb.add_child(gb)
-	var tv := VBoxContainer.new(); tv.size_flags_horizontal = Control.SIZE_EXPAND_FILL; hb.add_child(tv)
-	label(tv, it.name + ("   [ACTIVE]" if it.has("active") else ""), 16, Color(1, 1, 1))
-	var bl := label(tv, it.blurb, 15, Color(0.75, 0.78, 0.85))
-	bl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	bl.custom_minimum_size.x = 240
-	var b := Button.new()
-	if owned:
-		b.text = "Sell %d" % int(it.cost * 0.5)
-		b.pressed.connect(func():
-			player.sell_item(it); refresh_items(); open_shop())
-	else:
-		b.text = "◆ %d" % it.cost
-		b.disabled = player.shards < it.cost or player.items_owned.size() >= Data.MAX_ITEMS or (it.has("active") and player.actives().size() >= 3)
-		b.pressed.connect(func():
-			if player.buy_item(it):
-				refresh_items(); open_shop())
-	b.custom_minimum_size = Vector2(96, 36)
-	_click(b)
-	hb.add_child(b)
-	return p
+## --qa=shop (round 6, spec SIDE A 1 item 5; main.gd calls it through the merge script): 5000 shards, one owned
+## tier-1 item, the tier-4 row unaffordable (6400 > 5000), Weapon tab, tile 2 hovered: one still shows every state
+func qa_shop_setup() -> void:
+	player.shards = 5000
+	if not player.owns("w1"):
+		player.items_owned.append(Data.item("w1")); player.apply_items()
+	shop_tab = 0
+	shop_sel = "w2"
+	_qa_hover = true
+
+var _qa_hover := false
 
 func close_shop(sound := true) -> void:
 	if shop_layer and is_instance_valid(shop_layer):

@@ -668,6 +668,10 @@ func upgrade_cost(i: int) -> int:
 	return Data.AP_COST[ab_level[i]] if ab_level[i] < 3 else 999
 
 func upgrade_ability(i: int) -> bool:
+	# round 6 (QA 5 bug 1, S3): no ability point on a locked ability (the quiet "locked" tick, as a refused cast)
+	if not ability_unlocked(i):
+		Audio.play_ui("ui", -14.0, 0.7)
+		return false
 	if ab_level[i] >= 3 or ap < upgrade_cost(i):
 		return false
 	ap -= upgrade_cost(i)
@@ -1054,6 +1058,8 @@ func respawn(at: Vector3) -> void:
 	velocity = Vector3.ZERO
 	emit_signal("stats_changed")
 
+var invest := {"Weapon": 0.0, "Vigor": 0.0, "Arcana": 0.0}   # round 6: current spending bonus per category
+
 func apply_items() -> void:
 	var h := Data.hero(hero_id)
 	max_hp = h.max_health
@@ -1093,6 +1099,13 @@ func apply_items() -> void:
 		if e.has("cdr"): cdr += e.cdr
 		if e.has("crit_add"): crit_mult += e.crit_add
 		if e.has("damage_reduction"): dmg_reduction += e.damage_reduction
+	# round 6 (spec SIDE A 1 item 4): spending bonus per category (Data.invest_bonus), gone at once when sold
+	var spent: Dictionary = Data.spent_by_cat(items_owned)
+	invest = {"Weapon": Data.invest_bonus("Weapon", spent.Weapon), "Vigor": Data.invest_bonus("Vigor", spent.Vigor),
+		"Arcana": Data.invest_bonus("Arcana", spent.Arcana)}
+	dmg_pct += invest.Weapon
+	max_hp *= 1.0 + invest.Vigor
+	arcane += invest.Arcana
 	gun_damage *= (1.0 + dmg_pct)
 	gun_fire_rate *= (1.0 + fr_pct)
 	gun_mag = int(round(gun_mag * (1.0 + mag_pct)))

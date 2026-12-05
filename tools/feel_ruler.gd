@@ -390,6 +390,152 @@ func side04a(main: Node) -> Array:
 	return out
 
 
+# ---- round 6 SIDE A checks for the selftest (main.gd calls this once through side_a_merge.py) ----
+# Shop board (spec SIDE A 1 = MUST 2) with real input, the 30-item table, the spending bonus, the locked-upgrade fix.
+func _right_click(main: Node, c: Control) -> void:
+	var pos: Vector2 = c.get_global_transform_with_canvas() * (c.size * 0.5)
+	for down in [true, false]:
+		var e := InputEventMouseButton.new()
+		e.button_index = MOUSE_BUTTON_RIGHT; e.pressed = down
+		e.position = pos; e.global_position = pos
+		if down: e.button_mask = MOUSE_BUTTON_MASK_RIGHT
+		main.get_viewport().push_input(e, true)
+		await main.get_tree().process_frame
+
+func _tile(hud, id: String) -> Control:
+	if hud.shop_ui == null or not is_instance_valid(hud.shop_ui): return null
+	for t in hud.shop_ui.tiles:
+		if t.it.id == id: return t
+	return null
+
+func _min_font(n: Node) -> int:
+	var lo := 999
+	var st: Array = [n]
+	while not st.is_empty():
+		var c: Node = st.pop_back()
+		st.append_array(c.get_children())
+		if (c is Label or c is Button) and c.is_visible_in_tree() and str(c.get("text")) != "":
+			lo = mini(lo, (c as Control).get_theme_font_size("font_size"))
+	return lo
+
+func side06a(main: Node) -> Array:
+	var out: Array = []
+	var tree: SceneTree = main.get_tree()
+	var pl: Node = main.player
+	var hud = main.hud
+	var keep_items: Array = pl.items_owned.duplicate()
+	var keep_shards: int = pl.shards
+	# 1. item table: 30 items, 10 per category = 3 / 3 / 2 / 2 per tier, tier 4 = 6400, unique names, glyphs, no banned words
+	var re := RegEx.new(); re.compile(main.BANNED_WORDS)
+	var names := {}; var per := {}; var t4_ok := true; var glyph_ok := true; var banned := []
+	for it in Data.ITEMS:
+		names[it.name] = true
+		var key := "%s%d" % [it.cat, it.tier]
+		per[key] = int(per.get(key, 0)) + 1
+		if it.tier == 4 and it.cost != 6400: t4_ok = false
+		if not HudGlyphs.has_item(it.id): glyph_ok = false
+		if re.search(it.name) or re.search(it.blurb): banned.append(it.name)
+	var rows_ok := true
+	for cat in Data.CATS:
+		for tier in [1, 2, 3, 4]:
+			if int(per.get("%s%d" % [cat, tier], 0)) != [0, 3, 3, 2, 2][tier]: rows_ok = false
+	out.append(["shop items: %d items, %d unique names, 3/3/2/2 per tier per category %s, tier 4 = 6400 %s, a glyph each %s, banned words %s" % [Data.ITEMS.size(), names.size(), str(rows_ok), str(t4_ok), str(glyph_ok), str(banned)],
+		Data.ITEMS.size() == 30 and names.size() == 30 and rows_ok and t4_ok and glyph_ok and banned.is_empty()])
+	# 2. spending bonus: +5 % weapon damage at 800 spent, gone after selling (player), interface for MAIN's bots
+	pl.items_owned = []
+	pl.apply_items()
+	var dmg0: float = pl.gun_damage
+	pl.shards = 800
+	var bought: bool = pl.buy_item(Data.item("w2"))   # 800, no damage stat of its own
+	var b1: float = pl.invest.Weapon
+	var dmg1: float = pl.gun_damage
+	pl.sell_item(Data.item("w2"))
+	var b2: float = pl.invest.Weapon
+	var dmg2: float = pl.gun_damage
+	var steps_ok: bool = absf(Data.invest_bonus("Vigor", 2400) - 0.12) < 0.001 and absf(Data.invest_bonus("Arcana", 12800) - 0.34) < 0.001 and Data.invest_bonus("Weapon", 799) == 0.0
+	out.append(["spending bonus: 800 spent in Weapon -> +%d %% (damage %.1f -> %.1f), sold -> +%d %% (%.1f); table steps %s" % [roundi(b1 * 100), dmg0, dmg1, roundi(b2 * 100), dmg2, str(steps_ok)],
+		bought and absf(b1 - 0.05) < 0.001 and absf(dmg1 - dmg0 * 1.05) < 0.01 and b2 == 0.0 and absf(dmg2 - dmg0) < 0.01 and steps_ok])
+	# 3. the board: open with real input, 4 tier rows, >= 10 tiles, owned stamp + dimmed tile, detail, bar, layout, fonts
+	pl.items_owned = [Data.item("w1")]
+	pl.apply_items()
+	pl.shards = 5000
+	hud.shop_tab = 0; hud.shop_sel = ""
+	await main._sim_key(KEY_B)
+	await tree.process_frame
+	var ui = hud.shop_ui
+	var open_ok: bool = ui != null and is_instance_valid(ui) and main.state == main.S.SHOP
+	var n_tiles: int = ui.tiles.size() if open_ok else 0
+	var headers := 0; var owned_n := 0; var dim_n := 0
+	if open_ok:
+		for c in ui.get_children():
+			if c is Panel: headers += 1
+		for t in ui.tiles:
+			if t.owned: owned_n += 1
+			elif not t.afford: dim_n += 1
+	var det_ok: bool = open_ok and ui.detail.name.text != "" and ui.detail.stats.text != "" and ui.invest_bar != null
+	var lay: Array = ui.layout_fails() if open_ok else ["not open"]
+	var fit: String = HudCheck.shop_fits(hud) if open_ok else "not open"
+	var mf: int = _min_font(hud.shop_layer) if open_ok else 0
+	out.append(["shop board: %d tier rows, %d tiles, owned %d, dimmed %d, detail + spending bar %s, layout %s, fits %s, smallest text %d px (= %.1f at 1280)" % [headers, n_tiles, owned_n, dim_n, str(det_ok), "OK" if lay.is_empty() else str(lay.slice(0, 2)), "OK" if fit == "" else fit, mf, mf / 1.5],
+		open_ok and headers == 4 and n_tiles >= 10 and owned_n >= 1 and dim_n >= 1 and det_ok and lay.is_empty() and fit == "" and mf >= 20])
+	# 4. left click on a tile buys it, right click sells it for 50 %
+	var t7: Control = _tile(hud, "w7")
+	var s0: int = pl.shards
+	if t7: await main._sim_click(t7)
+	await tree.process_frame
+	var buy_ok: bool = t7 != null and pl.owns("w7") and pl.shards == s0 - 800
+	var t7b: Control = _tile(hud, "w7")
+	var s1: int = pl.shards
+	if t7b: await _right_click(main, t7b)
+	await tree.process_frame
+	var sell_ok: bool = t7b != null and not pl.owns("w7") and pl.shards == s1 + 400
+	out.append(["shop real input: left click on a tile buys (shards %d -> %d, owned %s), right click sells (+%d)" % [s0, s1, str(buy_ok), pl.shards - s1], buy_ok and sell_ok])
+	# 5. Enter buys the selected tile; the tier-4 tile stays refused at 5000 shards
+	var t9: Control = _tile(hud, "w9")
+	if t9: hud.shop_ui.select_tile(t9)
+	await main._sim_key(KEY_ENTER)
+	var refused: bool = not pl.owns("w9")
+	var t8: Control = _tile(hud, "w8")
+	if t8: hud.shop_ui.select_tile(t8)
+	var s2: int = pl.shards
+	await main._sim_key(KEY_ENTER)
+	out.append(["shop keys: Enter on tier-4 (6400 > %d) refused %s, Enter on Longbarrel Rig buys (%d -> %d)" % [s2, str(refused), s2, pl.shards], refused and pl.owns("w8") and pl.shards == s2 - 1600])
+	# 6. tabs switch by click and by key
+	var tb: Button = hud.shop_ui.tab_buttons[1] if hud.shop_ui.tab_buttons.size() > 1 else null
+	if tb: await main._sim_click(tb)
+	await tree.process_frame
+	var by_click: int = hud.shop_tab
+	await main._sim_key(KEY_3)
+	await tree.process_frame
+	var by_key3: int = hud.shop_tab
+	var arc_first: String = hud.shop_ui.tiles[0].it.cat if hud.shop_ui.tiles.size() > 0 else ""
+	await main._sim_key(KEY_4)
+	await tree.process_frame
+	var by_key4: int = hud.shop_tab
+	await main._sim_key(KEY_1)
+	await tree.process_frame
+	out.append(["shop tabs: click tab 2 -> %d, key 3 -> %d (%s tiles), key 4 -> %d (abilities), key 1 -> %d; abilities keys do not cast while open" % [by_click, by_key3, arc_first, by_key4, hud.shop_tab],
+		by_click == 1 and by_key3 == 2 and arc_first == "Arcana" and by_key4 == 3 and hud.shop_tab == 0])
+	await main._sim_key(KEY_B)
+	await tree.process_frame
+	# 7. QA 5 bug 1: no ability point on a locked ability
+	var keep_all: bool = pl.unlock_all
+	var keep_earned: int = pl.shards_earned
+	var keep_ap: int = pl.ap
+	var keep_lv: int = pl.ab_level[3]
+	pl.unlock_all = false
+	pl.shards_earned = Data.SHARD_START + 100
+	pl.ap = 9
+	var up_locked: bool = pl.upgrade_ability(3)
+	var ap_after: int = pl.ap
+	pl.unlock_all = keep_all; pl.shards_earned = keep_earned; pl.ap = keep_ap; pl.ab_level[3] = keep_lv
+	out.append(["no upgrade while locked: ability 4 at +100 shards refused %s, AP kept %s" % [str(not up_locked), str(ap_after == 9)], not up_locked and ap_after == 9])
+	pl.items_owned = keep_items
+	pl.apply_items()
+	pl.shards = keep_shards
+	hud.shop_tab = 0; hud.shop_sel = ""
+	return out
+
 # ---- round 5 SIDE A checks for the selftest (main.gd calls this once; returns [[name, ok], ...]) ----
 func side05a(main: Node) -> Array:
 	var out: Array = []

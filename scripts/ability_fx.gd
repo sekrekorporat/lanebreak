@@ -32,6 +32,7 @@ uniform bool bill = false;  // y-axis billboard (flame cards)
 uniform bool use_vc = false;
 uniform float inner = 0.78;
 uniform float seed = 0.0;
+uniform float inner_a = 0.06;  // mode 7: alpha left in the middle of a rim shell
 void vertex() {
 	if (bill) {
 		MODELVIEW_MATRIX = VIEW_MATRIX * mat4(vec4(normalize(cross(vec3(0.0, 1.0, 0.0), INV_VIEW_MATRIX[2].xyz)), 0.0), vec4(0.0, 1.0, 0.0, 0.0), vec4(normalize(cross(INV_VIEW_MATRIX[0].xyz, vec3(0.0, 1.0, 0.0))), 0.0), MODEL_MATRIX[3]);
@@ -61,6 +62,10 @@ void fragment() {
 		a *= pow(1.0 - h, 1.6) * (0.75 + 0.25 * sin(UV.x * 31.0 - TIME * 9.0 + seed)) * smoothstep(0.0, 0.04, UV.x) * smoothstep(1.0, 0.96, UV.x);
 	} else if (mode == 5) {
 		a *= 1.0 - smoothstep(0.0, 1.0, length(p));
+	} else if (mode == 7) {
+		// rim only (round 6, Ashward): the face of the shell is nearly clear, only the outline reads
+		float f = 1.0 - abs(dot(normalize(NORMAL), normalize(VIEW)));
+		a *= inner_a + (1.0 - inner_a) * smoothstep(0.55, 0.92, f);
 	} else if (mode == 6) {
 		float x = abs(p.x);
 		a *= (1.0 - smoothstep(0.35, 1.0, x)) * (0.65 + 0.35 * sin(UV.y * 40.0 - TIME * 14.0 + seed)) * smoothstep(0.0, 0.05, UV.y) * smoothstep(1.0, 0.9, UV.y);
@@ -91,6 +96,7 @@ class FxPart extends MeshInstance3D:
 	var spin := 0.0
 	var flicker := 0.0
 	var jag := false
+	var cam_clear := 0.0      # > 0: a shell that is gone while the camera is inside or within this many metres of it
 	var jag_r := 0.5
 	var jag_col := Color(1, 1, 1)
 	var jag_hw := 0.025
@@ -148,7 +154,14 @@ class FxPart extends MeshInstance3D:
 				# a shell (Ashward) seen from inside shows only its back faces = a white wash round the hero when the
 				# camera is pulled in by a wall (V4 t=18, lum 197): gone while the camera is inside, back at 0.9 m out
 				var lp := global_transform.affine_inverse() * cam.global_position   # ellipsoid-aware (flat cloud disc)
-				cur_alpha *= smoothstep(1.0, 1.35, lp.length() / maxf((mesh as SphereMesh).radius, 0.001))
+				var k := lp.length() / maxf((mesh as SphereMesh).radius, 0.001)
+				if cam_clear > 0.0:
+					# round 6 (spec SIDE A 2 item 1): metres from the camera to the shell along the ray from its centre;
+					# gone inside and within cam_clear, full 0.5 m further out (V7 t=55: camera at the edge = 25 % white)
+					var ds := dc * (1.0 - 1.0 / maxf(k, 0.001)) if k > 1.0 else -1.0
+					cur_alpha *= smoothstep(cam_clear, cam_clear + 0.5, ds)
+				else:
+					cur_alpha *= smoothstep(1.0, 1.35, k)
 			elif scale.x < 3.0:
 				cur_alpha *= smoothstep(0.8, 1.6, dc)
 		if mat: mat.set_shader_parameter("alpha", cur_alpha)
@@ -443,26 +456,30 @@ static func _trail_dot(root: Node, pos: Vector3, c: Color) -> void:
 static func _ashward(root: Node, caster: Node3D, c: Color) -> void:
 	var dur := 4.0
 	var chest := Vector3(0, 1.05, 0)
-	# shell hugs the body (0.62 x 1.05 m): the old 1.25 m bubble, seen from the over-shoulder camera 1.7 m back, filled
-	# ~90 % of the frame with a white fresnel wash (fixed view V4 t=18, lum 199). Real game: a self-shield reads as a
-	# tight tinted outline on the hero, not a room-sized bubble.
-	var shell := _part(root, "ashward", _sphere(1.0), _mat(c.lerp(Color(0.6, 0.85, 1.0), 0.35), 1.2, 3), caster.global_position + chest, [0.05, dur - 0.5, 0.45])
-	shell.follow = caster; shell.offset = chest; shell.a_max = 0.6
-	shell.s0 = Vector3(0.45, 0.8, 0.45); shell.s1 = Vector3(0.62, 1.05, 0.62); shell.s_time = 0.2
-	# ash swirl: 8 cards orbiting the caster at 1.0 m (was 1.8 m: crossed the camera), heights 0.3-2.4 m, ember-grey
-	var pivot := _part(root, "ashward", _plane(Vector2(2, 2)), _mat(c, 1.6, 1), caster.global_position + Vector3(0, 0.08, 0), [0.05, dur - 0.5, 0.45])
+	# Round 6 (spec SIDE A 2 item 1, MUST 3): a tinted RIM on the hero, never a white bubble. v1.5 was an additive
+	# fresnel shell (energy 1.2, pale blue): 7.5 % of V4 pure white, 25.4 % in V7 with the camera at its edge.
+	# Real game: shields and buffs are thin coloured rims on the hero and the fight stays visible (blown-out pixels
+	# <= 1.2 % of any reference frame). Now: mix-blend (not additive), saturated amber (_hot), interior alpha 0.06,
+	# gone while the camera is inside or within 1 m of the shell; no ground ring; a small warm light, no wash.
+	var shell := _part(root, "ashward", _sphere(1.0), _mat(_hot(c), 1.0, 7, false), caster.global_position + chest, [0.05, dur - 0.5, 0.45])
+	shell.follow = caster; shell.offset = chest; shell.a_max = 0.85; shell.cam_clear = 1.0
+	shell.mat.set_shader_parameter("inner_a", 0.06)
+	shell.s0 = Vector3(0.45, 0.8, 0.45); shell.s1 = Vector3(0.66, 1.08, 0.66); shell.s_time = 0.2
+	# ash swirl: 8 small ember cards orbiting at 1.0 m (mix-blend, saturated: they tint, never go white); the pivot
+	# carries no mesh any more (v1.5 drew a 2 m additive ground ring = the ground wash under the hero)
+	var pivot := _part(root, "ashward", null, null, caster.global_position + Vector3(0, 0.08, 0), [0.05, dur - 0.5, 0.45])
 	pivot.follow = caster; pivot.offset = Vector3(0, 0.08, 0); pivot.spin = 2.4
 	pivot.scale = Vector3(2.0, 1, 2.0)
-	var ash := c.lerp(Color(0.75, 0.72, 0.7), 0.45)
+	var ash := _hot(c).lerp(Color(0.55, 0.5, 0.48), 0.35)
 	for k in 8:
 		var ang := TAU * k / 8.0
-		var m := _mat(ash, 1.8, 2); m.set_shader_parameter("bill", true)
+		var m := _mat(ash, 1.0, 2, false); m.set_shader_parameter("bill", true)
 		var card := FxPart.new()
-		card.fx_id = "ashward"; card.mesh = _quad(Vector2(0.7, 1.1)); card.mat = m; card.material_override = m
-		card.fade_in = 0.1; card.hold = dur - 0.6; card.fade_out = 0.45; card.flicker = 0.25
+		card.fx_id = "ashward"; card.mesh = _quad(Vector2(0.45, 0.8)); card.mat = m; card.material_override = m
+		card.fade_in = 0.1; card.hold = dur - 0.6; card.fade_out = 0.45; card.flicker = 0.25; card.a_max = 0.75
 		pivot.add_child(card)
 		card.position = Vector3(cos(ang) * 0.5, (0.15 + 1.1 * fmod(k * 0.37, 1.0)) , sin(ang) * 0.5)   # pivot is x2 wide -> 1.0 m
-	_light(root, caster.global_position + chest, c, 2.0, 6.0, dur)
+	_light(root, caster.global_position + chest, c, 0.7, 3.5, dur)
 
 static func _pyreclaim(root: Node, caster: Node3D, from: Vector3, c: Color) -> void:
 	var g := Vector3(caster.global_position.x, caster.global_position.y, caster.global_position.z)

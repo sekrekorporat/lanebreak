@@ -4,7 +4,8 @@ class_name HudGlyphs
 # item(ci, id, c, s, col): one glyph per item id (18, all different), centred on c, s = box size in px.
 # ability(ci, name, c, s, col): one pictogram per ability (8).
 
-const ITEM_IDS := ["w1","w2","w3","w4","w5","w6","v1","v2","v3","v4","v5","v6","s1","s2","s3","s4","s5","s6"]
+const ITEM_IDS := ["w1","w2","w3","w4","w5","w6","w7","w8","w9","w10","v1","v2","v3","v4","v5","v6","v7","v8","v9","v10",
+	"s1","s2","s3","s4","s5","s6","s7","s8","s9","s10"]   # round 6: 30 items, 12 new glyphs (same drawing language)
 const ABILITY_NAMES := ["Emberdash","Cinderbloom","Ashward","Pyreclaim","Arc Step","Chain Spark","Capacitor","Thunderhead"]
 
 static func has_item(id: String) -> bool:
@@ -42,7 +43,7 @@ static func item(ci: CanvasItem, id: String, c: Vector2, s: float, col: Color) -
 			for i in 6:
 				ci.draw_circle(c + Vector2.from_angle(i * TAU / 6.0) * 0.36 * u, 0.12 * u, col)
 			ci.draw_circle(c, 0.1 * u, col)
-		"w4":   # Headhunter Sights: scope reticle
+		"w4":   # Keeneye Sights: scope reticle
 			ci.draw_arc(c, 0.58 * u, 0, TAU, 28, col, w)
 			for d in [Vector2(1,0), Vector2(-1,0), Vector2(0,1), Vector2(0,-1)]:
 				ci.draw_line(c + d * 0.2 * u, c + d * 0.8 * u, col, w)
@@ -106,6 +107,58 @@ static func item(ci: CanvasItem, id: String, c: Vector2, s: float, col: Color) -
 				var a := i * 0.42
 				sp.append(Vector2.from_angle(a) * (0.08 + i * 0.0145))
 			_line(ci, c, u, sp, col, w)
+		# ---- round 6 (spec SIDE A 1 item 3): the 12 new items ----
+		"w7":   # Bloodtap Rounds: a cartridge over a drop
+			ci.draw_rect(Rect2(c + Vector2(-0.14, -0.62) * u, Vector2(0.28, 0.5) * u), col)
+			_poly(ci, c, u, [Vector2(-0.14, -0.64), Vector2(0.14, -0.64), Vector2(0, -0.9)], col)
+			_poly(ci, c, u, [Vector2(0, -0.05), Vector2(0.34, 0.38), Vector2(0.2, 0.62), Vector2(0, 0.68), Vector2(-0.2, 0.62), Vector2(-0.34, 0.38)], col)
+		"w8":   # Longbarrel Rig: a long barrel with a grip and a front post
+			ci.draw_rect(Rect2(c + Vector2(-0.8, -0.16) * u, Vector2(1.6, 0.2) * u), col)
+			_poly(ci, c, u, [Vector2(-0.55, 0.04), Vector2(-0.3, 0.04), Vector2(-0.4, 0.6), Vector2(-0.62, 0.6)], col)
+			ci.draw_rect(Rect2(c + Vector2(0.62, -0.38) * u, Vector2(0.1, 0.22) * u), col)
+		"w9":   # Stormfeed Belt: a cartridge belt bending round
+			for i in 6:
+				var a := PI * 0.95 + i * 0.26
+				var q := c + Vector2.from_angle(a) * 0.58 * u + Vector2(0.35, 0.2) * u
+				ci.draw_set_transform(q, a + PI * 0.5, Vector2.ONE)
+				ci.draw_rect(Rect2(Vector2(-0.09, -0.3) * u, Vector2(0.18, 0.44) * u), col)
+				ci.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+			_line(ci, c, u, [Vector2(-0.1, 0.62), Vector2(0.75, 0.62)], col, w)
+		"w10":   # Executioner's Bore: a bore seen end-on with a heavy crosshair
+			ci.draw_arc(c, 0.66 * u, 0, TAU, 32, col, w * 1.6)
+			ci.draw_arc(c, 0.34 * u, 0, TAU, 24, col, w)
+			for d in [Vector2(1,0), Vector2(-1,0), Vector2(0,1), Vector2(0,-1)]:
+				_poly(ci, c, u, [d * 0.42 + Vector2(-d.y, d.x) * 0.1, d * 0.9, d * 0.42 - Vector2(-d.y, d.x) * 0.1], col)
+		"v7":   # Roadwraps: a boot with wind lines
+			_poly(ci, c, u, [Vector2(-0.3, -0.6), Vector2(0.05, -0.6), Vector2(0.05, 0.15), Vector2(0.6, 0.3), Vector2(0.62, 0.55), Vector2(-0.3, 0.55)], col)
+			for i in 3:
+				var y := -0.35 + i * 0.25
+				ci.draw_line(c + Vector2(-0.85, y) * u, c + Vector2(-0.45, y) * u, col, w)
+		"v8":   # Wardstitch Vest: a vest with a stitch line
+			_poly(ci, c, u, [Vector2(-0.6, -0.5), Vector2(-0.25, -0.65), Vector2(0, -0.4), Vector2(0.25, -0.65), Vector2(0.6, -0.5), Vector2(0.55, 0.65), Vector2(-0.55, 0.65)], col)
+			for i in 5:
+				var y := -0.3 + i * 0.22
+				ci.draw_line(c + Vector2(-0.07, y) * u, c + Vector2(0.07, y + 0.1) * u, Color(0.06, 0.07, 0.1), w)
+		"v9":   # Mountain's Marrow: a peak with a heart in it
+			_poly(ci, c, u, [Vector2(-0.85, 0.65), Vector2(-0.2, -0.65), Vector2(0.1, -0.15), Vector2(0.3, -0.4), Vector2(0.85, 0.65)], col)
+			_poly(ci, c, u, [Vector2(0, 0.5), Vector2(-0.24, 0.24), Vector2(-0.2, 0.06), Vector2(0, 0.14), Vector2(0.2, 0.06), Vector2(0.24, 0.24)], Color(0.06, 0.07, 0.1))
+		"v10":   # Aegis of Cinders: a shield with a flame
+			_poly(ci, c, u, [Vector2(-0.6, -0.6), Vector2(0.6, -0.6), Vector2(0.55, 0.1), Vector2(0, 0.7), Vector2(-0.55, 0.1)], col)
+			_poly(ci, c, u, [Vector2(0, -0.42), Vector2(0.2, -0.05), Vector2(0.14, 0.28), Vector2(0, 0.38), Vector2(-0.14, 0.28), Vector2(-0.2, -0.05)], Color(0.06, 0.07, 0.1))
+		"s7":   # Kindling Vial: a flask with a small flame
+			_poly(ci, c, u, [Vector2(-0.12, -0.35), Vector2(0.12, -0.35), Vector2(0.12, -0.1), Vector2(0.45, 0.4), Vector2(0.4, 0.65), Vector2(-0.4, 0.65), Vector2(-0.45, 0.4), Vector2(-0.12, -0.1)], col)
+			_poly(ci, c, u, [Vector2(0, -0.9), Vector2(0.14, -0.62), Vector2(0, -0.48), Vector2(-0.14, -0.62)], col)
+		"s8":   # Leyline Tap: two crossing lines with a tap point
+			_line(ci, c, u, [Vector2(-0.8, 0.6), Vector2(-0.2, 0.0), Vector2(0.2, 0.1), Vector2(0.8, -0.6)], col, w)
+			_line(ci, c, u, [Vector2(-0.8, -0.5), Vector2(-0.1, -0.1), Vector2(0.3, 0.4), Vector2(0.8, 0.55)], col, w)
+			ci.draw_circle(c + Vector2(0.05, 0.02) * u, 0.18 * u, col)
+		"s9":   # Worldsplit Prism: a prism split by a crack
+			_poly(ci, c, u, [Vector2(0, -0.75), Vector2(0.6, 0.55), Vector2(-0.6, 0.55)], col)
+			_line(ci, c, u, [Vector2(0.02, -0.6), Vector2(-0.1, -0.15), Vector2(0.08, 0.1), Vector2(-0.04, 0.52)], Color(0.06, 0.07, 0.1), w * 1.2)
+		"s10":   # Hourglass of Ash: an hourglass
+			_poly(ci, c, u, [Vector2(-0.5, -0.7), Vector2(0.5, -0.7), Vector2(0.08, 0.0), Vector2(0.5, 0.7), Vector2(-0.5, 0.7), Vector2(-0.08, 0.0)], col)
+			ci.draw_line(c + Vector2(-0.6, -0.72) * u, c + Vector2(0.6, -0.72) * u, col, w)
+			ci.draw_line(c + Vector2(-0.6, 0.72) * u, c + Vector2(0.6, 0.72) * u, col, w)
 		_:
 			ci.draw_circle(c, 0.3 * u, col)
 
