@@ -139,8 +139,17 @@ const SHARD_COLOSSUS := 800
 # round 3 (QA 2 SHOULD 4a): one tier-1 item (800) affordable at 0:00 (was 600)
 const SHARD_START := 800
 # round 3 (SHOULD 4c): the one place the version lives (menu subtitle; the HUD watermark should read it too)
-const VERSION := "1.4"
+const VERSION := "1.5"
 const SHARD_TRICKLE := 8        # shards/sec passive income
+# round 5 (spec MAIN 2 / SIDE A 2 item 1): abilities 1-4 unlock at these shards EARNED after the start grant
+# (player and bots; the player's --demo is exempt)
+const UNLOCK_AT := [0, 400, 900, 1800]
+# round 5 (spec MAIN 2 item 1): bot build orders (a tier-3 item only after two tier-2s; real game: bots buy as they
+# earn). The demo hero uses its hero's order from follow mode on.
+const BOT_BUILDS := {
+	"vess": ["w1", "v1", "w2", "v3", "w3", "v5", "w5", "v6", "s2", "w4"],
+	"sable": ["s1", "w1", "s2", "s3", "v3", "s5", "w5", "v6", "s6", "v1"],
+}
 
 # ---------------- input map (built in code so it is identical on every platform) ----------------
 const KEYMAP := {

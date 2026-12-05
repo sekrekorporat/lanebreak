@@ -361,6 +361,8 @@ func _start_match() -> void:
 	if menu: menu.visible = false
 	hud.visible = true
 	player.add_shards(Data.SHARD_START)
+	for b in bots:
+		b.grant_start(Data.SHARD_START)
 	hud.refresh_items()
 	Audio.play_music(true)
 	if demo:
@@ -391,6 +393,12 @@ func _physics_process(delta: float) -> void:
 		trickle_t -= 1.0
 		if player.alive:
 			player.add_shards(Data.SHARD_TRICKLE)
+		for b in bots:
+			if b.alive: b.add_shards(Data.SHARD_TRICKLE)
+	# round 5 MAIN 2 item 5: [bots] lines at 5:00 / 10:00 / 15:00
+	if _bots_i < BOTS_REPORT.size() and match_time >= BOTS_REPORT[_bots_i]:
+		for b in bots: print(b.report_line(BOTS_REPORT[_bots_i]))
+		_bots_i += 1
 	for k in _camp_respawn.keys():
 		_camp_respawn[k] -= delta
 		if _camp_respawn[k] <= 0.0:
@@ -402,17 +410,28 @@ func _physics_process(delta: float) -> void:
 			player.respawn(spawn_point(Data.BLUE, 0))
 			_toast("Back in the fight.")
 
+const BOTS_REPORT := [300.0, 600.0, 900.0]
+var _bots_i := 0
+
+# round 5 MAIN 2 item 6 (QA 4 bug 1: after three Bulwarks nothing fell for 10 minutes): grunts spawn stronger with
+# match time, +6 % hp and damage per minute after 8:00 (real game: lane troopers scale up over the match)
+func wave_scale() -> float:
+	return 1.0 + 0.06 * maxf(0.0, match_time / 60.0 - 8.0)
+
 func _spawn_wave(team: int, lane: int) -> void:
 	var lx: float = Data.LANES[lane]
 	var from_z := Data.BLUE_BASE_Z - 4 if team == Data.BLUE else Data.RED_BASE_Z + 4
 	var dir := Vector3(0, 0, -1) if team == Data.BLUE else Vector3(0, 0, 1)
+	var ws := wave_scale()
 	for i in 3:
 		var c := Creep.new()
 		c.setup(team, false, dir, lx)
+		c.max_hp *= ws; c.hp = c.max_hp; c.atk_dmg *= ws
 		add_child(c)
 		c.global_position = Vector3(lx + Data.rng.randf_range(-2.0, 2.0), 0, from_z - dir.z * i * 1.6)
 	var r := Creep.new()
 	r.setup(team, true, dir, lx)
+	r.max_hp *= ws; r.hp = r.max_hp; r.atk_dmg *= ws
 	add_child(r)
 	r.global_position = Vector3(lx + Data.rng.randf_range(-1.5, 1.5), 0, from_z + dir.z * 2)
 
@@ -428,6 +447,7 @@ func award_shards(amount: int, lasthit: bool, pos: Vector3) -> void:
 		_floating_text(pos, "+%d" % amount, Color(0.6, 0.7, 0.8))
 
 func on_creep_died(c, _by: int) -> void:
+	_bot_creep_income(c)
 	if c.neutral and c.has_meta("camp"):
 		var i: int = c.get_meta("camp")
 		var alive_left := 0
@@ -437,6 +457,24 @@ func on_creep_died(c, _by: int) -> void:
 		if alive_left == 0:
 			_camp_respawn[i] = 45.0
 
+# round 5 MAIN 2 item 1: bots earn from the same events as the player. A grunt that dies: the nearest bot of the
+# other side within 14 m secures its orb (SHARD_LASTHIT), the other bots of that side within 30 m get SHARD_PASSIVE.
+# A jungle creature: the nearest bot within 15 m gets SHARD_JUNGLE.
+func _bot_creep_income(c) -> void:
+	var pos: Vector3 = c.global_position
+	var best = null; var bd := 14.0 if not c.neutral else 15.0
+	for b in bots:
+		if not b.alive or (not c.neutral and b.team == c.team): continue
+		var d := pos.distance_to(b.global_position)
+		if d < bd: bd = d; best = b
+	if c.neutral:
+		if best: best.add_shards(Data.SHARD_JUNGLE)
+		return
+	for b in bots:
+		if not b.alive or b.team == c.team: continue
+		if b == best: b.add_shards(Data.SHARD_LASTHIT)
+		elif pos.distance_to(b.global_position) < 30.0: b.add_shards(Data.SHARD_PASSIVE)
+
 func _hero_label(hh) -> String:
 	return "You" if hh == player else Data.hero(hh.hero_id).name
 
@@ -445,6 +483,8 @@ func on_hero_killed(victim, by_team: int) -> void:
 		team_kills[by_team] += 1
 	var killer = _nearest_hero_of(by_team, victim.global_position)
 	if killer: killer.kills += 1
+	if killer and killer != player and killer.has_method("add_shards"):
+		killer.add_shards(Data.SHARD_HERO_KILL)
 	var kname := _hero_label(killer) if killer else ("Grunts" if by_team != Data.NEUTRAL else "Jungle")
 	hud.feed_kill(kname, by_team, _hero_label(victim), victim.team)
 	if by_team == Data.BLUE and victim.team == Data.RED and player.alive:
@@ -464,6 +504,9 @@ func on_tower_down(tw: Tower, by_team: int) -> void:
 	obj_events.append([match_time, "%s %s%s" % [Data.team_name(tw.team), tw.kind, "" if tw.lane < 0 else " " + Data.LANE_NAMES[tw.lane]], tw.team])
 	var lane_txt := "" if tw.lane < 0 else " (%s lane)" % Data.LANE_NAMES[tw.lane]
 	hud.feed("%s %s destroyed%s" % [Data.team_name(tw.team), tw.kind, lane_txt], Data.team_color(by_team))
+	if tw.kind != "Keystone":
+		for b in bots:
+			if b.team == by_team: b.add_shards(Data.SHARD_COLOSSUS if tw.kind == "Colossus" else Data.SHARD_BULWARK)
 	if tw.team == Data.RED and by_team == Data.BLUE and tw.kind != "Keystone":
 		var reward := Data.SHARD_COLOSSUS if tw.kind == "Colossus" else Data.SHARD_BULWARK
 		player.add_shards(reward)
@@ -797,6 +840,14 @@ func _demo_step(delta: float) -> void:
 		_demo_retreat = false
 	if _demo_retreat:
 		dest = Vector3(lx, 0, _demo_retreat_z)
+	# round 5 MAIN 2 item 6 (QA 4: the demo hero ended with 27,678 unspent shards): from follow mode on (never before
+	# 60 s, so the fixed views do not change) it buys with its hero's bot build order
+	if late and demo_t > 60.0:
+		for id in Data.BOT_BUILDS.get(p.hero_id, []):
+			if p.owns(id): continue
+			var it: Dictionary = Data.item(id)
+			if p.shards >= int(it.cost) and p.buy_item(it): hud.refresh_items()
+			break
 	if p.hp < p.max_hp * 0.45:
 		var acts := p.actives()
 		for i in acts.size():

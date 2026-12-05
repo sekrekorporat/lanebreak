@@ -1,8 +1,13 @@
 extends CharacterBody3D
 class_name BotHero
 # LANEBREAK — hero bot (ally or enemy). Plays one lane: pushes behind its grunts, fights heroes and
-# grunts, sieges objectives when they are open, retreats when low, respawns. Uses the same two kits
-# as the player (simplified) and scales up over time the way a player would by buying items.
+# grunts, sieges objectives when they are open, retreats to base when low and comes back healed, respawns.
+# Round 5 (spec MAIN 2, MUST 3; real game: bot heroes in the IGN bot match buy items as they earn, use all four
+# abilities, dash to chase and to escape, back off when low): bots earn shards from the same events as the player
+# (Data.SHARD_*), buy items by a per-hero build order (Data.BOT_BUILDS) with the same effect keys, unlock abilities at
+# 0 / 400 / 900 / 1800 shards earned after the start grant (Data.UNLOCK_AT), cast the whole kit through
+# ability_fx.cast() (SIDE A's effects + voices), stamina-dash to chase, escape and dodge. The old per-minute
+# "scale" (stand-in for buying) is gone.
 
 const WORLD := 1
 const UNIT := 2
@@ -29,8 +34,42 @@ var hero_name := ""
 var kills := 0
 var deaths := 0
 var shards := 0
-var level_t := 0.0      # minutes alive in match, drives scaling
+var shards_earned := 0  # after the start grant (unlocks)
+var items_owned: Array = []          # item ids, in buy order
+var level_t := 0.0      # minutes in match (respawn time)
 var net_id := 0
+# item stats (same keys as player.apply_items)
+var base_max_hp := 700.0
+var base_speed := 6.4
+var base_atk_cd := 0.45
+var gun_pct := 0.0
+var fire_pct := 0.0
+var arcane := 1.0
+var cdr := 0.0
+var dmg_red := 0.0
+var regen := 5.0
+var stamina_max := 3
+# kit
+const FX_PATH := "res://scripts/ability_fx.gd"
+const AB_IDS := {"vess": ["emberdash", "cinderbloom", "ashward", "pyreclaim"], "sable": ["arcstep", "chainspark", "capacitor", "thunderhead"]}
+var ab_cd := [0.0, 0.0, 0.0, 0.0]
+var casts := [0, 0, 0, 0]
+var dashes := 0
+var retreats := 0
+var stamina := 3.0
+var shield := 0.0
+var _speed_buff_t := 0.0
+var _capacitor_t := 0.0
+var _move_t := 0.0                   # dash / ability movement time left
+var _move_v := Vector3.ZERO
+var _dodge_t := 0.0                  # next sideways dodge allowed
+var _dash_gap := 0.0                 # min gap between two stamina dashes
+var _retreating := false
+var _cast_t := 0.0                   # casting / ability movement (not "stuck")
+var _stuck_pos := Vector3.ZERO
+var _stuck_t := 0.0
+var _idle_t := 0.0
+var _fx = null
 
 func setup(t: int, ln: int, hid: String) -> void:
 	team = t
@@ -46,6 +85,8 @@ func setup(t: int, ln: int, hid: String) -> void:
 		atk_dmg = 40.0; atk_cd = 0.75; atk_range = 34.0
 	else:
 		atk_dmg = 22.0; atk_cd = 0.32; atk_range = 22.0
+	base_max_hp = max_hp; base_speed = speed; base_atk_cd = atk_cd
+	stamina = float(stamina_max)
 
 func _ready() -> void:
 	add_to_group("unit")
@@ -63,6 +104,8 @@ func _ready() -> void:
 	# round 3: clothed CC0 body + code-built gun (char_model.gd build_hero); team mark on the shoulders
 	model.build_hero(hero_id, Data.team_color(team), Color("#4FB3FF") if team == Data.BLUE else Color("#FF6658"))
 	_build_bar()
+	if ResourceLoader.exists(FX_PATH):
+		_fx = load(FX_PATH)
 
 func _build_bar() -> void:
 	_bar = OverheadBar.make(self, 2.3, 96.0, 9.0, Data.team_color(team), 80.0)
@@ -76,6 +119,74 @@ func _main():
 
 var _gt := 0.0   # game time (round 3: the strafe read the wall clock, so no two demo runs matched)
 
+# ---------------- shards, items, unlocks (round 5 MAIN 2) ----------------
+func grant_start(v: int) -> void:
+	shards += v                      # the start grant does not count toward unlocks
+
+func add_shards(v: int) -> void:
+	shards += v
+	shards_earned += v
+
+func ability_unlocked(i: int) -> bool:
+	return shards_earned >= Data.UNLOCK_AT[i]
+
+func _try_buy() -> void:
+	var order: Array = Data.BOT_BUILDS.get(hero_id, [])
+	for id in order:
+		if id in items_owned: continue
+		var it: Dictionary = Data.item(id)
+		if it.is_empty(): continue
+		if items_owned.size() >= Data.MAX_ITEMS or shards < int(it.cost): return
+		shards -= int(it.cost)
+		items_owned.append(id)
+		_apply_items()
+		return                         # one item per call, next one in order only (no skipping ahead)
+
+func _apply_items() -> void:
+	var hp_add := 0.0; var ms := 0.0; var st := 0
+	gun_pct = 0.0; fire_pct = 0.0; cdr = 0.0; dmg_red = 0.0
+	arcane = 1.0
+	regen = 5.0
+	for id in items_owned:
+		var e: Dictionary = Data.item(id).get("effect", {})
+		gun_pct += e.get("gun_damage_pct", 0.0)
+		fire_pct += e.get("fire_rate_pct", 0.0)
+		hp_add += e.get("max_health_add", 0.0)
+		regen += e.get("regen_add", 0.0)
+		arcane += e.get("arcane_pct", 0.0)
+		cdr += e.get("cdr", 0.0)
+		dmg_red += e.get("damage_reduction", 0.0)
+		ms += e.get("move_speed_add", 0.0)
+		st += int(e.get("stamina_add", 0))
+	cdr = minf(cdr, 0.5)
+	var new_max := base_max_hp + hp_add
+	if new_max > max_hp: hp += new_max - max_hp
+	max_hp = new_max
+	hp = minf(hp, max_hp)
+	speed = base_speed + ms
+	stamina_max = 3 + st
+	atk_cd = base_atk_cd / (1.0 + fire_pct)
+	_update_bar()
+
+# ---------------- scan ----------------
+var _hero_tgt = null          # nearest living enemy hero
+var _hero_d := 999.0
+var _grunts_near := 0         # enemy grunts within 16 m
+
+func _scan() -> void:
+	_hero_tgt = null; _hero_d = 999.0; _grunts_near = 0
+	for u in get_tree().get_nodes_in_group("hero"):
+		if not is_instance_valid(u) or u == self or u.get("team") == team or u.get("alive") == false: continue
+		var d := global_position.distance_to(u.global_position)
+		if d < _hero_d: _hero_d = d; _hero_tgt = u
+	for c in get_tree().get_nodes_in_group("creep"):
+		if is_instance_valid(c) and c.get("alive") != false and c.get("team") != team and c.get("team") != Data.NEUTRAL \
+				and global_position.distance_to(c.global_position) < 16.0:
+			_grunts_near += 1
+
+func _ready_ab(i: int) -> bool:
+	return ab_cd[i] <= 0.0 and ability_unlocked(i)
+
 func _physics_process(delta: float) -> void:
 	_gt += delta
 	if not alive:
@@ -83,66 +194,258 @@ func _physics_process(delta: float) -> void:
 		if _respawn_t <= 0.0:
 			respawn()
 		return
-	# scale like a player buying items: +4% damage and +45 hp per minute
 	level_t += delta / 60.0
-	var scale := 1.0 + 0.04 * level_t
-	var want_max: float = (Data.hero(hero_id).max_health + 60.0) + 45.0 * level_t
-	if want_max > max_hp:
-		hp += want_max - max_hp
-		max_hp = want_max
+	var at_base := global_position.distance_to(home) < 9.0
 	if hp < max_hp:
-		hp = min(max_hp, hp + 5.0*delta)
+		hp = min(max_hp, hp + (regen + (max_hp * 0.10 if at_base else 0.0)) * delta)   # base heals 10 %/s (real game: the base heals fast)
 		_update_bar()
 	if _atk_t > 0.0: _atk_t -= delta
-	if _ability_t > 0.0: _ability_t -= delta
-	if _ult_t > 0.0: _ult_t -= delta
+	for i in 4:
+		if ab_cd[i] > 0.0: ab_cd[i] -= delta
+	if stamina < stamina_max: stamina = minf(float(stamina_max), stamina + delta / 4.5)   # player STAMINA_REGEN
+	if _speed_buff_t > 0.0: _speed_buff_t -= delta
+	if _capacitor_t > 0.0: _capacitor_t -= delta
+	if _dodge_t > 0.0: _dodge_t -= delta
+	if _dash_gap > 0.0: _dash_gap -= delta
+	if _cast_t > 0.0: _cast_t -= delta
+	if at_base and shards > 0: _try_buy()
+	elif shards >= 800: _try_buy()      # buys as it earns (same shop rule as the player: no shop zone)
+	_scan()
+	# retreat below 30 %, back when healed to 90 % (spec MAIN 2 item 4)
+	if not _retreating and hp < max_hp * 0.30:
+		_retreating = true; retreats += 1
+	if _retreating and hp >= max_hp * 0.90:
+		_retreating = false
 	var tgt = _find_target()
-	var low := hp < max_hp * 0.28
 	var dest := _push_point()
 	var firing := false
-	if low:
-		dest = home     # retreat
+	var aimed_hero = _hero_tgt if _hero_tgt and _hero_d < 30.0 else null
+	if _retreating:
+		dest = home
+		# escape (spec: own hp <= 35 % and an enemy hero within 15 m)
+		if _hero_tgt and _hero_d < 15.0:
+			var away: Vector3 = global_position - _hero_tgt.global_position; away.y = 0
+			if _ready_ab(0): _cast(0, _hero_tgt, global_position + away.normalized() * 10.0)
+			elif stamina >= 1.0 and _dash_gap <= 0.0: _dash(away)
+		if tgt and global_position.distance_to(tgt.global_position) <= atk_range:
+			if _atk_t <= 0.0: _shoot(tgt)
+			firing = true
 	elif tgt:
 		var d := global_position.distance_to(tgt.global_position)
+		var siege = _siege_target()
+		# with the wave at an open objective and no hero near, hit the objective (spec MAIN 2 item 6)
+		if siege and _hero_d > 18.0 and _grunts_near < 3:
+			tgt = siege; d = global_position.distance_to(siege.global_position)
 		look_at_flat(tgt.global_position)
 		if d <= atk_range:
 			firing = true
 			if _atk_t <= 0.0:
-				_shoot(tgt, scale)
-			# kite: keep mid distance, strafe a little
+				_shoot(tgt)
 			var keep := 14.0 if hero_id == "sable" else 8.0
 			if d < keep:
 				dest = global_position + (global_position - tgt.global_position).normalized() * 5.0
 			else:
 				dest = tgt.global_position
 			dest += global_basis.x * sin(_gt * 1.5 + lane) * 3.0
-			if _ability_t <= 0.0 and d < 16.0:
-				_ability(tgt, scale)
-			if _ult_t <= 0.0 and tgt.is_in_group("hero") and d < 12.0:
-				_ult(tgt, scale)
+		_use_kit(tgt, d)
 	else:
 		var obj = _siege_target()
 		if obj:
 			look_at_flat(obj.global_position)
 			firing = true
 			if _atk_t <= 0.0:
-				_shoot(obj, scale)
-	var dir := (dest - global_position)
-	dir.y = 0
-	if dir.length() > 1.0:
-		dir = dir.normalized()
-		velocity.x = dir.x*speed; velocity.z = dir.z*speed
-		if not firing: look_at_flat(global_position + dir)
+				_shoot(obj)
+	# travel: far from where it wants to be and nothing to fight -> mobility ability / dash toward it
+	var far: float = Vector2(dest.x - global_position.x, dest.z - global_position.z).length()
+	if not firing and far > 30.0 and _move_t <= 0.0:
+		var to := dest - global_position; to.y = 0
+		if _ready_ab(0) and not _retreating and _hero_d > 25.0: _cast(0, null, global_position + to.normalized() * 10.0)
+		elif stamina >= stamina_max - 0.01 and _dash_gap <= 0.0: _dash(to)
+	# dodge: an enemy hero within 20 m aims at us -> sideways dash, at most every 3 s, chance from Data.rng
+	if _hero_tgt and _hero_d < 20.0 and _dodge_t <= 0.0 and stamina >= 1.0 and _move_t <= 0.0:
+		var fwd: Vector3 = -_hero_tgt.global_basis.z; fwd.y = 0
+		var to_me: Vector3 = global_position - _hero_tgt.global_position; to_me.y = 0
+		if fwd.length() > 0.1 and to_me.length() > 0.1 and fwd.normalized().dot(to_me.normalized()) > 0.97:
+			_dodge_t = 3.0
+			if Data.rng.randf() < 0.35:
+				var side: Vector3 = global_basis.x * (1.0 if Data.rng.randf() < 0.5 else -1.0)
+				_dash(side)
+	# move
+	var sp := speed * (1.4 if _speed_buff_t > 0.0 else 1.0)
+	if _move_t > 0.0:
+		_move_t -= delta
+		velocity.x = _move_v.x; velocity.z = _move_v.z
 	else:
-		velocity.x = move_toward(velocity.x,0,30*delta)
-		velocity.z = move_toward(velocity.z,0,30*delta)
+		var dir := (dest - global_position)
+		dir.y = 0
+		if dir.length() > 1.0:
+			dir = dir.normalized()
+			velocity.x = dir.x*sp; velocity.z = dir.z*sp
+			if not firing: look_at_flat(global_position + dir)
+		else:
+			velocity.x = move_toward(velocity.x,0,30*delta)
+			velocity.z = move_toward(velocity.z,0,30*delta)
 	if not is_on_floor(): velocity.y -= 24*delta
 	else: velocity.y = max(velocity.y, 0)
 	move_and_slide()
+	_stuck_check(delta, at_base, tgt, firing)
 	if model:
 		model.aim_target = _aim_at if _aim_at != Vector3.ZERO else global_position - global_basis.z * 15.0 + Vector3(0, 1.3, 0)
 		model.aim_on = true
-		model.locomotion(Vector2(velocity.x, velocity.z).length(), is_on_floor(), false, speed + 1.0, firing)
+		model.locomotion(Vector2(velocity.x, velocity.z).length(), is_on_floor(), false, sp + 1.0, firing)
+
+# spec MAIN 2 item 5: [stuck] when a bot moves < 1 m in 8 s while not at base, not casting and no target in range
+func _stuck_check(delta: float, at_base: bool, tgt, firing: bool) -> void:
+	_stuck_t += delta
+	if _stuck_t < 8.0: return
+	var moved := global_position.distance_to(_stuck_pos)
+	if moved < 1.0 and not at_base and _cast_t <= 0.0 and not firing and not _retreating:
+		var m = _main()
+		print("[stuck] t=%.1f %s (%s, lane %d) pos=(%.1f,%.1f) moved %.2f m in 8 s, tgt=%s hero_d=%.0f grunts=%d" % [m.match_time if m else _gt, hero_id, Data.team_name(team), lane, global_position.x, global_position.z, moved, (tgt.name if tgt else "-"), _hero_d, _grunts_near])
+	_stuck_t = 0.0
+	_stuck_pos = global_position
+
+func _dash(dir: Vector3) -> void:
+	dir.y = 0
+	if dir.length() < 0.1 or stamina < 1.0: return
+	stamina -= 1.0
+	dashes += 1
+	_dash_gap = 0.8
+	_move_v = dir.normalized() * 16.0      # player DASH_SPEED for DASH_TIME 0.18 s
+	_move_t = 0.18
+	_cast_t = maxf(_cast_t, 0.2)
+	Audio.play_at("dash", global_position, -12.0)
+
+# spec MAIN 2 item 2: use-conditions for the four abilities
+func _use_kit(tgt, d: float) -> void:
+	if _move_t > 0.0: return
+	var hero = _hero_tgt if _hero_tgt and _hero_d < 30.0 else null
+	var hero_low: bool = hero != null and hero.hp <= hero.max_hp * 0.35
+	var hero_mid: bool = hero != null and hero.hp <= hero.max_hp * 0.60
+	var reach := 26.0 if hero_id == "sable" else 16.0
+	# ult: an enemy hero in range and <= 60 % hp
+	var ult_r := 30.0 if hero_id == "sable" else 8.0
+	if _ready_ab(3) and hero and _hero_d < ult_r and hero_mid:
+		_cast(3, hero, hero.global_position); return
+	# damage ability: >= 1 enemy hero or >= 3 grunts in range
+	if _ready_ab(1) and ((hero and _hero_d < reach) or _grunts_near >= 3):
+		var t = hero if hero and _hero_d < reach else tgt
+		_cast(1, t, t.global_position); return
+	# third ability: Vess shield when hurt in a fight, Sable capacitor in a fight
+	if _ready_ab(2):
+		if hero_id == "vess" and hp < max_hp * 0.75 and ((hero and _hero_d < 18.0) or _grunts_near >= 3):
+			_cast(2, null, global_position); return
+		if hero_id == "sable" and ((hero and _hero_d < reach) or _grunts_near >= 3):
+			_cast(2, null, global_position); return
+	# mobility to chase: target hero <= 35 % within 14 m
+	if hero_low and _hero_d < 14.0 and _hero_d > 4.0:
+		if _ready_ab(0):
+			_cast(0, hero, hero.global_position); return
+		if stamina >= 1.0 and _dash_gap <= 0.0:
+			_dash(hero.global_position - global_position)
+
+func _fx_cast(i: int, from: Vector3, to: Vector3) -> void:
+	if _fx:
+		_fx.cast(AB_IDS[hero_id][i], self, from, to, Data.hero(hero_id).color)
+
+func _enemies_near(p: Vector3, r: float) -> Array:
+	var out := []
+	for u in get_tree().get_nodes_in_group("unit"):
+		if u == self or not is_instance_valid(u): continue
+		if u.get("team") == team or u.get("team") == Data.NEUTRAL or u.get("alive") == false: continue
+		if u.is_in_group("tower"): continue
+		if p.distance_to(u.global_position) < r and u.has_method("take_damage"):
+			out.append(u)
+	return out
+
+func _hit(u, amount: float) -> void:
+	if is_instance_valid(u) and u.get("alive") != false:
+		u.take_damage(amount, team, false, u.global_position + Vector3(0, 1, 0))
+
+func _patch(pos: Vector3, r: float, dps: float, life: float) -> void:
+	var patch = preload("res://scripts/fire_patch.gd").new()
+	get_tree().current_scene.add_child(patch)
+	patch.setup(pos, r, dps, life, team)
+
+func _later(t: float, f: Callable) -> void:
+	get_tree().create_timer(t, false, true).timeout.connect(f)   # physics-step timer: the demo repeats
+
+func _cast(i: int, tgt, to: Vector3) -> void:
+	var cd: float = Data.hero(hero_id).abilities[i].cd
+	ab_cd[i] = cd * (1.0 - cdr)
+	casts[i] += 1
+	_cast_t = 0.6
+	if model: model.one_shot("Spell_Simple_Shoot", 0.35)
+	var from := global_position + Vector3(0, 1.2, 0)
+	if hero_id == "sable":
+		match i:
+			0:   # Arc Step: blink 9 m toward `to`, shock where it lands
+				var dir := to - global_position; dir.y = 0
+				dir = dir.normalized() if dir.length() > 0.1 else -global_basis.z
+				var q := PhysicsRayQueryParameters3D.create(from, from + dir * 9.0, WORLD)
+				var hit := get_world_3d().direct_space_state.intersect_ray(q)
+				var dest: Vector3 = (hit.position - dir * 0.8) if hit else (from + dir * 9.0)
+				_fx_cast(0, from, dest)
+				global_position = Vector3(dest.x, global_position.y, dest.z)
+				for u in _enemies_near(global_position, 4.0): _hit(u, 70.0 * arcane)
+			1:   # Chain Spark: up to 4 jumps within 7 m
+				_fx_cast(1, from, to + Vector3(0, 1.0, 0))
+				var done := []
+				var cur = tgt
+				for k in 4:
+					if cur == null or not is_instance_valid(cur): break
+					_hit(cur, 85.0 * arcane * pow(0.9, k))
+					done.append(cur)
+					var nxt = null; var bd := 7.0
+					for u in _enemies_near(cur.global_position, 7.0):
+						if u in done: continue
+						var dd: float = cur.global_position.distance_to(u.global_position)
+						if dd < bd: bd = dd; nxt = u
+					cur = nxt
+			2:   # Capacitor: +40 % fire rate and arcane on shots for 5 s
+				_capacitor_t = 5.0
+				_fx_cast(2, from, from)
+			3:   # Thunderhead: 6 strikes over the target area
+				var center := to
+				_fx_cast(3, from, center)
+				for k in 6:
+					_later(0.6 + k * 0.35, func():
+						if not is_instance_valid(self) or not alive: return
+						for u in _enemies_near(center, 8.0): _hit(u, 70.0 * arcane))
+	else:
+		match i:
+			0:   # Emberdash: dash toward `to`, burning trail
+				var dir := to - global_position; dir.y = 0
+				dir = dir.normalized() if dir.length() > 0.1 else -global_basis.z
+				_move_v = dir * 26.0; _move_t = 0.3
+				var start := global_position
+				_fx_cast(0, start + Vector3(0, 0.3, 0), start + dir * 8.0)
+				for k in 5:
+					var pos := start + dir * (2.0 + k * 1.6)
+					_later(k * 0.05, func():
+						if is_instance_valid(self): _patch(pos, 2.2, 22.0 * arcane, 2.5))
+			1:   # Cinderbloom: lobbed ember -> burst + fire pool
+				_fx_cast(1, from, to)
+				var proj = preload("res://scripts/projectile.gd").new()
+				get_tree().current_scene.add_child(proj)
+				proj.setup(from, (to + Vector3(0, 0.5, 0) - from).normalized(), team, 0.0, 30.0, Color(1.0, 0.5, 0.2), true)
+				var dmg := 90.0 * arcane
+				proj.on_impact = func(pos):
+					if not is_instance_valid(self): return
+					for u in _enemies_near(pos, 3.4): _hit(u, dmg)
+					_patch(pos, 3.4, dmg * 0.25, 2.0)
+			2:   # Ashward: shield + 40 % move speed for 4 s
+				shield += 220.0 * arcane
+				_speed_buff_t = 4.0
+				_fx_cast(2, from, from)
+			3:   # Pyreclaim: fire ring 8 m, knock-back
+				_fx_cast(3, global_position, global_position)
+				for u in _enemies_near(global_position, 8.0):
+					_hit(u, 260.0 * arcane)
+					if u is CharacterBody3D and is_instance_valid(u):
+						var away = (u.global_position - global_position).normalized()
+						u.velocity += away * 14.0 + Vector3.UP * 5.0
+				_patch(global_position, 6.0, 0.0, 2.5)
 
 # where to stand in the lane: just behind our front grunts, never deep under a shielded objective
 func _push_point() -> Vector3:
@@ -190,8 +493,8 @@ func _siege_target():
 			return t
 	return null
 
-func _shoot(tgt, scale: float) -> void:
-	_atk_t = atk_cd
+func _shoot(tgt) -> void:
+	_atk_t = atk_cd / (1.4 if _capacitor_t > 0.0 else 1.0)
 	var muzzle := global_position + Vector3(0,1.4,0)
 	if model and model.muzzle_tip: muzzle = model.muzzle_tip.global_position
 	var aim = tgt.global_position + Vector3(0, 1.0, 0)
@@ -200,44 +503,19 @@ func _shoot(tgt, scale: float) -> void:
 	var proj = preload("res://scripts/projectile.gd").new()
 	get_tree().current_scene.add_child(proj)
 	var col := Color(0.6, 0.95, 1.0) if hero_id == "sable" else Color(1.0, 0.75, 0.4)
-	proj.setup(muzzle, (aim-muzzle).normalized(), team, atk_dmg * scale, 60.0 if hero_id == "sable" else 46.0, col, false)
+	proj.setup(muzzle, (aim-muzzle).normalized(), team, atk_dmg * (1.0 + gun_pct) + (12.0 * arcane if _capacitor_t > 0.0 else 0.0), 60.0 if hero_id == "sable" else 46.0, col, false)
 	# round 4 (spec SIDE A 1c): the player's streak in this hero's colour (visual only)
 	if hero_id == "sable": preload("res://scripts/tracer.gd").shoot(self, muzzle, aim, Color("#BFF3FF"), Color("#3FA9FF"))
 	else: preload("res://scripts/tracer.gd").shoot(self, muzzle, aim, Color("#FFB04A"), Color("#FF5A1E"))
 	Audio.play_at("shoot_heavy" if hero_id == "sable" else "shoot", global_position, -12.0, 1.1)
 
-func _ability(tgt, scale: float) -> void:
-	_ability_t = 7.0
-	if model: model.one_shot("Spell_Simple_Shoot", 0.35)
-	if hero_id == "sable":
-		# chain spark: instant hit + one bounce
-		Audio.play_at("zap", global_position, -10.0, 1.2)
-		tgt.take_damage(80.0 * scale, team, false, tgt.global_position)
-		for u in get_tree().get_nodes_in_group("unit"):
-			if u != tgt and is_instance_valid(u) and u.get("team") != team and u.get("team") != Data.NEUTRAL and not u.is_in_group("tower") and u.global_position.distance_to(tgt.global_position) < 7.0:
-				u.take_damage(60.0 * scale, team, false, u.global_position)
-				break
-		return
-	var muzzle := global_position + Vector3(0,1.2,0)
-	var proj = preload("res://scripts/projectile.gd").new()
-	get_tree().current_scene.add_child(proj)
-	proj.setup(muzzle, (tgt.global_position - muzzle).normalized(), team, 60.0 * scale, 28.0, Color(1.0,0.5,0.2), true)
-	proj.on_impact = func(pos):
-		var patch = preload("res://scripts/fire_patch.gd").new()
-		get_tree().current_scene.add_child(patch)
-		patch.setup(pos, 3.0, 60.0 * scale, 1.5, team)
-	Audio.play_at("ability", global_position, -10.0, 0.8)
-
-func _ult(tgt, scale: float) -> void:
-	_ult_t = 75.0
-	Audio.play_at("ult", global_position, -6.0)
-	var patch = preload("res://scripts/fire_patch.gd").new()
-	get_tree().current_scene.add_child(patch)
-	patch.setup(tgt.global_position if hero_id == "sable" else global_position, 6.0, 120.0 * scale, 2.0, team)
-
 func take_damage(amount: float, from_team: int, crit := false, hit_pos := Vector3.ZERO) -> void:
 	if not alive or from_team == team:
 		return
+	amount *= (1.0 - minf(dmg_red, 0.6))
+	if shield > 0.0:
+		var a := minf(shield, amount)
+		shield -= a; amount -= a
 	hp -= amount
 	Juice.damage_number(global_position + Vector3(0,2.2,0), amount, Color(1,0.6,0.6), crit)
 	_update_bar()
@@ -248,6 +526,8 @@ func _die(from_team: int) -> void:
 	alive = false
 	visible = false
 	deaths += 1
+	_retreating = false
+	shield = 0.0; _move_t = 0.0; _capacitor_t = 0.0; _speed_buff_t = 0.0
 	_respawn_t = 8.0 + 2.0 * level_t
 	Audio.play_at("death", global_position, -6.0, 0.9)
 	var m = _main()
@@ -260,7 +540,13 @@ func respawn() -> void:
 	hp = max_hp
 	global_position = home
 	velocity = Vector3.ZERO
+	stamina = float(stamina_max)
+	_stuck_pos = home; _stuck_t = 0.0
 	_update_bar()
+
+# spec MAIN 2 item 5: one [bots] line per bot at 5:00 / 10:00 / 15:00 (main.gd calls it)
+func report_line(t: float) -> String:
+	return "[bots] t=%d:%02d %s %s lane %d: shards earned %d (unspent %d), items %d [%s], casts %s, dashes %d, kills %d deaths %d, retreats %d, hp %.0f/%.0f" % [int(t) / 60, int(t) % 60, Data.team_name(team), hero_id, lane, shards_earned, shards, items_owned.size(), ",".join(items_owned), str(casts), dashes, kills, deaths, retreats, hp, max_hp]
 
 func respawn_left() -> float:
 	return max(0.0, _respawn_t)
