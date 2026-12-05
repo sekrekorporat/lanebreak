@@ -646,6 +646,8 @@ func _show_result(win: bool) -> void:
 
 # ---------------- demo autopilot (clip recording + smoke test) ----------------
 var _demo_retreat := false
+var _demo_retreat_until := -99.0
+var _demo_retreat_z := 20.0
 var _demo_wall0 := -1
 
 func _demo_step(delta: float) -> void:
@@ -716,12 +718,16 @@ func _demo_step(delta: float) -> void:
 	if tgt and tgt.is_in_group("hero") and p.global_position.distance_to(tgt.global_position) < 8.0:
 		dest = p.global_position + (p.global_position - tgt.global_position).normalized() * 5.0
 	# retreat toward the own base when low, come back once healed
-	if p.hp < p.max_hp * 0.3:
+	# (one fixed fall-back point per retreat, at most 9 s, then 10 s before the next one unless nearly dead,
+	# so the hero comes back to the lane instead of walking home and staying there)
+	if not _demo_retreat and p.hp < p.max_hp * 0.3 and (demo_t > _demo_retreat_until + 10.0 or p.hp < p.max_hp * 0.15):
 		_demo_retreat = true
-	elif p.hp > p.max_hp * 0.5 or p.global_position.z > 12.0:
+		_demo_retreat_until = demo_t + 9.0
+		_demo_retreat_z = minf(p.global_position.z + 12.0, 22.0)
+	if _demo_retreat and (demo_t > _demo_retreat_until or p.hp > p.max_hp * 0.55):
 		_demo_retreat = false
 	if _demo_retreat:
-		dest = Vector3(lx, 0, minf(p.global_position.z + 14.0, 30.0))
+		dest = Vector3(lx, 0, _demo_retreat_z)
 	if p.hp < p.max_hp * 0.45:
 		var acts := p.actives()
 		for i in acts.size():

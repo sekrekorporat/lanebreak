@@ -247,19 +247,19 @@ func _build() -> void:
 	h.clock.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	h.score_b = label(top, "0", 24, Data.team_color(Data.BLUE)); h.score_b.position = Vector2(-100, 12)
 	h.score_r = label(top, "0", 24, Data.team_color(Data.RED)); h.score_r.position = Vector2(80, 12)
-	h.lanes = label(top, "", 20, Color(0.8, 0.8, 0.85)); h.lanes.position = Vector2(-120, 64); h.lanes.custom_minimum_size.x = 240
+	h.lanes = label(top, "", 20, Color(0.8, 0.8, 0.85)); h.lanes.position = Vector2(-300, 154); h.lanes.custom_minimum_size.x = 600
 	h.lanes.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	var pr := Portraits.new(); pr.hud = self; pr.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	top.add_child(pr); h.portraits = pr
 	# objective readout on its own dark plate (eval 1: orange text on the bright sky was unreadable)
-	var oplate := Panel.new(); oplate.position = Vector2(-190, 96); oplate.size = Vector2(380, 52)
+	var oplate := Panel.new(); oplate.position = Vector2(-330, 72); oplate.size = Vector2(660, 76)
 	var ops := StyleBoxFlat.new(); ops.bg_color = Color(0.03, 0.04, 0.06, 0.72); ops.set_corner_radius_all(6)
 	oplate.add_theme_stylebox_override("panel", ops); oplate.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	top.add_child(oplate); h.obj_plate = oplate
-	h.obj_name = label(top, "", 22, Color(1, 0.82, 0.68)); h.obj_name.position = Vector2(-190, 98); h.obj_name.custom_minimum_size.x = 380
+	h.obj_name = label(top, "", 22, Color(1, 0.82, 0.68)); h.obj_name.position = Vector2(-330, 78); h.obj_name.custom_minimum_size.x = 660
 	h.obj_name.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	h.obj_bar = ProgressBar.new(); h.obj_bar.show_percentage = false; h.obj_bar.max_value = 1.0
-	h.obj_bar.position = Vector2(-175, 132); h.obj_bar.size = Vector2(350, 9)
+	h.obj_bar.position = Vector2(-200, 124); h.obj_bar.size = Vector2(400, 10)
 	var ob := StyleBoxFlat.new(); ob.bg_color = Color(0, 0, 0, 0.6)
 	var of := StyleBoxFlat.new(); of.bg_color = Data.team_color(Data.RED)
 	h.obj_bar.add_theme_stylebox_override("background", ob); h.obj_bar.add_theme_stylebox_override("fill", of)
@@ -275,7 +275,7 @@ func _build() -> void:
 	# toast (upper middle)
 	h.toast = label(root, "", 22, Color(1, 0.95, 0.8))
 	h.toast.set_anchors_preset(Control.PRESET_CENTER_TOP)
-	h.toast.offset_left = -400; h.toast.offset_right = 400; h.toast.offset_top = 150; h.toast.offset_bottom = 180
+	h.toast.offset_left = -400; h.toast.offset_right = 400; h.toast.offset_top = 196; h.toast.offset_bottom = 226
 	h.toast.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 
 	# bottom-left: stats column + shards + item slots

@@ -110,7 +110,7 @@ func _build_visual(h: float) -> void:
 	_shield_mesh.material_override = sm
 	add_child(_shield_mesh)
 	# hp bar (fixed on-screen size, hidden behind walls)
-	_bar = OverheadBar.make(self, h + 2.0, 190.0 if kind == "Keystone" else 150.0, 13.0 if kind == "Keystone" else 11.0, c, 120.0)
+	_bar = OverheadBar.make(self, h + 2.0, 150.0 if kind == "Keystone" else 112.0, 11.0 if kind == "Keystone" else 9.0, c, 70.0)   # round 2 shots: 150 px bars stacked at range
 
 func _protected_from_hero() -> bool:
 	if kind == "Keystone":

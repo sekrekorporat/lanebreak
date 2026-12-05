@@ -1,6 +1,6 @@
 shader_type spatial;
 // LANEBREAK — objective shield dome: bright fresnel rim, almost clear in the middle (no flat disc).
-render_mode unshaded, cull_back, depth_draw_never, blend_add;
+render_mode unshaded, cull_back, depth_draw_never, blend_add, fog_disabled;   // fog on an additive surface paints it solid white at range
 uniform vec4 col : source_color = vec4(0.3, 0.8, 1.0, 0.9);
 void fragment() {
 	float facing = clamp(dot(NORMAL, VIEW), 0.0, 1.0);
