@@ -819,9 +819,27 @@ func _die(from_team: int) -> void:
 	Audio.play("death", -4.0)
 	visible = false
 	_sliding = false
+	_death_cam()
 	emit_signal("died")
 
+var _death_tw: Tween
+func _death_cam() -> void:
+	# round 2: while dead the camera rises and pulls back to look down at where you fell, instead of
+	# freezing on whatever the last aim was (often the floor). Shortened if a wall is behind.
+	var back := 7.0
+	var tilt := -0.75
+	var from := cam_yaw.global_position
+	var basis_t := Basis(Vector3.UP, yaw) * Basis(Vector3.RIGHT, tilt)
+	var desired := from + basis_t * Vector3(0, 0.6, back)
+	var hit := get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(from, desired, WORLD))
+	if hit: back = maxf(1.5, back * (from.distance_to(hit.position) - 0.4) / from.distance_to(desired))
+	if _death_tw: _death_tw.kill()
+	_death_tw = create_tween().set_parallel(true).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	_death_tw.tween_property(cam_pitch, "rotation:x", tilt, 0.9)
+	_death_tw.tween_property(cam, "position", Vector3(0, 0.6, back), 0.9)
+
 func respawn(at: Vector3) -> void:
+	if _death_tw: _death_tw.kill()
 	alive = true
 	visible = true
 	hp = max_hp

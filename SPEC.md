@@ -20,7 +20,7 @@ Original third-person lane-pusher hero shooter, Godot 4.7 (gl_compatibility), of
 - 18 items, Weapon/Vigor/Arcana × tiers 800/1600/3200; actives (heal, blink, pulse, overclock) on Z/X/V (max 3); sell 50%.
 
 ## Movement (numbers in FEEL.md)
-Run 6.8 m/s, OOC sprint +2.2, stamina dash 16 m/s × 0.18 s (3 pips, 4.5 s/pip), dash-jump window 0.28 s, slide, double jump (1 pip), air control 35%.
+Run 6.8 m/s, OOC sprint +1.6 after 5 s (wiki), stamina dash 16 m/s × 0.18 s ≈ 5.7 m with glide-out (3 pips, 4.5 s/pip), dash-jump window 0.28 s, slide, double jump (1 pip), air control 35%.
 
 ## Flags (after `--`)
 --demo, --selftest, --hero=vess|sable, --safegfx, --shots=a,b,… --shotdir=DIR --demo-end=S, --clip=a,b[,fps].
@@ -28,3 +28,9 @@ Shot/clip mode only renders frames near capture times (fast under xvfb).
 
 ## Tests
 `godot --headless --path . --fixed-fps 60 -- --selftest` → 16 checks, `[selftest] RESULT n/16 passed`, exit code 0 on pass.
+
+## Round 2 (v1.2) additions
+- Names are our own: Keystone (base), Colossus (lane tower pair), Bulwark (first tower), Shards (currency), Vigor/Arcana (item categories), grunts (lane units). Selftest fails if a Valve-specific word shows anywhere the player can read.
+- Camera: pivot 1.62 m, shoulder 0.38 m, up 0.12 m, distance 1.30 m, 62° vertical FOV. Ruler: hero 0.36 W, head top 0.44 H, hips 0.99 H at level aim.
+- Overhead bars keep a fixed on-screen size and are hidden by walls (OverheadBar). Damage numbers only for the player's own hits, beside the target.
+- `-- --ruler` prints the feel numbers (tools/feel_ruler.gd). `--demo` is seeded and uses the shipping graphics (`--safegfx` opts out).

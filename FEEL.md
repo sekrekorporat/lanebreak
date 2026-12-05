@@ -1,4 +1,4 @@
-# FEEL.md — camera, movement and HUD vs the reference footage (v1)
+# FEEL.md — camera, movement and HUD vs the reference footage (v1.2)
 
 These were compared by eye against 1280×720 frames from Deadlock gameplay footage. The frames are kept for analysis only and are not in this repo:
 - IGN_FhJDzbVRSgE @ 1:00, 2:30, 4:00, 5:30 and 9:00;
@@ -10,8 +10,8 @@ Nothing here is frame-counted yet. A ruler script (`tools/feel_ruler.gd`) is pla
 ## Camera
 | Item | Reference (by eye) | v0 | v1 | Why |
 |---|---|---|---|---|
-| Hero screen position | hero centre at ~0.37–0.41 of width, head at ~half height | ~0.44 (shoulder 0.55 m, distance 4.2 m), small | ~0.37 (shoulder 0.68 m, distance 2.45 m) | The hero sits left of the crosshair so the lane ahead stays readable |
-| Hero size | the hero fills roughly the lower half of the screen | ~25% of height | ~45% of height | Closer camera, and it reads like the footage |
+| Hero screen position | hero centre at 0.33–0.40 of width (evaluator framing grid of reference frames) | ~0.44 (shoulder 0.55 m, distance 4.2 m), small | v1: ~0.37 (shoulder 0.68 m, distance 2.45 m); **v1.2: 0.36 (shoulder 0.38 m, distance 1.30 m)** | The hero sits left of the crosshair so the lane ahead stays readable |
+| Hero size | head top at 0.42–0.46 H, the bottom edge cuts the hips (framing grid) | ~25% of height | v1: full body, head top 0.51 H (≈ half the reference size); **v1.2: head top 0.44 H, hips at 0.99 H** | Measured by the ruler at level aim, 16:9 |
 | FOV | wide, ~90° horizontal | 74° vertical, +6° on sprint | 62° vertical (≈90° horizontal at 16:9) with +5° on sprint and +6° on dash | Matches the width of the footage; the kicks sell the speed |
 | Collision | the camera pulls in at walls | yes | yes, plus the camera dips while sliding | Keeps the hero visible |
 
@@ -34,14 +34,15 @@ Nothing here is frame-counted yet. A ruler script (`tools/feel_ruler.gd`) is pla
 ## Movement
 | Item | Reference | v1 |
 |---|---|---|
-| Run speed | ~7 m/s on the HUD speed stat | 6.8 m/s base; +2.2 out-of-combat sprint after 4 s |
-| Dash | short stamina burst, 3 pips that regen | 16 m/s for 0.18 s (≈2.9 m); 3 pips; 4.5 s per pip |
+| Run speed | [wiki] hero base speeds 6.2–8.2 m/s (most 6.3–7.0); sprint +1.6 m/s after ~5 s out of combat | 6.8 m/s base (ruler 6.80); **v1.2: +1.6 sprint after 5 s** (was +2.2 after 4 s) |
+| Dash | [wiki] 3 stamina bars, ~4.5 s each, dash spends one | 16 m/s for 0.18 s then glides out: ruler 5.65 m from standstill (no outside source for the distance yet); 3 pips; 4.5 s per pip |
 | Dash-jump | jump right after a dash carries the momentum | jump within 0.28 s keeps the dash speed |
 | Slide | crouch while running = slide with a speed boost | Ctrl/C above 5 m/s: +3 m/s, friction 5, up to 1.6 s, capsule shrinks |
 | Double jump | uses stamina | costs 1 pip |
 | Air control | limited | 35% |
 
 ## Known gaps (for the loop)
-- The numbers are by eye; they still need frame counts from the footage.
+- Round 2 (v1.2): `godot --headless --path . --fixed-fps 60 -- --ruler` (tools/feel_ruler.gd) prints one PASS/FAIL line per number with its source: [wiki] = deadlock.wiki / liquipedia text found by web search, [frames] = the evaluator's framing grid of reference frames, [design] = ours, no outside source. Nothing here is frame-counted from footage yet (run speed and dash length from a short cut are still to do).
+- The reference HUD speed stat (4.6 m/s at 0:50, 6.5 m/s at 7:40 with items) is not settled: it is lower than every wiki base speed, so it is probably not plain base run speed. Our HUD shows current speed (base, plus sprint when sprinting).
 - The gun mesh is a box held by a mannequin, and the aim pose is generic.
 - The map is a textured blockout. The reference has dense, lit city streets.
