@@ -33,6 +33,9 @@ var demo_phase := 0
 var _last_log := 0.0
 var _shots: Array = []        # --shots=2,5.5,9  (demo times to save PNGs, for look checks)
 var _shot_dir := "/tmp/lb_shots"
+var _shot_mode := false
+var _clip_mode := false
+var _clip_n := 0
 var demo_end := 40.0
 
 const TEX := "res://assets/textures/"
@@ -47,7 +50,15 @@ func _ready() -> void:
 		if a.begins_with("--hero="): picked_hero = a.substr(7)
 		if a.begins_with("--shots="):
 			for x in a.substr(8).split(","): _shots.append(float(x))
+			_shot_mode = true
 		if a.begins_with("--shotdir="): _shot_dir = a.substr(10)
+		if a.begins_with("--clip="):   # --clip=start,end[,fps]: save every frame in the window (ffmpeg joins them)
+			var c := a.substr(7).split(",")
+			var cf := 30.0 if c.size() < 3 else float(c[2])
+			var ct := float(c[0])
+			while ct <= float(c[1]):
+				_shots.append(ct); ct += 1.0 / cf
+			_shot_mode = true; _clip_mode = true
 		if a.begins_with("--demo-end="): demo_end = float(a.substr(11))
 	_build_world()
 	_build_overlay()
@@ -614,11 +625,19 @@ func _show_result(win: bool) -> void:
 # ---------------- demo autopilot (clip recording + smoke test) ----------------
 func _demo_step(delta: float) -> void:
 	demo_t += delta
+	if _shot_mode:
+		# software GL under xvfb renders ~0.3 fps: only draw the few frames right before each shot
+		RenderingServer.render_loop_enabled = not _shots.is_empty() and demo_t >= float(_shots[0]) - 0.15
 	if not _shots.is_empty() and demo_t >= _shots[0]:
 		var t: float = _shots.pop_front()
 		DirAccess.make_dir_recursive_absolute(_shot_dir)
 		var img := get_viewport().get_texture().get_image()
-		if img: img.save_jpg("%s/shot_%05.1f.jpg" % [_shot_dir, t], 0.9)
+		if img:
+			if _clip_mode:
+				_clip_n += 1
+				img.save_jpg("%s/frame_%05d.jpg" % [_shot_dir, _clip_n], 0.88)
+			else:
+				img.save_jpg("%s/shot_%05.1f.jpg" % [_shot_dir, t], 0.9)
 		print("[demo] shot t=%.1f" % t)
 	if demo_t > demo_end:
 		print("[demo] reached end, quitting")
@@ -643,7 +662,7 @@ func _demo_step(delta: float) -> void:
 		var horiz := Vector2(dir.x, dir.z).length()
 		var yaw := atan2(-dir.x, -dir.z)
 		var pitch := atan2(dir.y, max(0.1, horiz))
-		p.set_look(lerp_angle(p.yaw, yaw, 0.25), lerpf(p.pitch, clampf(pitch, -1.0, 0.5), 0.25))
+		p.set_look(lerp_angle(p.yaw, yaw, 0.25), lerpf(p.pitch, clampf(pitch, -0.35, 0.35), 0.25))   # demo camera: never stare at the floor
 		p.want_fire = p.global_position.distance_to(aim_pos) < p.gun_range
 	else:
 		p.want_fire = false
@@ -666,9 +685,9 @@ func _demo_step(delta: float) -> void:
 		demo_phase = 4; p.try_ability(1)
 	elif demo_t > 13 and demo_phase == 4:
 		demo_phase = 5
+		p.add_souls(3200)
 		for id in ["w1", "v1", "s1"]:
 			p.buy_item(Data.item(id))
-		p.add_souls(1500)
 		p.upgrade_ability(1); p.upgrade_ability(0)
 		hud.refresh_items()
 		_toast("Bought Scrapshot + Ironhide + Hexfocus · upgraded abilities")

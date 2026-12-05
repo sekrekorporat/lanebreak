@@ -18,18 +18,25 @@ func setup(pos: Vector3, r: float, d: float, l: float, t: int) -> void:
 
 func _ready() -> void:
 	_decal = MeshInstance3D.new()
-	var cyl := CylinderMesh.new()
-	cyl.top_radius = radius
-	cyl.bottom_radius = radius
-	cyl.height = 0.12
-	_decal.mesh = cyl
-	_decal.position.y = 0.06
+	var pl := PlaneMesh.new()
+	pl.size = Vector2(radius * 2.0, radius * 2.0)
+	_decal.mesh = pl
+	_decal.position.y = 0.05
+	# soft radial glow instead of a flat orange disc (read better in the v1 shots)
+	var g := Gradient.new()
+	g.set_color(0, Color(1.0, 0.75, 0.3, 0.85))
+	g.set_color(1, Color(1.0, 0.25, 0.05, 0.0))
+	g.add_point(0.6, Color(1.0, 0.45, 0.1, 0.45))
+	var gt := GradientTexture2D.new()
+	gt.gradient = g; gt.fill = GradientTexture2D.FILL_RADIAL
+	gt.fill_from = Vector2(0.5, 0.5); gt.fill_to = Vector2(1.0, 0.5)
+	gt.width = 128; gt.height = 128
 	var m := StandardMaterial3D.new()
 	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	m.albedo_color = Color(1.0, 0.45, 0.15, 0.6)
+	m.albedo_texture = gt
 	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	m.emission_enabled = true
-	m.emission = Color(1.0, 0.4, 0.1)
+	m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
 	_decal.material_override = m
 	add_child(_decal)
 	_light = OmniLight3D.new()
