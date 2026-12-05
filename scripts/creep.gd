@@ -108,10 +108,13 @@ func _physics_process(delta: float) -> void:
 		velocity.x = move_toward(velocity.x, 0, 30*delta)
 		velocity.z = move_toward(velocity.z, 0, 30*delta)
 	# round 4 (spec SIDE A 1b): never stand inside a hero (V7 t=55 had an ally grunt inside the player):
-	# a soft push-apart inside 1.2 m of any hero (grunts do not collide with units)
+	# a soft push-apart inside 1.2 m of the player (grunts do not collide with units). Player only: pushing grunts
+	# away from bot heroes too moved the enemy wave from t=6 s and changed the demo's kills/shards
 	if not neutral:
-		for h in get_tree().get_nodes_in_group("hero"):
-			if not is_instance_valid(h) or h.get("alive") == false: continue
+		var sc := get_tree().current_scene
+		var pl = sc.get("player") if sc else null
+		for h in ([pl] if is_instance_valid(pl) else []):
+			if h.get("alive") == false: continue
 			var away: Vector3 = global_position - h.global_position
 			away.y = 0.0
 			var l := away.length()
@@ -161,6 +164,8 @@ func _attack(tgt) -> void:
 		get_tree().current_scene.add_child(proj)
 		var muzzle := global_position + Vector3(0,1.0,0)
 		proj.setup(muzzle, (tgt.global_position + Vector3(0,0.8,0) - muzzle).normalized(), team, atk_dmg, 24.0, Data.team_color(team).lightened(0.2), false)
+		# round 4 (spec SIDE A 1c): a 3 m streak at 60 % width in the team colour (visual only)
+		preload("res://scripts/tracer.gd").shoot(self, muzzle, tgt.global_position + Vector3(0,0.8,0), Data.team_color(team).lightened(0.4), Data.team_color(team), 3.0, 0.6)
 		Audio.play_at("creep_shot", global_position, -16.0)
 	else:
 		if tgt.has_method("take_damage"):

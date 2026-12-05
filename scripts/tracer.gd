@@ -63,6 +63,16 @@ func setup(from: Vector3, to: Vector3, c_head: Color, c_tail: Color, camera: Cam
 	live += 1
 	_redraw()
 
+# round 4 (spec SIDE A 1c): bot hero shots and ranged grunt shots draw the same streak (grunts: 3 m at 60 % width).
+# Visual only: no Data.rng draw, the projectile still does the damage.
+static func shoot(by: Node, from: Vector3, to: Vector3, c_head: Color, c_tail: Color, len_m := LEN, width := 1.0) -> void:
+	if by == null or not by.is_inside_tree(): return
+	var sc := by.get_tree().current_scene
+	if sc == null: return
+	var tr = load("res://scripts/tracer.gd").new()
+	sc.add_child(tr)
+	tr.setup(from, to, c_head, c_tail, by.get_viewport().get_camera_3d(), len_m, width)
+
 func _exit_tree() -> void:
 	live = maxi(live - 1, 0)
 

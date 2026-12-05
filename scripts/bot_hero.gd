@@ -201,6 +201,9 @@ func _shoot(tgt, scale: float) -> void:
 	get_tree().current_scene.add_child(proj)
 	var col := Color(0.6, 0.95, 1.0) if hero_id == "sable" else Color(1.0, 0.75, 0.4)
 	proj.setup(muzzle, (aim-muzzle).normalized(), team, atk_dmg * scale, 60.0 if hero_id == "sable" else 46.0, col, false)
+	# round 4 (spec SIDE A 1c): the player's streak in this hero's colour (visual only)
+	if hero_id == "sable": preload("res://scripts/tracer.gd").shoot(self, muzzle, aim, Color("#BFF3FF"), Color("#3FA9FF"))
+	else: preload("res://scripts/tracer.gd").shoot(self, muzzle, aim, Color("#FFB04A"), Color("#FF5A1E"))
 	Audio.play_at("shoot_heavy" if hero_id == "sable" else "shoot", global_position, -12.0, 1.1)
 
 func _ability(tgt, scale: float) -> void:
