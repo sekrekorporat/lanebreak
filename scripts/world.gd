@@ -73,7 +73,9 @@ func setup(gfx_safe: bool) -> void:
 	var unit := BoxMesh.new(); unit.size = Vector3.ONE
 	var glass := StandardMaterial3D.new(); glass.albedo_color = C_GLASS; glass.roughness = 0.15; glass.metallic = 0.35
 	var lit_up := StandardMaterial3D.new(); lit_up.albedo_color = C_LIT_UP.darkened(0.55); lit_up.emission_enabled = true; lit_up.emission = C_LIT_UP; lit_up.emission_energy_multiplier = 1.25
-	var lit_shop := StandardMaterial3D.new(); lit_shop.albedo_color = C_LIT_SHOP.darkened(0.5); lit_shop.emission_enabled = true; lit_shop.emission = C_LIT_SHOP; lit_shop.emission_energy_multiplier = 1.3
+	var lit_shop := StandardMaterial3D.new(); lit_shop.albedo_color = C_LIT_SHOP.darkened(0.5); lit_shop.emission_enabled = true; lit_shop.emission = C_LIT_UP; lit_shop.emission_energy_multiplier = 0.95   # round 6 MAIN 2 item 5: warmer, dimmer (white share)
+	var shop_low := StandardMaterial3D.new(); shop_low.albedo_color = Color8(0x3A, 0x22, 0x12); shop_low.emission_enabled = true; shop_low.emission = Color8(0x8A, 0x4A, 0x1C); shop_low.emission_energy_multiplier = 0.6
+	var silhouette := StandardMaterial3D.new(); silhouette.albedo_color = Color8(0x1A, 0x14, 0x10); silhouette.roughness = 1.0
 	var frame := mat("medieval_blocks_02", Color8(0x7A, 0x76, 0x70), 0.5)
 	var wood := StandardMaterial3D.new(); wood.albedo_color = C_WOOD; wood.roughness = 0.8
 	var iron := StandardMaterial3D.new(); iron.albedo_color = C_IRON; iron.roughness = 0.55; iron.metallic = 0.6
@@ -96,6 +98,8 @@ func setup(gfx_safe: bool) -> void:
 		var bm := StandardMaterial3D.new(); bm.albedo_color = (bc[1] as Color).darkened(0.35); bm.roughness = 0.6
 		bm.emission_enabled = true; bm.emission = bc[1]; bm.emission_energy_multiplier = 1.15
 		blade_mats[bc[0]] = bm
+	var banner_o := StandardMaterial3D.new(); banner_o.albedo_color = Color8(0x9A, 0x6A, 0x22); banner_o.roughness = 0.95; banner_o.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var banner_w := StandardMaterial3D.new(); banner_w.albedo_color = Color8(0x6E, 0x24, 0x22); banner_w.roughness = 0.95; banner_w.cull_mode = BaseMaterial3D.CULL_DISABLED
 	var cyl := CylinderMesh.new(); cyl.top_radius = 0.5; cyl.bottom_radius = 0.5; cyl.height = 1.0; cyl.radial_segments = 12; cyl.rings = 1
 	var pen := PrismMesh.new(); pen.size = Vector3(0.36, 0.5, 0.02)   # a hanging triangle (scaled y negative = points down)
 	for p in [["frame", unit, frame], ["glass", unit, glass], ["lit_up", unit, lit_up], ["lit_shop", unit, lit_shop],
@@ -104,6 +108,8 @@ func setup(gfx_safe: bool) -> void:
 			["pen_b", pen, pen_b], ["pen_r", pen, pen_r], ["crate", unit, crate], ["crate_band", unit, band],
 			["barrel", cyl, barrel], ["tarp", unit, tarp], ["walk", unit, walk], ["strip", unit, strip],
 			["mark_b", unit, mark_b], ["mark_r", unit, mark_r], ["cart_wood", unit, wood], ["wheel", cyl, wood],
+			["shop_low", unit, shop_low], ["silhouette", unit, silhouette],
+			["bridge", unit, _wall_mats[1]], ["roof", unit, _roof_mat], ["banner_o", unit, banner_o], ["banner_w", unit, banner_w],
 			["blade_a", unit, blade_mats["blade_a"]], ["blade_r", unit, blade_mats["blade_r"]], ["blade_g", unit, blade_mats["blade_g"]], ["blade_y", unit, blade_mats["blade_y"]]]:
 		_part_mesh[p[0]] = p[1]
 		_part_mat[p[0]] = p[2]
@@ -203,10 +209,18 @@ func dress_buildings(parent: Node3D) -> void:
 			var c: Vector3 = pos + n * half
 			var out1: Vector3 = c + n * 1.0
 			var out2: Vector3 = c + n * 2.6
-			if _inside_building(out1, bi) or _inside_building(out2, bi): continue
+			# round 6 MAIN 2 item 4: a face against a neighbour is still seen above the neighbour's roof: dress that part
+			var nb_h := -1.0
+			for nb in [_building_at(out1, bi), _building_at(out2, bi)]:
+				if nb >= 0: nb_h = maxf(nb_h, (buildings[nb].size as Vector3).y)
 			if absf(out1.x) > 41.0 or absf(out1.z) > 67.0: continue
 			if (absf(pos.x) > 20.0 and n.x * pos.x > 0.0) or (absf(pos.z) > 55.0 and n.z * pos.z > 0.0): continue   # faces the map edge
 			var t: Vector3 = Vector3.UP.cross(n)       # along the face (right-handed basis with n)
+			if nb_h >= 0.0:
+				if sz.y - nb_h > 2.6:
+					_dress_face(parent, c, n, t, width, sz.y, false, nb_h)
+					stats["upper_faces"] = stats.get("upper_faces", 0) + 1
+				continue
 			var front := false
 			if absf(pos.z) > 55.0:
 				front = n.z != 0 and signf(n.z) == -signf(pos.z)
@@ -216,7 +230,17 @@ func dress_buildings(parent: Node3D) -> void:
 			_dress_face(parent, c, n, t, width, sz.y, front)
 	stats["faces"] = walls
 
-func _dress_face(parent: Node3D, c: Vector3, n: Vector3, t: Vector3, width: float, hgt: float, front: bool) -> void:
+func _building_at(p: Vector3, skip: int) -> int:
+	for i in buildings.size():
+		if i == skip: continue
+		var b: Dictionary = buildings[i]
+		var bp: Vector3 = b.pos
+		var bs: Vector3 = b.size
+		if absf(p.x - bp.x) < bs.x * 0.5 and absf(p.z - bp.z) < bs.z * 0.5:
+			return i
+	return -1
+
+func _dress_face(parent: Node3D, c: Vector3, n: Vector3, t: Vector3, width: float, hgt: float, front: bool, min_y := 0.0) -> void:
 	var rot := Basis(t, Vector3.UP, n)              # local x along the face, z out of it
 	# ground floor (fronts only): one door + shop windows, a sign over a shop window, a sidewalk
 	if front:
@@ -233,6 +257,17 @@ func _dress_face(parent: Node3D, c: Vector3, n: Vector3, t: Vector3, width: floa
 				_add("frame", p + Vector3(0, 1.4, 0) + n * 0.03, Vector3(2.56, 1.76, 0.06), rot)
 				deco.randf()                                   # round 4's lit/unlit draw, kept so later deco choices stay put
 				_add("lit_shop", p + Vector3(0, 1.4, 0) + n * 0.065, Vector3(2.4, 1.6, 0.01), rot)   # 3c: shop windows lit
+				# round 6 MAIN 2 item 5: not a flat white block: a dark counter band (warm-to-dark gradient read), two
+				# mullions + a transom, and now and then a dark shape inside (shelf or customer) by position hash
+				_add("shop_low", p + Vector3(0, 0.82, 0) + n * 0.068, Vector3(2.4, 0.44, 0.01), rot)
+				_add("frame", p + Vector3(0, 1.4, 0) + t * 0.6 + n * 0.08, Vector3(0.07, 1.6, 0.03), rot)
+				_add("frame", p + Vector3(0, 1.4, 0) - t * 0.6 + n * 0.08, Vector3(0.07, 1.6, 0.03), rot)
+				_add("frame", p + Vector3(0, 1.82, 0) + n * 0.08, Vector3(2.4, 0.06, 0.03), rot)
+				var hv := hash01(p + Vector3(0, 7, 0))
+				if hv < 0.45:
+					var sx: float = (hv / 0.45 - 0.5) * 1.6
+					_add("silhouette", p + Vector3(0, 1.25, 0) + t * sx + n * 0.072, Vector3(0.42, 0.95, 0.01), rot)
+					_add("silhouette", p + Vector3(0, 1.84, 0) + t * sx + n * 0.072, Vector3(0.26, 0.28, 0.01), rot)
 				stats["windows"] = stats.get("windows", 0) + 1
 				if not sign_done and _wants_sign(c):
 					_sign(parent, p + Vector3(0, 3.4, 0) + n * 0.36, rot)   # 0.36 m out: in front of the ledge
@@ -244,6 +279,9 @@ func _dress_face(parent: Node3D, c: Vector3, n: Vector3, t: Vector3, width: floa
 	while true:
 		var wy := 3.2 + 3.0 * k + 1.55
 		if wy + 0.75 > hgt - 0.7: break
+		if wy - 0.95 < min_y + 0.2:                  # below the neighbour's roof: hidden
+			k += 1
+			continue
 		_add("ledge", c + Vector3(0, wy - 0.95, 0) + n * 0.15, Vector3(width + 0.1, 0.35, 0.30), rot)
 		for i in cols:
 			var off: float = (float(i) - float(cols - 1) * 0.5) * 2.6
@@ -366,6 +404,49 @@ func blade_signs(parent: Node3D, lanes: Array, half_w: float) -> void:
 					parent.add_child(l)
 				stats["blade_signs"] = stats.get("blade_signs", 0) + 1
 				z += 14.0
+
+# ---------------- close the sky (round 6 MAIN 2 item 3) ----------------
+# Per lane: two covered bridges 6.4-9.4 m up at z = +-26 (house front to the inner block), two cloth banners 7-8.4 m up
+# at z = +-10 and a stone arch over each lane end (z = +-44.5, 13.5 m). Visual only: no collision, no rng draw.
+func close_sky(parent: Node3D, lanes: Array, half_w: float) -> void:
+	for li in lanes.size():
+		var lx: float = lanes[li]
+		var out_dir := signf(lx)
+		var outer_x: float = 23.0 * out_dir
+		var inner_x: float = lx - out_dir * 7.0                   # the inner blocks' lane faces (x = -7.5 / +8)
+		for zs in [-26.0, 26.0]:
+			var x0: float = minf(outer_x, inner_x); var x1: float = maxf(outer_x, inner_x)
+			var cx: float = (x0 + x1) * 0.5; var ln: float = x1 - x0
+			_add("bridge", Vector3(cx, 7.9, zs), Vector3(ln, 3.0, 3.0))
+			_add("ledge", Vector3(cx, 6.35, zs), Vector3(ln, 0.3, 3.3))
+			_add("roof", Vector3(cx, 9.55, zs), Vector3(ln + 0.2, 0.3, 3.5))
+			var cols := maxi(1, int(floor((ln - 1.0) / 2.6)))
+			for face in [1.0, -1.0]:
+				var rot := Basis(Vector3(face, 0, 0), Vector3.UP, Vector3(0, 0, face))
+				for i in cols:
+					var off: float = (float(i) - float(cols - 1) * 0.5) * 2.6
+					var wp := Vector3(cx + off, 7.95, zs + face * 1.5)
+					_add("frame", wp + Vector3(0, 0, face * 0.03), Vector3(1.16, 1.46, 0.06), rot)
+					var lit := hash01(wp) < 0.4
+					_add("lit_up" if lit else "glass", wp + Vector3(0, 0, face * 0.065), Vector3(1.0, 1.3, 0.01), rot)
+					_add("frame", wp + Vector3(0, 0, face * 0.08), Vector3(0.07, 1.3, 0.03), rot)
+			stats["bridges"] = stats.get("bridges", 0) + 1
+		for zs in [-10.0, 10.0]:
+			var pole_x: float = lx - out_dir * (half_w + 1.6)
+			_add("iron", Vector3(pole_x, 4.5, zs), Vector3(0.16, 9.0, 0.16))
+			var bx0: float = minf(pole_x, outer_x); var bx1: float = maxf(pole_x, outer_x)
+			_strut("cable", Vector3(bx0, 8.6, zs), Vector3(bx1, 8.6, zs), 0.04)
+			_add("banner_w" if zs > 0.0 else "banner_o", Vector3((bx0 + bx1) * 0.5, 7.75, zs), Vector3(bx1 - bx0 - 0.4, 1.5, 0.04))
+			_add("banner_o" if zs > 0.0 else "banner_w", Vector3((bx0 + bx1) * 0.5, 7.2, zs + 0.03), Vector3(bx1 - bx0 - 0.4, 0.22, 0.02))
+			stats["banners"] = stats.get("banners", 0) + 1
+		for zs in [-44.5, 44.5]:
+			for px in [lx - 6.5, lx + 6.5]:
+				_add("bridge", Vector3(px, 6.0, zs), Vector3(1.8, 12.0, 1.8))
+				_add("ledge", Vector3(px, 0.4, zs), Vector3(2.2, 0.8, 2.2))
+			_add("bridge", Vector3(lx, 12.2, zs), Vector3(15.0, 2.6, 2.0))
+			_add("ledge", Vector3(lx, 10.8, zs), Vector3(15.4, 0.3, 2.3))
+			_add("roof", Vector3(lx, 13.6, zs), Vector3(15.6, 0.3, 2.4))
+			stats["arches"] = stats.get("arches", 0) + 1
 
 # ---------------- lamps, cables, ground ----------------
 # Wall lamps every 14 m on both sides of each lane (outer side on the house fronts, inner side on iron posts), lanterns
@@ -512,7 +593,7 @@ func finish(parent: Node3D) -> void:
 		mi.material_override = _part_mat[part]
 		mi.layers = DETAIL_LAYER
 		mi.name = "MM_" + part
-		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF if part in ["glass", "lit_up", "lit_shop", "cable", "pen_b", "pen_r", "walk", "strip", "mark_b", "mark_r", "door", "board", "blade_a", "blade_r", "blade_g", "blade_y"] else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF if part in ["glass", "lit_up", "lit_shop", "cable", "pen_b", "pen_r", "walk", "strip", "mark_b", "mark_r", "door", "board", "blade_a", "blade_r", "blade_g", "blade_y", "banner_o", "banner_w", "shop_low", "silhouette"] else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 		parent.add_child(mi)
 		stats["mm_" + part] = xs.size()
 		mm_count += 1

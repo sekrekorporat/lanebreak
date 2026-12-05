@@ -25,15 +25,14 @@ var guard_radius := 15.0
 const RAMP_FROM := 120.0
 const RAMP_TO := 300.0
 const RAMP_MIN := 0.40
+var HERO_RAMP_MIN := float(OS.get_environment("LB_HRM")) if OS.get_environment("LB_HRM") != "" else 0.12
 const COLOSSUS_GRUNT := 0.55
 var KEYSTONE_GRUNT_BEAM := float(OS.get_environment("LB_KSB")) if OS.get_environment("LB_KSB") != "" else 0.5
 var dmg_hero := 0.0             # damage taken from heroes (gun, abilities) — the [end] line's keystone_dmg split
 var dmg_grunt := 0.0            # damage taken from grunts
 var _grunt_hit := false
 var _half_told := false
-const GUARD_RECENT := 3.0
-var GUARD_BY_HITS := OS.get_environment("LB_GUARD") != "near"
-var _last_grunt_hit := -99.0
+
 var _dmglog := OS.get_environment("LB_DMGLOG") == "1"
 var _shield_mesh: MeshInstance3D
 var _eye: MeshInstance3D
@@ -231,6 +230,18 @@ func _build_visual(h: float) -> void:
 		_build_colossus(h)
 	else:
 		_build_bulwark(h)
+	# round 6 MAIN 2 item 6: each objective reads in the dark: one team-coloured light at its crystal (no shadow,
+	# ~9 m, walls + ground layer like the street lamps), the Keystone the strongest
+	var ol := OmniLight3D.new()
+	ol.name = "ObjLight"
+	# blue team: a cool cyan-white with green >= blue, so lit walls never read as sky in lookcheck (blue = sky)
+	ol.light_color = Color(0.72, 0.92, 0.92) if team == Data.BLUE else Data.team_color(team).lightened(0.15)
+	ol.omni_range = 11.0 if kind == "Keystone" else 9.0
+	ol.light_energy = 2.6 if kind == "Keystone" else (1.9 if kind == "Colossus" else 1.6)
+	ol.shadow_enabled = false
+	ol.light_cull_mask = 1
+	ol.position = (_eye.position if _eye else Vector3(0, h, 0)) + Vector3(0, 0.6, 0)
+	add_child(ol)
 	# shield dome, fitted to the new model
 	var c := Data.team_color(team)
 	_shield_mesh = MeshInstance3D.new()
@@ -367,9 +378,9 @@ func _animate(delta: float) -> void:
 	var hurt := hp < max_hp * 0.5
 	for c in _cracks:
 		c.visible = hurt
-	var base := 1.2
+	var base := 2.0                                                    # round 6 MAIN 2 item 6: crystal emission up (was 1.2 / 1.5)
 	if kind == "Keystone":
-		base = 0.2 if locked() else 1.5 * (0.75 + 0.25 * sin(_t * TAU * 1.0))
+		base = 0.5 if locked() else 2.6 * (0.75 + 0.25 * sin(_t * TAU * 1.0))
 	if hurt:
 		base *= 0.55 + 0.45 * float(int(_t * 9.0) % 3 != 0)          # flicker below 50 % hp
 	if _atk_t > 0.0 and _atk_t <= WINDUP:
@@ -397,13 +408,9 @@ func _fire_beam(to: Vector3) -> void:
 func _protected_from_hero() -> bool:
 	if kind == "Keystone":
 		return locked()
-	# exposed (weak-point open) once below 50% HP
-	if hp < max_hp * 0.5:
+	# exposed (weak-point open) once below 50% HP; round 6 MAIN 1a: a Bulwark only from 5:00 (fortification ends)
+	if hp < max_hp * 0.5 and (kind != "Bulwark" or _match_time() >= RAMP_TO):
 		return false
-	# round 6 MAIN 1a: otherwise the hero needs its grunts ON the objective: a grunt hit it in the last GUARD_RECENT s
-	# (was: any grunt within guard_radius, which let a hero burn a Bulwark from 20 m while its wave fought the enemy wave)
-	if GUARD_BY_HITS:
-		return _match_time() - _last_grunt_hit > GUARD_RECENT
 	for u in get_tree().get_nodes_in_group("creep"):
 		if is_instance_valid(u) and u.get("team") != team and u.get("alive"):
 			if global_position.distance_to(u.global_position) < guard_radius:
@@ -472,9 +479,17 @@ func grunt_mult() -> float:
 		return COLOSSUS_GRUNT
 	return 1.0
 
+# round 6 MAIN 1a (builder's rule, see dev.md): Bulwark fortification also against heroes. The first enemy Bulwark took
+# 97-100 % of its damage from heroes (the demo hero's gun: 30.7 x ~7/s, 1188 -> 0 in 9 s at 2:15), so the grunt-only
+# ramp could not move it. Heroes x HERO_RAMP_MIN until 2:00, linear to x1.0 at 5:00; Colossus / Keystone untouched.
+func hero_mult() -> float:
+	if kind == "Bulwark":
+		var k := clampf((_match_time() - RAMP_FROM) / (RAMP_TO - RAMP_FROM), 0.0, 1.0)
+		return lerpf(HERO_RAMP_MIN, 1.0, k)
+	return 1.0
+
 # a grunt's hit (melee, or a ranged grunt's shot: creep.gd applies it when it fires, its projectile is visual only)
 func grunt_damage(amount: float, from_team: int, hit_pos := Vector3.ZERO) -> void:
-	if alive and from_team != team: _last_grunt_hit = _match_time()
 	_grunt_hit = true
 	take_damage(amount, from_team, false, hit_pos if hit_pos != Vector3.ZERO else global_position)
 	_grunt_hit = false
@@ -498,6 +513,7 @@ func take_damage(amount: float, from_team: int, crit := false, hit_pos := Vector
 		amount *= grunt_mult()
 		dmg_grunt += minf(amount, maxf(hp, 0.0))
 	else:
+		amount *= hero_mult()
 		dmg_hero += minf(amount, maxf(hp, 0.0))
 		if _dmglog:
 			var st := get_stack()

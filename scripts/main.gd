@@ -168,7 +168,7 @@ func _build_world() -> void:
 	var sun := DirectionalLight3D.new()
 	sun.rotation_degrees = Vector3(-26, 35, 0)       # round 5 MAIN 3a: evening sun (was -50, 1.25)
 	sun.light_color = Color8(0xFF, 0xD3, 0xA8)
-	sun.light_energy = 0.95
+	sun.light_energy = 0.86   # round 6 MAIN 2 item 5: lum 67-129 -> target 68-90 (sunlit faces were the bright ones)
 	sun.shadow_enabled = not safe_gfx
 	add_child(sun)
 	var fill := DirectionalLight3D.new()
@@ -221,6 +221,7 @@ func _build_world() -> void:
 	world.dress_buildings(world)
 	world.street(world, Data.LANES, Data.LANE_HALF_WIDTH)
 	world.blade_signs(world, Data.LANES, Data.LANE_HALF_WIDTH)   # round 6 MAIN 2 item 2
+	world.close_sky(world, Data.LANES, Data.LANE_HALF_WIDTH)     # round 6 MAIN 2 item 3
 	# cover in lanes: same 2.2 x 1.4 x 2.2 m collision boxes, dressed as crates / barrels / carts
 	var ci := 0
 	for lx in Data.LANES:
@@ -1009,9 +1010,13 @@ func _demo_step(delta: float) -> void:
 		for c in get_tree().get_nodes_in_group("creep"):
 			if is_instance_valid(c) and c.alive and c.team == Data.BLUE and c.global_position.z < -20.0 and absf(c.global_position.x - lx * 0.5) < 14.0:
 				wf = minf(wf, c.global_position.z)
-		var dz: float = maxf(stand.z, wf + 9.0) if wf < 98.0 else -28.0
+		# no wave in front: hold in the lane just outside the beam (23.5 m) where the Keystone is in sight past the
+		# inner block at z -38 (from z -28 the block hid it: 533 hero damage in 4 minutes in run expB)
+		var hold_z: float = kp.z + signf(-kp.z) * sqrt(maxf(23.5 * 23.5 - (lx - kp.x) * (lx - kp.x), 1.0))
+		var dz: float = maxf(stand.z, wf + 9.0) if wf < 98.0 else hold_z
 		dest = Vector3(lx if dz > -36.0 else lerpf(lx, stand.x, clampf((-36.0 - dz) / maxf(-36.0 - stand.z, 0.1), 0.0, 1.0)), 0, dz)
 		var hero_close: bool = tgt != null and tgt.is_in_group("hero") and p.global_position.distance_to(tgt.global_position) < 15.0
+		hero_close = hero_close or (tgt != null and tgt.is_in_group("creep") and p.global_position.distance_to(tgt.global_position) < 12.0)   # clear grunts at arm's length first
 		if not hero_close and not orb and p.global_position.distance_to(kp) < p.gun_range:
 			var dirk := (kp + Vector3(0, 4.0, 0)) - p.cam.global_position
 			p.set_look(lerp_angle(p.yaw, atan2(-dirk.x, -dirk.z), 0.25), lerpf(p.pitch, clampf(atan2(dirk.y, maxf(0.1, Vector2(dirk.x, dirk.z).length())), -0.35, 0.35), 0.25))
@@ -1721,11 +1726,15 @@ func _run_selftest() -> void:
 		var h0 := ebw.hp
 		ebw.grunt_damage(100.0, Data.BLUE, ebw.global_position)
 		drops.append(h0 - ebw.hp)
-	match_time = 60.0
+	var hm := []
+	for mt in [60.0, 210.0, 300.0]:
+		match_time = mt
+		hm.append(ebw.hero_mult())
+	match_time = 300.0
 	var hh0 := ebw.hp
 	ebw.take_damage(100.0, Data.BLUE, false, ebw.global_position + Vector3(0, 30, 0))
 	var hero_drop := hh0 - ebw.hp
-	_check("Bulwark armour vs grunts x0.40 at 1:00, x0.70 at 3:30, x1.0 at 5:00, heroes untouched (100 dmg -> %s, hero %.0f; no floor)" % [str(drops), hero_drop], is_equal_approx(drops[0], 40.0) and is_equal_approx(drops[1], 70.0) and is_equal_approx(drops[2], 100.0) and is_equal_approx(hero_drop, 100.0), R)
+	_check("Bulwark fortification: grunts x0.40 at 1:00, x0.70 at 3:30, x1.0 at 5:00 (100 dmg -> %s); heroes x%.2f / x%.2f / x%.2f; exposed below 50 %% from 5:00 (lone hero 100 -> %.0f); no floor" % [str(drops), hm[0], hm[1], hm[2], hero_drop], is_equal_approx(drops[0], 40.0) and is_equal_approx(drops[1], 70.0) and is_equal_approx(drops[2], 100.0) and is_equal_approx(hm[0], ebw.HERO_RAMP_MIN) and is_equal_approx(hm[2], 1.0) and is_equal_approx(hero_drop, 100.0), R)
 	ebw.hp = ehp0; match_time = mt0
 	ebw._bar.set_ratio(ebw.hp / ebw.max_hp)
 	# round 6 MAIN 1a: Keystone beam halves on grunts only
