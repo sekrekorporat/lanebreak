@@ -536,7 +536,7 @@ func _feed_push(p: Control) -> void:
 	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	h.feed.add_child(p)
 	while h.feed.get_child_count() > 5:
-		var old := h.feed.get_child(0)
+		var old: Node = h.feed.get_child(0)
 		h.feed.remove_child(old)
 		old.queue_free()
 	var tw := p.create_tween()
