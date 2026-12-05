@@ -44,8 +44,10 @@ func _ready() -> void:
 	randomize()
 	var args := OS.get_cmdline_args() + OS.get_cmdline_user_args()
 	demo = "--demo" in args
+	if demo:
+		seed(20261205)   # same map + same fights every demo run, so the fixed views compare round to round
 	selftest = "--selftest" in args
-	safe_gfx = "--safegfx" in args or demo
+	safe_gfx = "--safegfx" in args   # the demo/fixed views use the shipping graphics (eval 1 SHOULD 3a); --safegfx opts out
 	for a in args:
 		if a.begins_with("--hero="): picked_hero = a.substr(7)
 		if a.begins_with("--shots="):
@@ -155,6 +157,20 @@ func _build_world() -> void:
 	for z in range(-48, 50, 12):
 		_building(Vector3(-27, 0, z), randf_range(7, 15))
 		_building(Vector3(27, 0, z), randf_range(7, 15))
+	# map edge: a row of houses behind each base + invisible walls (eval 1: the shipping view at t=40 showed an empty
+	# plain past the base, and the autopilot could walk off the map)
+	for x in range(-36, 40, 12):
+		_building(Vector3(x, 0, 63.5), randf_range(9, 16), Vector3(11, 0, 8))
+		_building(Vector3(x, 0, -63.5), randf_range(9, 16), Vector3(11, 0, 8))
+	for edge in [[Vector3(0, 8, 68.5), Vector3(90, 16, 1)], [Vector3(0, 8, -68.5), Vector3(90, 16, 1)], [Vector3(42.5, 8, 0), Vector3(1, 16, 140)], [Vector3(-42.5, 8, 0), Vector3(1, 16, 140)]]:
+		var eb := StaticBody3D.new()
+		eb.collision_layer = 1
+		var ecs := CollisionShape3D.new()
+		var ebs := BoxShape3D.new(); ebs.size = edge[1]
+		ecs.shape = ebs
+		eb.add_child(ecs)
+		eb.position = edge[0]
+		add_child(eb)
 	for z in [-38, -26, 26, 38]:
 		_building(Vector3(-4, 0, z), randf_range(6, 11), Vector3(7, 0, 8))
 		_building(Vector3(5, 0, z), randf_range(6, 11), Vector3(6, 0, 8))
@@ -446,6 +462,7 @@ func _nearest_hero_of(team: int, pos: Vector3):
 	return best
 
 func on_tower_down(tw: Tower, by_team: int) -> void:
+	print("[obj] %s %s%s down t=%.1f by %s" % [Data.team_name(tw.team), tw.kind, "" if tw.lane < 0 else " " + Data.LANE_NAMES[tw.lane], match_time, Data.team_name(by_team)])
 	var lane_txt := "" if tw.lane < 0 else " (%s lane)" % Data.LANE_NAMES[tw.lane]
 	hud.feed("%s %s destroyed%s" % [Data.team_name(tw.team), tw.kind, lane_txt], Data.team_color(by_team))
 	if tw.team == Data.RED and by_team == Data.BLUE and tw.kind != "Keystone":
@@ -626,7 +643,12 @@ func _show_result(win: bool) -> void:
 	st.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 
 # ---------------- demo autopilot (clip recording + smoke test) ----------------
+var _demo_retreat := false
+var _demo_wall0 := -1
+
 func _demo_step(delta: float) -> void:
+	if _demo_wall0 < 0:
+		_demo_wall0 = Time.get_ticks_msec()
 	demo_t += delta
 	if _shot_mode:
 		# software GL under xvfb renders ~0.3 fps: only draw the few frames right before each shot
@@ -643,6 +665,8 @@ func _demo_step(delta: float) -> void:
 				img.save_jpg("%s/shot_%05.1f.jpg" % [_shot_dir, t], 0.9)
 		print("[demo] shot t=%.1f" % t)
 	if demo_t > demo_end:
+		var wall := (Time.get_ticks_msec() - _demo_wall0) / 1000.0
+		print("[demo] avg fps %.1f (frames drawn %d, process frames %d, %.1f s wall for %.1f s demo%s)" % [Engine.get_frames_drawn() / maxf(wall, 0.001), Engine.get_frames_drawn(), Engine.get_process_frames(), wall, demo_t, ", shot mode renders only near shots" if _shot_mode else ""])
 		print("[demo] reached end, quitting")
 		get_tree().quit()
 		return
@@ -659,6 +683,10 @@ func _demo_step(delta: float) -> void:
 		aim_pos = orb.global_position; has_aim = true
 	elif tgt:
 		aim_pos = tgt.global_position + Vector3(0, 1.0 if not tgt.is_in_group("tower") else 3.0, 0); has_aim = true
+	# V7 (objective): from 50 s look at the enemy left Bulwark and shoot it (its shield rule shows as BLOCKED hits)
+	var eb = towers.get("%d:Bulwark:0" % Data.RED)
+	if demo_t > 50.0 and is_instance_valid(eb) and eb.alive and not orb:
+		aim_pos = eb.global_position + Vector3(0, 3.0, 0); has_aim = true
 	if has_aim:
 		var pivot := p.cam.global_position
 		var dir := (aim_pos - pivot)
@@ -670,10 +698,41 @@ func _demo_step(delta: float) -> void:
 	else:
 		p.want_fire = false
 		p.set_look(lerp_angle(p.yaw, 0.0, 0.1), lerpf(p.pitch, -0.05, 0.1))
-	var push_z: float = clampf(36.0 - demo_t * 1.4, -6.0, 36.0)
+	# push past mid-lane with the wave and reach the enemy Bulwark (z -22) by ~40 s so V6/V7 show a push and an
+	# objective (eval 1 SHOULD 3b: the old clamp at z -6 never left mid-lane, not even in 15 min)
+	var push_z: float = clampf(36.0 - demo_t * 1.4, -16.5, 36.0)
+	# push behind the own wave (grunts tank the Bulwark, and the Bulwark only takes hero damage with grunts near)
+	if demo_t > 44.0:
+		push_z = -2.0    # hold just outside the enemy Bulwark's 18 m reach (heroes can't dive it without grunts)
+	elif demo_t > 28.0:
+		var front := 99.0
+		for c in get_tree().get_nodes_in_group("creep"):
+			if is_instance_valid(c) and c.alive and c.team == Data.BLUE and absf(c.global_position.x - lx) < 7.0:
+				front = minf(front, c.global_position.z)
+		push_z = maxf(push_z, (front + 3.5) if front < 98.0 else -3.0)
 	var dest := Vector3(lx, 0, push_z)
 	if tgt and tgt.is_in_group("hero") and p.global_position.distance_to(tgt.global_position) < 8.0:
 		dest = p.global_position + (p.global_position - tgt.global_position).normalized() * 5.0
+	# retreat toward the own base when low, come back once healed
+	if p.hp < p.max_hp * 0.3:
+		_demo_retreat = true
+	elif p.hp > p.max_hp * 0.5 or p.global_position.z > 12.0:
+		_demo_retreat = false
+	if _demo_retreat:
+		dest = Vector3(lx, 0, minf(p.global_position.z + 14.0, 30.0))
+	if p.hp < p.max_hp * 0.45:
+		var acts := p.actives()
+		for i in acts.size():
+			if acts[i].active.kind == "heal":
+				p.use_active(i)
+	# spend ability points as they come (cheapest upgrade first)
+	if p.ap > 0:
+		var best := -1
+		for i in 4:
+			if p.ab_level[i] < 3 and Data.AP_COST[p.ab_level[i]] <= p.ap and (best < 0 or p.ab_level[i] < p.ab_level[best]):
+				best = i
+		if best >= 0:
+			p.upgrade_ability(best)
 	var mv := dest - p.global_position
 	mv.y = 0
 	p.want_move = mv.normalized() if mv.length() > 0.6 else Vector3.ZERO
@@ -688,12 +747,12 @@ func _demo_step(delta: float) -> void:
 		demo_phase = 4; p.try_ability(1)
 	elif demo_t > 13 and demo_phase == 4:
 		demo_phase = 5
-		p.add_shards(3200)
-		for id in ["w1", "v1", "s1"]:
+		p.add_shards(6000)
+		for id in ["w1", "v2", "s1", "v5"]:
 			p.buy_item(Data.item(id))
 		p.upgrade_ability(1); p.upgrade_ability(0)
 		hud.refresh_items()
-		_toast("Bought Scrapshot + Ironhide + Hexfocus · upgraded abilities")
+		_toast("Bought Scrapshot + Mending Draught + Hexfocus + Ironroot Heart · upgraded abilities")
 	elif demo_t > 17 and demo_phase == 5:
 		demo_phase = 6; p.try_ability(2)
 	elif demo_t > 24 and demo_phase == 6:
@@ -705,7 +764,8 @@ func _demo_step(delta: float) -> void:
 	_last_log += delta
 	if _last_log > 2.0:
 		_last_log = 0.0
-		print("[demo] t=%.1f phase=%d shards=%d hp=%.0f ap=%d lvl=%s kills=%d pos=(%.1f,%.1f) heroes_alive=%d creeps=%d" % [demo_t, demo_phase, p.shards, p.hp, p.ap, str(p.ab_level), creep_kills, p.global_position.x, p.global_position.z, all_heroes().filter(func(x): return x.alive).size(), get_tree().get_nodes_in_group("creep").size()])
+		var ebl = towers.get("%d:Bulwark:0" % Data.RED)
+		print("[demo] t=%.1f phase=%d shards=%d hp=%.0f/%.0f ap=%d lvl=%s kills=%d pos=(%.1f,%.1f) heroes_alive=%d creeps=%d enemyBulwarkL=%s" % [demo_t, demo_phase, p.shards, p.hp, p.max_hp, p.ap, str(p.ab_level), creep_kills, p.global_position.x, p.global_position.z, all_heroes().filter(func(x): return x.alive).size(), get_tree().get_nodes_in_group("creep").size(), ("%.0f/%.0f" % [ebl.hp, ebl.max_hp]) if is_instance_valid(ebl) and ebl.alive else "down"])
 
 func _nearest_enemy():
 	var best = null; var bd := 50.0
