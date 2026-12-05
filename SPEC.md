@@ -11,6 +11,13 @@ Original third-person lane-pusher hero shooter, Godot 4.7 (gl_compatibility), of
 - Player respawn 6 s + 1.5 s per match minute. Hero kill = 280 shards.
 - v1.5: a tower's damage lands on the frame its beam is drawn (hitscan); a Bulwark cannot drop below 10 % hp before
   3:30 of match time (`Tower.EARLY_UNTIL/EARLY_FLOOR`); grunt hp and damage × (1 + 0.06 per minute after 8:00).
+- v1.6 (round 6): the 3:30 floor is gone. Bulwark fortification: damage from grunts ×0.40 until 2:00 → ×1.0 at
+  5:00, from heroes ×0.12 → ×1.0 over the same span (`HERO_RAMP_MIN`), weak point only from 5:00. Colossus 5000 hp.
+  A lane whose enemy Colossus fell spawns waves ×1.30 hp/damage (`main.SNOWBALL`); the Keystone beam does ×0.5 to
+  grunts (`KEYSTONE_GRUNT_BEAM`) and, once unlocked, takes hero damage only while an attacking grunt is within its
+  22 m beam. Bot damage to heroes ×0.65 → ×1.0 over the first 4:00, first bot buy ≥ 0:45. Keystone down → `[end]`
+  line, 2.5 s camera pull, result layer (K / D / shards / objectives per hero). `--demo` stops 8 s after `[end]`.
+  Death screen `scripts/death_screen.gd` (saturation 0.15, plate, last hit, `--qa=death`). Shop board `scripts/shop_ui.gd` (SIDE A).
 
 ## Heroes (scripts/player.gd; data in scripts/data.gd)
 - Vess (fire): Emberdash, Cinderbloom (burst + 2 s burn), Ashward (shield + speed), Pyreclaim (ult).

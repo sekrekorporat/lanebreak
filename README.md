@@ -1,7 +1,26 @@
-# LANEBREAK — v1.5
+# LANEBREAK — v1.6
 
 An original third-person **lane-pusher / hero shooter** made in **Godot 4.7**. You play offline, alone with bots, in a 2v2 match on two lanes.
 The heroes, names, map, items, art direction and code are original. Third-party assets are CC0 only (see `CREDITS.md`).
+
+## New in v1.6
+- **Matches end.** A lane whose enemy Colossus fell sends waves with +30 % health and damage; the Keystone's beam
+  does half damage to grunts; an unlocked Keystone can only be hurt by heroes while the attackers' grunts stand
+  inside its beam (22 m), so a lone hero cannot solo it; bots stand 18 m from it and side-step their wave; the
+  demo hero follows its wave in and shoots. The Keystone falling is an event: a slow camera pull, then a result
+  screen (VICTORY / DEFEAT, match time, every hero's K / D / shards / objectives, "R — play again").
+- **Fair first minutes.** The 10 % floor on the first Bulwark is gone: Bulwarks are fortified (damage from grunts
+  x0.40 until 2:00, rising to x1.0 at 5:00; from heroes x0.12 rising to x1.0), Colossi have 5000 hp; bots hit
+  heroes softer for the first four minutes (x0.65 rising to x1.0), buy their first item from 0:45 and never idle
+  at their spawn.
+- **The shop is a board** (SIDE A): tabs Weapon / Vigor / Arcana / Abilities, four price tiers (800 / 1600 / 3200 /
+  6400), 30 items, tiles that show owned / affordable / too dear, a detail card, and a spending bonus per category
+  (the bots get it too). Mouse and keys both work; the shop also opens while you are dead.
+- **You can see your hero.** A soft camera-side fill light on heroes and grunts; the Ashward shield is a rim, not
+  a white bubble; light-box blade signs over every street, covered bridges, banners and arches over the lanes,
+  shop windows, dressed upper side faces, each objective lit in its team colour, a slightly lower sun.
+- **You notice dying.** The world turns grey, a plate counts "DOWN — back in N", it names what hit you last, and
+  the toast says "You were slain".
 
 ## New in v1.5
 - **A battle score.** New own music (`tools/music.py`, numpy synth, no samples): 140 BPM in D minor, taiko and
