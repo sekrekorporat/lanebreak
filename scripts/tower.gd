@@ -403,7 +403,10 @@ func _physics_process(delta: float) -> void:
 	if _shield_mesh:
 		_shield_mesh.visible = team != Data.BLUE and _protected_from_hero()   # only enemy shields matter to the player; ally domes blocked the camera
 	if _atk_t > 0.0:
+		var _atk_prev := _atk_t
 		_atk_t -= delta
+		if _atk_prev > WINDUP and _atk_t <= WINDUP and Audio.has_method("objective_charge") and _find_target():
+			Audio.objective_charge(global_position)   # round 5 SIDE A 2 item 4
 	_animate(delta)
 	if _atk_t <= 0.0:
 		var tgt = _find_target()
@@ -461,7 +464,7 @@ func take_damage(amount: float, from_team: int, crit := false, hit_pos := Vector
 
 func _die(from_team: int) -> void:
 	alive = false
-	Audio.play("tower", -2.0)
+	Audio.objective_fell(self, team)   # round 5 SIDE A 2 item 4: obj_fall 3D + obj_taken / obj_lost sting
 	Juice.shake(0.5)
 	Juice.flash(Color(1,0.8,0.4), 0.3)
 	var main = get_node_or_null("/root/Main")

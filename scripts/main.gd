@@ -1394,6 +1394,10 @@ func _run_selftest() -> void:
 	var fr4 = load("res://tools/feel_ruler.gd").new()
 	for c in await fr4.side04a(self): _check(c[0], c[1], R)
 	fr4.free()
+	# SIDE A (round 5): ability unlocks (Interface 2), kill confirm on the player's last hit, objective sounds
+	var fr5 = load("res://tools/feel_ruler.gd").new()
+	for c in await fr5.side05a(self): _check(c[0], c[1], R)
+	fr5.free()
 	# round 4 MAIN 2: objective models, beam, rubble, unchanged numbers
 	var tw_ok := true
 	var tw_bad := []
