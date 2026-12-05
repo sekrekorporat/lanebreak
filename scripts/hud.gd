@@ -467,7 +467,7 @@ func _build() -> void:
 	h.items.add_theme_constant_override("h_separation", 6); h.items.add_theme_constant_override("v_separation", 6)
 	h.items.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	bl.add_child(h.items)
-	h.hint = plated_label(bl, "B shop · Alt+1-4 upgrade · Z/X/V item actives", 18, Color(0.91, 0.93, 0.96, 0.9), Vector2(24, -84))
+	h.hint = plated_label(bl, "B shop · Alt+1-4 upgrade · Z/X/V actives", 16, Color(0.91, 0.93, 0.96, 0.9), Vector2(24, -84))
 	h.hint_plate = h.hint.get_parent()
 
 	# health block (left of centre, low): HP number, slanted bar, hero line, AP progress — all on one plate
