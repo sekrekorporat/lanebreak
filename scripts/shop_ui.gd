@@ -120,11 +120,13 @@ class TabMini extends Control:
 func setup(h, p) -> void:
 	hud = h; player = p
 	process_mode = Node.PROCESS_MODE_ALWAYS
-	set_anchors_preset(Control.PRESET_FULL_RECT)
+	# anchors alone left this Control 0 x 0 under the CanvasLayer (the dim backdrop then had no size): set offsets too
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	theme = h.theme_
-	var bg := ColorRect.new(); bg.color = Color(0.02, 0.03, 0.06, 0.88); bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	var bg := ColorRect.new(); bg.color = Color(0.02, 0.03, 0.06, 0.94)
 	bg.mouse_filter = Control.MOUSE_FILTER_STOP
 	add_child(bg)
+	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_build_header()
 	_build_tabs()
 	if TABS[hud.shop_tab] == "Abilities":
@@ -149,9 +151,33 @@ func _lbl(parent: Node, txt: String, px: int, col: Color, pos := Vector2.ZERO, w
 	if pos != Vector2.ZERO or w > 0.0:
 		l.position = pos
 	if w > 0.0:
+		# autowrap does not wrap a Label outside a container here (its minimum width stays the whole text), so break
+		# the text into lines by hand at the last space that fits
+		l.text = wrap_text(txt, l.get_theme_font("font"), px, w - 8.0)   # 8 = the outline on both sides
 		l.custom_minimum_size.x = w; l.size.x = w
-		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	return l
+
+static func wrap_text(txt: String, font: Font, px: int, w: float) -> String:
+	if font == null: return txt
+	var lines: Array[String] = []
+	for para in txt.split("\n"):
+		if font.get_string_size(para, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x <= w:
+			lines.append(para)
+		else:
+			lines.append_array(_wrap_para(para, font, px, w))
+	return "\n".join(lines)
+
+static func _wrap_para(txt: String, font: Font, px: int, w: float) -> Array[String]:
+	var lines: Array[String] = []
+	var cur := ""
+	for word in txt.split(" ", false):
+		var t2 := word if cur == "" else cur + " " + word
+		if cur != "" and font.get_string_size(t2, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x > w:
+			lines.append(cur); cur = word
+		else:
+			cur = t2
+	if cur != "": lines.append(cur)
+	return lines
 
 static func fmt(n: int) -> String:
 	var s := str(absi(n)); var out := ""
@@ -240,15 +266,15 @@ func _build_grid(cat: String) -> void:
 			hud._click(t)
 			add_child(t)
 			t.size = TILE
-			var nm := _lbl(t, it.name, 20, TEXT if (t.owned or (t.afford and not t.full)) else DIM_TEXT.darkened(0.35), Vector2(6, 104), TILE.x - 12)
+			var nm := _lbl(t, it.name, 20, TEXT if (t.owned or (t.afford and not t.full)) else DIM_TEXT.darkened(0.35), Vector2(6, 100), TILE.x - 12)
 			nm.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 			nm.max_lines_visible = 2
-			t.price_lbl = _lbl(t, "◆ %s" % fmt(it.cost), 20, GameHUD.GOLD, Vector2(6, 160), TILE.x - 12)
+			t.price_lbl = _lbl(t, "◆ %s" % fmt(it.cost), 20, GameHUD.GOLD, Vector2(6, 164), TILE.x - 12)
 			t.price_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 			t.price_lbl.autowrap_mode = TextServer.AUTOWRAP_OFF
 			t.price_lbl.visible = false
 			if t.owned:
-				var o := _lbl(t, "OWNED", 20, GameHUD.GOLD, Vector2(6, 160), TILE.x - 12)
+				var o := _lbl(t, "OWNED", 20, GameHUD.GOLD, Vector2(6, 164), TILE.x - 12)
 				o.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 				o.autowrap_mode = TextServer.AUTOWRAP_OFF
 			tiles.append(t)
@@ -471,4 +497,10 @@ func layout_fails() -> Array:
 		if not canvas.encloses(r): fails.append("%s %s leaves 1920x1080" % [rects[i][0].get_class(), str(r)])
 		for j in range(i + 1, rects.size()):
 			if r.intersects(rects[j][1]): fails.append("overlap %s x %s" % [str(r), str(rects[j][1])])
+	# round 6 render check: the backdrop must cover the screen and every tile text must stay inside its tile
+	if size.x < 1900.0 or size.y < 1000.0: fails.append("board %s does not cover the screen" % str(size))
+	for t in tiles:
+		for c in t.get_children():
+			if c is Label and c.visible and c.get_combined_minimum_size().x > TILE.x - 4.0:
+				fails.append("text '%s' wider than its tile" % c.text.replace("\n", " "))
 	return fails

@@ -669,7 +669,7 @@ func _v_item_active(t: float, dur: float) -> float:
 	return (sin(TAU * f * t) * 0.4 + sin(TAU * f * 1.25 * t) * 0.3 + _noise() * 0.15) * _env(t, dur, 0.01, 1.1)
 
 # ---------------- ability voices (round 5, own synth) ----------------
-const AB_VOICES := {"emberdash": 0.45, "cinderbloom": 0.65, "ashward": 0.6, "pyreclaim": 0.95, "arcstep": 0.36,
+const AB_VOICES := {"emberdash": 0.45, "cinderbloom": 0.72, "ashward": 0.6, "pyreclaim": 0.95, "arcstep": 0.36,
 	"chainspark": 0.42, "capacitor": 0.6, "thunderhead": 1.45}
 var _ph := 0.0
 var _ph2 := 0.0
@@ -690,7 +690,7 @@ func _v_ab_emberdash(t: float, dur: float) -> float:
 	return wh + th * 0.8 + _noise() * 0.08 * _env(t, dur, 0.01, 3.0)
 
 # Cinderbloom: a hollow launch "thoonk" (300 -> 110 Hz) with ember crackle.
-# Round 6 (AUDIO 3 item 3): a lobbed whump, lower and longer (0.65 s) so it sits apart from Ember Dash; the
+# Round 6 (AUDIO 3 item 3): a lobbed whump, lower and longer (0.72 s) so it sits apart from Ember Dash; the
 # crackle is low-passed noise now (white crackle put the centroid above 3 kHz).
 func _v_ab_cinderbloom(t: float, dur: float) -> float:
 	var f := lerpf(240.0, 70.0, minf(t / 0.22, 1.0))
