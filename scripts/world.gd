@@ -27,7 +27,7 @@ const C_WOOD := Color8(0x3B, 0x2A, 0x1E)
 const C_CRATE := Color8(0x6B, 0x4A, 0x2E)
 const C_GLASS := Color8(0x1E, 0x2A, 0x38)
 const C_LIT_SHOP := Color8(0xFF, 0xC4, 0x7A)
-const C_LIT_UP := Color8(0xFF, 0xD9, 0xA0)
+const C_LIT_UP := Color8(0xFF, 0xB8, 0x68)     # round 5 MAIN 3a/3c: warmer lit windows (was FFD9A0)
 const C_IRON := Color8(0x22, 0x25, 0x2B)
 const C_LANTERN := Color8(0xFF, 0xC0, 0x7A)
 const C_SIGN := Color8(0x1C, 0x1F, 0x26)
@@ -67,12 +67,12 @@ func setup(gfx_safe: bool) -> void:
 	_band_mat = mat("medieval_blocks_02", C_BAND, 0.3)
 	var unit := BoxMesh.new(); unit.size = Vector3.ONE
 	var glass := StandardMaterial3D.new(); glass.albedo_color = C_GLASS; glass.roughness = 0.2; glass.metallic = 0.35
-	var lit_up := StandardMaterial3D.new(); lit_up.albedo_color = C_LIT_UP.darkened(0.55); lit_up.emission_enabled = true; lit_up.emission = C_LIT_UP; lit_up.emission_energy_multiplier = 0.5
-	var lit_shop := StandardMaterial3D.new(); lit_shop.albedo_color = C_LIT_SHOP.darkened(0.5); lit_shop.emission_enabled = true; lit_shop.emission = C_LIT_SHOP; lit_shop.emission_energy_multiplier = 0.6
+	var lit_up := StandardMaterial3D.new(); lit_up.albedo_color = C_LIT_UP.darkened(0.55); lit_up.emission_enabled = true; lit_up.emission = C_LIT_UP; lit_up.emission_energy_multiplier = 1.25
+	var lit_shop := StandardMaterial3D.new(); lit_shop.albedo_color = C_LIT_SHOP.darkened(0.5); lit_shop.emission_enabled = true; lit_shop.emission = C_LIT_SHOP; lit_shop.emission_energy_multiplier = 1.3
 	var frame := mat("medieval_blocks_02", Color8(0x7A, 0x76, 0x70), 0.5)
 	var wood := StandardMaterial3D.new(); wood.albedo_color = C_WOOD; wood.roughness = 0.8
 	var iron := StandardMaterial3D.new(); iron.albedo_color = C_IRON; iron.roughness = 0.55; iron.metallic = 0.6
-	var lantern := StandardMaterial3D.new(); lantern.albedo_color = C_LANTERN.darkened(0.3); lantern.emission_enabled = true; lantern.emission = C_LANTERN; lantern.emission_energy_multiplier = 2.0
+	var lantern := StandardMaterial3D.new(); lantern.albedo_color = C_LANTERN.darkened(0.3); lantern.emission_enabled = true; lantern.emission = C_LANTERN; lantern.emission_energy_multiplier = 3.6
 	var board := StandardMaterial3D.new(); board.albedo_color = C_SIGN; board.roughness = 0.7
 	var cable := StandardMaterial3D.new(); cable.albedo_color = C_CABLE; cable.roughness = 0.6
 	var pen_b := StandardMaterial3D.new(); pen_b.albedo_color = C_BLUE.darkened(0.2); pen_b.emission_enabled = true; pen_b.emission = C_BLUE; pen_b.emission_energy_multiplier = 0.35; pen_b.cull_mode = BaseMaterial3D.CULL_DISABLED
@@ -282,8 +282,8 @@ func street(parent: Node3D, lanes: Array, half_w: float, max_lights := 12) -> vo
 				if want_light and lights < max_lights:
 					var ol := OmniLight3D.new()
 					ol.light_color = C_LANTERN
-					ol.omni_range = 7.0
-					ol.light_energy = 0.8
+					ol.omni_range = 8.5
+					ol.light_energy = 1.3                  # round 5 MAIN 3a: evening, the lamps matter (was 7 m, 0.8)
 					ol.shadow_enabled = false
 					ol.light_cull_mask = 1                 # walls + ground only, never the map-wide detail MultiMeshes
 					ol.position = lamp_pos + Vector3(toward * 0.1, -0.1, 0)

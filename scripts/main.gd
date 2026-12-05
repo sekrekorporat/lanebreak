@@ -123,30 +123,31 @@ func _build_world() -> void:
 	if safe_gfx:
 		# llvmpipe/software-GL safe path (recording on this headless box).
 		e.background_mode = Environment.BG_COLOR
-		e.background_color = Color(0.36, 0.44, 0.56)
+		e.background_color = Color8(0x4A, 0x52, 0x66)   # round 5 MAIN 3a: evening, same as the sky path below
 		e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-		e.ambient_light_color = Color(0.62, 0.64, 0.72)
-		e.ambient_light_energy = 0.75
+		e.ambient_light_color = Color8(0x8A, 0x8C, 0x94)
+		e.ambient_light_energy = 0.5
 		e.fog_enabled = true
 		e.fog_mode = Environment.FOG_MODE_EXPONENTIAL
-		e.fog_light_color = Color(0.48, 0.52, 0.6)
-		e.fog_density = 0.008
+		e.fog_light_color = Color8(0x6E, 0x74, 0x80)
+		e.fog_density = 0.012
 		e.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	else:
 		var sky := Sky.new()
 		var sm := ProceduralSkyMaterial.new()
-		sm.sky_top_color = Color(0.22, 0.32, 0.5)
-		sm.sky_horizon_color = Color(0.62, 0.6, 0.6)
-		sm.ground_bottom_color = Color(0.1, 0.09, 0.08)
-		sm.ground_horizon_color = Color(0.5, 0.48, 0.46)
+		# round 5 MAIN 3a: evening light. Low warm sun, dusk sky, denser cool fog; the lamps and lit windows carry the warmth.
+		sm.sky_top_color = Color8(0x2E, 0x3A, 0x52)
+		sm.sky_horizon_color = Color8(0x8A, 0x8C, 0x94)
+		sm.ground_bottom_color = Color(0.08, 0.075, 0.07)
+		sm.ground_horizon_color = Color(0.42, 0.41, 0.42)
 		sky.sky_material = sm
 		e.background_mode = Environment.BG_SKY
 		e.sky = sky
 		e.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-		e.ambient_light_energy = 0.7
+		e.ambient_light_energy = 0.45
 		e.fog_enabled = true
-		e.fog_light_color = Color(0.55, 0.56, 0.62)
-		e.fog_density = 0.006
+		e.fog_light_color = Color8(0x6E, 0x74, 0x80)
+		e.fog_density = 0.012
 		e.fog_sky_affect = 0.3
 		e.tonemap_mode = Environment.TONE_MAPPER_ACES
 		e.ssao_enabled = false
@@ -159,15 +160,15 @@ func _build_world() -> void:
 	add_child(env)
 
 	var sun := DirectionalLight3D.new()
-	sun.rotation_degrees = Vector3(-50, 35, 0)
-	sun.light_color = Color(1.0, 0.9, 0.78)
-	sun.light_energy = 1.25
+	sun.rotation_degrees = Vector3(-26, 35, 0)       # round 5 MAIN 3a: evening sun (was -50, 1.25)
+	sun.light_color = Color8(0xFF, 0xD3, 0xA8)
+	sun.light_energy = 0.95
 	sun.shadow_enabled = not safe_gfx
 	add_child(sun)
 	var fill := DirectionalLight3D.new()
 	fill.rotation_degrees = Vector3(-30, -150, 0)
-	fill.light_color = Color(0.5, 0.6, 0.85)
-	fill.light_energy = 0.35
+	fill.light_color = Color(0.45, 0.55, 0.85)
+	fill.light_energy = 0.25
 	add_child(fill)
 
 	# round 4 MAIN 1: the street (world.gd): calm grey stone, building fronts, signs, lamps, cables, props
