@@ -232,8 +232,7 @@ func _build() -> void:
 	h.cross = ch
 	h.ammo = label(root, "", 22, Color(1, 1, 1))
 	h.ammo.set_anchors_preset(Control.PRESET_CENTER)
-	h.ammo.position = Vector2(-30, 52)
-	h.ammo.custom_minimum_size.x = 60
+	h.ammo.offset_left = -30; h.ammo.offset_right = 30; h.ammo.offset_top = 52; h.ammo.offset_bottom = 80
 	h.ammo.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 
 	# top centre: clock, team score, portraits, objective bar
@@ -271,13 +270,13 @@ func _build() -> void:
 	# toast (upper middle)
 	h.toast = label(root, "", 22, Color(1, 0.95, 0.8))
 	h.toast.set_anchors_preset(Control.PRESET_CENTER_TOP)
-	h.toast.position = Vector2(-400, 150); h.toast.custom_minimum_size = Vector2(800, 0)
+	h.toast.offset_left = -400; h.toast.offset_right = 400; h.toast.offset_top = 150; h.toast.offset_bottom = 180
 	h.toast.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 
 	# bottom-left: stats column + souls + item slots
 	var bl := Control.new(); bl.set_anchors_preset(Control.PRESET_BOTTOM_LEFT); bl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(bl)
-	h.stats = label(bl, "", 15, Color(0.85, 0.88, 0.92)); h.stats.position = Vector2(24, -300)
+	h.stats = label(bl, "", 15, Color(0.85, 0.88, 0.92)); h.stats.position = Vector2(24, -430)
 	h.souls = label(bl, "", 30, TEAL); h.souls.position = Vector2(24, -170)
 	h.items = HBoxContainer.new(); h.items.position = Vector2(24, -122); h.items.add_theme_constant_override("separation", 6)
 	h.items.mouse_filter = Control.MOUSE_FILTER_IGNORE

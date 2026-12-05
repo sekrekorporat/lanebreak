@@ -1,114 +1,75 @@
-# LANEBREAK — v0 vertical slice
+# LANEBREAK — v1
 
-An original third-person **lane-pusher / hero-shooter** built in **Godot 4.7**. Single-player + bots, offline, built
-net-ready. All names, the hero, the map, items, art and code are **original**
-(see `LICENSE` — no assets, logos or names from any existing game).
+An original third-person **lane-pusher / hero shooter** made in **Godot 4.7**. You play offline, alone with bots, in a 2v2 match on two lanes.
+The heroes, names, map, items, art direction and code are original. Third-party assets are CC0 only (see `CREDITS.md`).
 
----
+## What v1 has
 
-## What v0 does
-
-- **Responsive third-person controller** — over-shoulder camera, mouse-look,
-  WASD strafe, sprint (FOV kick), jump, accel/decel movement, camera collision.
-- **One original hero: _Vess, the Ashbinder_** — a hitscan repeater (aim / fire /
-  reload, recoil + tracer) and a full kit on cooldowns:
-  - `1` **Emberdash** — burst dash
-  - `2` **Cinderbloom** — ground fire AoE (damage-over-time)
-  - `3` **Ashward** — self shield / warding
-  - `4` **Pyreclaim** (ultimate) — big area burst
-- **A lane with creep waves** — melee + ranged troopers march, steer to the lane
-  and fight. **Last-hit** a creep to drop a **Soul Orb**; shoot it to secure the
-  full value (combined gold+XP = **Souls**).
-- **Lane objectives** — an enemy **Guardian** then a **Walker** (tower types) with
-  the **shield mechanic**: immune to hero fire unless an allied creep is nearby,
-  and a **weak point** once below 50% HP.
-- **Curiosity-style shop** (`B`) — spend Souls on items across **Weapon /
-  Vitality / Spirit** that actually modify stats (damage, fire-rate, mag, HP,
-  move-speed, ability power, lifesteal, cooldown).
-- **Enemy hero bot** — walks the lane, fights, retreats low, respawns. Gives a
-  win/lose condition (destroy the enemy Walker, or lose your own).
-- **Readable HUD** — health + shield, 4 abilities with live cooldowns, Souls,
-  ammo, objective tracker, hit markers, floating damage numbers, crit feedback.
-- **Game feel** — camera shake, hit-stop, screen flash, procedural SFX
-  (synthesized at runtime, no audio files), kill/soul juice.
-- **Menu + pause**, and a scripted **`--demo` autopilot** used to record clips.
-
-Everything visual is **placeholder art** (primitives + clean materials +
-lighting) and is flagged in-game with a "PLACEHOLDER ART" watermark.
-
----
+- **Two heroes and a hero select screen**
+  - **Vess, the Ashbinder**: a fire caster with a repeater.
+    - `1` Emberdash, a burst dash.
+    - `2` Cinderbloom, a fire bomb that bursts on impact and leaves a 2 s burn.
+    - `3` Ashward, a shield that also gives move speed.
+    - `4` Pyreclaim, a big area burst (ultimate).
+  - **Sable, the Stormwright**: a lightning skirmisher with a heavy rifle.
+    - `1` Arcstep, a short blink.
+    - `2` Chain Spark, a bolt that jumps between targets.
+    - `3` Capacitor, which charges your gun for faster fire and bonus spirit damage.
+    - `4` Thunderhead, a storm strike (ultimate).
+- **Movement**
+  - Accel/decel running.
+  - **Stamina dash** (`Shift`, 3 pips).
+  - **Dash-jump**: jump within 0.28 s of a dash.
+  - **Slide** (`Ctrl`/`C` while running).
+  - **Double jump**, which costs stamina.
+  - **Out-of-combat sprint**: after 4 s without fighting, moving forward speeds you up.
+  - FOV kicks when you sprint and dash.
+- **Souls**: last-hit troopers to drop **Soul Orbs**, then shoot the orb to secure it. Souls pay for items, and earning them grants **Ability Points**.
+- **Ability upgrades**: spend AP with `Alt+1..4` or in the shop. Each ability has 3 levels: +power, −25% cooldown, then a level-3 bonus.
+- **Shop** (`B`): 18 items in the **Weapon / Vitality / Spirit** categories, at tiers **800 / 1600 / 3200**.
+  - Some items have **actives**, used with `Z` / `X` / `V`: Mend, Blink, Pulse and Overclock.
+  - Selling refunds 50%.
+- **Map**: **2 lanes** (Left, Right) and **jungle camps** whose neutral creatures drop big orbs.
+  - Each lane has a **Guardian** and then a **Walker**. Both use the shield rule: they are immune to heroes unless your troopers are near.
+  - Behind them, each base has a **Patron**. It stays locked while both enemy Walkers stand. Destroy it to win.
+- **Bots** fill the other 3 slots: one ally and two enemies. They push their lane, last-hit, use their kits, retreat and siege, and they scale over time.
+- **HUD**: a slanted health bar with 100 hp ticks, a crosshair with an ammo arc and stamina pips, round ability icons with cooldown sweeps and level pips, souls and items, a minimap, the match clock with team kills and portraits, an objective tracker and a kill feed.
+- **Art and audio**: Quaternius CC0 animated mannequins, Poly Haven CC0 PBR textures, Kenney CC0 sound effects, and an original procedural music loop (`tools/music.py`). The mix has Music / SFX / UI buses with a limiter, and the pause menu has volume sliders.
 
 ## Controls
 
 | Action | Key |
 |---|---|
-| Move | `W` `A` `S` `D` |
-| Look | Mouse |
-| Jump | `Space` |
-| Sprint | `Shift` |
-| Fire | Left mouse |
-| Reload | `R` |
-| Abilities | `1` `2` `3`, ultimate `4` |
+| Move / look | `WASD` / mouse |
+| Fire / reload | Left mouse / `R` |
+| Jump (double jump in air) | `Space` |
+| Dash (stamina) | `Shift` |
+| Slide | `Ctrl` or `C` while running |
+| Abilities | `1` `2` `3` `4` |
+| Upgrade ability | `Alt` + `1`..`4` |
+| Item actives | `Z` `X` `V` |
 | Shop | `B` |
-| Pause | `Esc` |
+| Pause / volume | `Esc` |
 
-## Run it
+## Run
 
-Install **Godot 4.7** (standard build), then:
+- **Windows**: unzip and run `LANEBREAK-windows.exe`. The exe is unsigned, so Windows SmartScreen may block it: click **More info → Run anyway**.
+- **Linux**: unzip, then `chmod +x LANEBREAK-linux.x86_64 && ./LANEBREAK-linux.x86_64`.
+- **From source**: open the folder in Godot 4.7.
 
-```bash
-godot --path .            # play from the main menu
-godot --path . -- --demo  # watch the autopilot demo
-```
+Developer flags go after `--`:
+- `--demo` runs an autopilot match.
+- `--selftest` runs the headless logic tests.
+- `--hero=vess` or `--hero=sable` picks the hero.
+- `--safegfx` runs without normal maps.
+- `--shots=2,7 --shotdir=DIR` saves screenshots at those times.
 
-No external assets or addons are required.
+Example: `godot --headless --path . --fixed-fps 60 -- --selftest`
 
----
+## Known limits
 
-## Project layout
+- The x86_64 builds are made on an ARM machine: they are **built, not launched**. Testing was headless plus xvfb renders of the ARM editor build.
+- There is no online or LAN multiplayer yet. Bots fill the slots.
+- Heroes are recoloured mannequins with box-mesh guns, and the map is textured blockout geometry.
 
-```
-project.godot        input map, autoloads, render settings (gl_compatibility)
-scenes/main.tscn     single entry scene
-scripts/
-  data.gd            autoload: teams, hero/ability/item tables, Souls economy
-  main.gd            game manager: world + HUD build, match flow, waves, shop, demo
-  player.gd          hero: camera rig, movement, hitscan gun, abilities, items
-  bot_hero.gd        enemy hero AI (walk / fight / retreat / respawn)
-  creep.gd           lane troopers (march, steer, fight)
-  tower.gd           Guardian / Walker with shield + weak-point
-  soul_orb.gd        last-hit pickups
-  projectile.gd      pooled manual-step projectile
-  fire_patch.gd      ground DoT area
-  juice.gd           autoload: shake, hit-stop, flash, damage numbers
-  audio.gd           autoload: runtime-synthesized SFX (no files)
-```
-
-Collision layers: `WORLD=1`, `UNIT=2`, `ORB=4`. Friendly fire passes through
-same-team units (RID-exclude on the ray). Renderer is **gl_compatibility** so it
-runs on low-end GPUs and software GL (used to record the demo headless).
-
----
-
-## What's placeholder vs real
-
-- **Real (mechanics):** controller feel, camera, gunplay, abilities + cooldowns,
-  creep waves + steering, last-hit Souls economy, tower shield/weak-point, shop
-  stat items, enemy bot, win/lose, HUD, juice, procedural audio.
-- **Placeholder (art):** hero/creep/tower are primitives; the map is a blockout
-  lane with cover + flank buildings; UI is functional but unstyled; no music.
-
-## Roadmap (next milestones)
-
-1. **Networking** — the structure is kept server-authoritative-ready; port to the
-   multiplayer template for real 1vN / co-op.
-2. **Art pass** — real hero/creep/tower models + animation, map art, UI theme.
-3. **Content** — more heroes & kits, full item tree, jungle/second lane, bosses.
-4. **Audio** — music + mixed SFX bus.
-
-
----
-
-## License
-
-MIT (code). Original work; no third-party assets or trademarks. See `LICENSE`.
+See `FEEL.md` for the camera, movement and HUD choices, and `CREDITS.md` for asset licences.

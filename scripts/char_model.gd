@@ -84,20 +84,27 @@ func _add_extra_clips() -> void:
 		var ap2 := _find(i2, "AnimationPlayer") as AnimationPlayer
 		if ap2:
 			for n in ["Slide_Loop", "Slide_Start", "Hit_Knockback", "NinjaJump_Start", "Zombie_Walk_Fwd_Loop", "Zombie_Idle_Loop", "Zombie_Scratch", "Sword_Regular_A"]:
-				if ap2.has_animation(n):
-					var a: Animation = ap2.get_animation(n).duplicate()
+				var src: String = n if ap2.has_animation(n) else n.trim_suffix("_Loop")
+				if ap2.has_animation(src):
+					var a: Animation = ap2.get_animation(src).duplicate()
 					if n.contains("Loop"): a.loop_mode = Animation.LOOP_LINEAR
-					_extra_lib.add_animation(n, a)
+					_extra_lib.add_animation(n.trim_suffix("_Loop"), a)
 		i2.free()
 	if not anim.has_animation_library("x"):
 		anim.add_animation_library("x", _extra_lib)
 
+# Godot's importer strips "_Loop" from clip names (and sets loop mode), so resolve both spellings.
+func _resolve(n: String) -> String:
+	var b := n.trim_suffix("_Loop")
+	for c: String in [n, b, "x/" + n, "x/" + b]:
+		if anim.has_animation(c): return c
+	return ""
+
 func play(n: String, blend := 0.15, speed := 1.0) -> void:
 	if anim == null: return
 	if _lock_t > 0.0 and not n.begins_with("Death"): return
-	var full := n
-	if not anim.has_animation(full) and anim.has_animation("x/" + n): full = "x/" + n
-	if not anim.has_animation(full): return
+	var full := _resolve(n)
+	if full == "": return
 	if full == _cur:
 		anim.speed_scale = speed
 		return
@@ -109,8 +116,8 @@ var style := ""   # "" = gunner, "zombie" = jungle creature
 
 func one_shot(n: String, dur := 0.25) -> void:
 	if anim == null: return
-	if not anim.has_animation(n) and anim.has_animation("x/" + n): n = "x/" + n
-	if not anim.has_animation(n): return
+	n = _resolve(n)
+	if n == "": return
 	_cur = n
 	anim.play(n, 0.05)
 	anim.speed_scale = 1.0

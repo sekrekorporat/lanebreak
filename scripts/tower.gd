@@ -104,7 +104,8 @@ func _build_visual(h: float) -> void:
 	_shield_mesh.position.y = h/2.0
 	var sm := StandardMaterial3D.new()
 	sm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	sm.albedo_color = Color(c.r, c.g, c.b, 0.18)
+	sm.albedo_color = Color(c.r, c.g, c.b, 0.07 if team == 0 else 0.14)
+	sm.cull_mode = BaseMaterial3D.CULL_FRONT if team == 0 else BaseMaterial3D.CULL_BACK
 	sm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	sm.emission_enabled = true
 	sm.emission = c
@@ -151,7 +152,7 @@ func _physics_process(delta: float) -> void:
 		return
 	exposed = hp < max_hp * 0.5
 	if _shield_mesh:
-		_shield_mesh.visible = _protected_from_hero()
+		_shield_mesh.visible = team != Data.BLUE and _protected_from_hero()   # only enemy shields matter to the player; ally domes blocked the camera
 	if _eye:
 		var pulse := 0.6 + 0.4*sin(Time.get_ticks_msec()*0.005)
 		_eye.scale = Vector3.ONE * (1.0 + (0.3 if exposed else 0.0) * pulse)

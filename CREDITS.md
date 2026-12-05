@@ -1,0 +1,32 @@
+# LANEBREAK — credits
+
+LANEBREAK is an original game. All names, heroes, abilities, items, UI text, code and music are our own.
+No footage, audio, art or assets from any commercial game are included.
+
+## Code, design, music
+- Game code, design, HUD and UI: written for this project (GDScript, Godot 4.7).
+- Music loop: generated procedurally by `tools/music.py` (numpy synth, original composition) → `assets/audio/music_loop.ogg`.
+- Most sound effects (shots, souls, reload, death, abilities) are synthesized at runtime in `scripts/audio.gd`.
+
+## Third-party assets (all free licences that allow redistribution)
+- **Universal Animation Library [Standard]** by Quaternius — https://quaternius.com/packs/universalanimationlibrary.html
+  (https://quaternius.itch.io/universal-animation-library), licence **CC0 1.0**.
+  Used: the mannequin model + clips (idle, jog, sprint, jump, pistol aim/shoot/reload, spell cast, punches, hits, death)
+  → `assets/models/UAL1_Standard.glb`. Heroes, troopers and bots are this mannequin, tinted in code.
+- **Universal Animation Library 2 [Standard]** by Quaternius — https://quaternius.com/packs/universalanimationlibrary2.html
+  (https://quaternius.itch.io/universal-animation-library-2), licence **CC0 1.0**.
+  Used: slide, knockback, zombie walk/idle/scratch (jungle creatures) → `assets/models/UAL2_Standard.glb`.
+- **Poly Haven** textures — https://polyhaven.com, licence **CC0 1.0**. Resized to 1K (albedo + normal), `assets/textures/`:
+  - "Cobblestone 05" by Rob Tuytel — https://polyhaven.com/a/cobblestone_05
+  - "Cobblestone Floor 08" by Rob Tuytel — https://polyhaven.com/a/cobblestone_floor_08
+  - "Medieval Blocks 02" by Rob Tuytel — https://polyhaven.com/a/medieval_blocks_02
+  - "Roof Slates 02" by Rob Tuytel — https://polyhaven.com/a/roof_slates_02
+  - "Worn Plaster Wall" by Dimitrios Savva — https://polyhaven.com/a/worn_plaster_wall
+  - "Rustic Stone Wall" by Dimitrios Savva — https://polyhaven.com/a/rustic_stone_wall
+- **Kenney** sound packs by Kenney (www.kenney.nl), licence **CC0 1.0** (`assets/audio/KENNEY_LICENSE.txt`):
+  - Impact Sounds — hit.ogg, crit.ogg, slide.ogg
+  - Sci-fi Sounds — dash.ogg, shield.ogg, tower.ogg, ult.ogg, zap.ogg, shoot_heavy.ogg
+  - Interface Sounds — buy.ogg, upgrade.ogg, ui.ogg
+  - Music Jingles — win.ogg, lose.ogg
+
+CC0 does not require credit; we credit anyway. Thank you Quaternius, Poly Haven and Kenney.

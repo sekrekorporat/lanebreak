@@ -85,9 +85,9 @@ var items_owned: Array = []
 var yaw := 0.0
 var pitch := -0.06
 const CAM_PIVOT_Y := 1.62
-const CAM_SHOULDER := 0.78
+const CAM_SHOULDER := 0.68
 const CAM_UP := 0.12
-var cam_dist := 2.75
+var cam_dist := 2.45
 var fov_base := 62.0              # vertical FOV (≈ 90° horizontal at 16:9)
 var _cam_low := 0.0
 
@@ -557,7 +557,9 @@ func _ab_bloom() -> void:
 	var r := 3.4 * (1.6 if ab_level[1] >= 3 else 1.0)
 	var dmg := 90.0 * spirit * ab_power(1)
 	proj.on_impact = func(pos):
-		_spawn_fire_patch(pos, r, dmg, 0.3)
+		for u in enemies_near(pos, r):
+			spirit_hit(u, dmg, true)
+		_spawn_fire_patch(pos, r, dmg * 0.25, 2.0)   # burn: 25% of the burst per second for 2 s
 		Juice.shake(0.1)
 		Audio.play("ult", -10.0, 1.4)
 
@@ -577,7 +579,7 @@ func _ab_ult() -> void:
 	Juice.flash(Color(1.0,0.55,0.2), 0.5)
 	Juice.hitstop(0.08)
 	var dmg := 260.0 * spirit * ab_power(3)
-	_spawn_fire_patch(global_position, 7.5, dmg, 4.0 if ab_level[3] >= 3 else 0.25)
+	if ab_level[3] >= 3: _spawn_fire_patch(global_position, 7.5, dmg * 0.2, 4.0)
 	for u in enemies_near(global_position, 8.0):
 		spirit_hit(u, dmg, true)
 		if u is CharacterBody3D:

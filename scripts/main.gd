@@ -31,6 +31,9 @@ var net_mode := ""        # "", "host", "join"
 var demo_t := 0.0
 var demo_phase := 0
 var _last_log := 0.0
+var _shots: Array = []        # --shots=2,5.5,9  (demo times to save PNGs, for look checks)
+var _shot_dir := "/tmp/lb_shots"
+var demo_end := 40.0
 
 const TEX := "res://assets/textures/"
 
@@ -42,6 +45,10 @@ func _ready() -> void:
 	safe_gfx = "--safegfx" in args or demo
 	for a in args:
 		if a.begins_with("--hero="): picked_hero = a.substr(7)
+		if a.begins_with("--shots="):
+			for x in a.substr(8).split(","): _shots.append(float(x))
+		if a.begins_with("--shotdir="): _shot_dir = a.substr(10)
+		if a.begins_with("--demo-end="): demo_end = float(a.substr(11))
 	_build_world()
 	_build_overlay()
 	hud = GameHUD.new()
@@ -607,7 +614,13 @@ func _show_result(win: bool) -> void:
 # ---------------- demo autopilot (clip recording + smoke test) ----------------
 func _demo_step(delta: float) -> void:
 	demo_t += delta
-	if demo_t > 40.0:
+	if not _shots.is_empty() and demo_t >= _shots[0]:
+		var t: float = _shots.pop_front()
+		DirAccess.make_dir_recursive_absolute(_shot_dir)
+		var img := get_viewport().get_texture().get_image()
+		if img: img.save_jpg("%s/shot_%05.1f.jpg" % [_shot_dir, t], 0.9)
+		print("[demo] shot t=%.1f" % t)
+	if demo_t > demo_end:
 		print("[demo] reached end, quitting")
 		get_tree().quit()
 		return
