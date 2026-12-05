@@ -61,3 +61,19 @@ static func run(hud) -> Array[String]:
 				fails.append("HUD overlap: %s %s x %s %s" % [keys[i], str(r1), keys[j], str(r2)])
 	# g. no process_mode set by the HUD itself (MAIN owns that, rule of spec 3)
 	return fails
+
+# Shop must fit the base canvas (round 3: wider cards once pushed the ABILITIES column off screen).
+# Call while the shop is open; returns "" when every visible control lies inside 1920x1080.
+static func shop_fits(hud) -> String:
+	if hud.shop_layer == null or not is_instance_valid(hud.shop_layer): return "shop not open"
+	var w := float(ProjectSettings.get_setting("display/window/size/viewport_width", 1920))
+	var hh := float(ProjectSettings.get_setting("display/window/size/viewport_height", 1080))
+	var st: Array = [hud.shop_layer]
+	while not st.is_empty():
+		var n: Node = st.pop_back()
+		st.append_array(n.get_children())
+		if n is Control and n.is_visible_in_tree() and not (n is ColorRect) and n.get_parent() is Control:
+			var r: Rect2 = n.get_global_rect()
+			if r.end.x > w + 0.5 or r.end.y > hh + 0.5:
+				return "%s '%s' ends at (%.0f, %.0f), canvas %.0fx%.0f" % [n.get_class(), str(n.get("text")).left(24), r.end.x, r.end.y, w, hh]
+	return ""
