@@ -1,7 +1,7 @@
 # HANDOFF (top = newest)
 
 ## Round 3 (BUILDER 3 MAIN = job 3842 + SIDE BUILDER a = job 3017, 5 Dec 2026) → v1.3
-- State: master {FINAL_HASH} builds, selftest {SELFTEST}, ruler 24/24, `--demo --hudcheck` PASS, release v1.3 (Linux +
+- State: master 762dfa1 builds, selftest 38/38, ruler 24/24, `--demo --hudcheck` PASS, release v1.3 (Linux +
   Windows x86_64, built not launched on ARM, .exe unsigned). Details + Decisions: /work/deadlock/loop/iter_03/dev.md.
 - Done: shop/pause/result screen work with real keys and mouse while paused; clothed CC0 Quaternius heroes with
   code-built guns aimed by an upper-body modifier (gun low on dash, reload on the upper body); camera yaw bug fixed

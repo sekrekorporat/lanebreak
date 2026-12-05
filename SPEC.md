@@ -33,7 +33,7 @@ Shot/clip mode only renders frames near capture times (fast under xvfb).
 - Names are our own: Keystone (base), Colossus (lane tower pair), Bulwark (first tower), Shards (currency), Vigor/Arcana (item categories), grunts (lane units). Selftest fails if a Valve-specific word shows anywhere the player can read.
 - Camera: pivot 1.62 m, shoulder 0.38 m, up 0.12 m, distance 1.30 m, 62° vertical FOV. Ruler: hero 0.36 W, head top 0.44 H, hips 0.99 H at level aim.
 - Overhead bars keep a fixed on-screen size and are hidden by walls (OverheadBar). Damage numbers only for the player's own hits, beside the target.
-- `-- --ruler` prints the feel numbers (tools/feel_ruler.gd). `--demo` is seeded and uses the shipping graphics (`--safegfx` opts out).
+- `-- --ruler` prints the feel numbers (tools/feel_ruler.gd). `--demo` is seeded and uses the shipping graphics (`--safegfx` opts out). Gameplay random draws (spread, recoil yaw, bot aim error, grunt spawn offsets) use `Data.rng`; sounds and VFX use the global RNG, so audio timing cannot change a fight. Two `--demo` runs of the same commit give identical `[demo]` lines.
 
 ## Round 3 (v1.3) additions
 - Heroes: Quaternius CC0 bodies + Ranger outfits skinned onto the UAL rig (`char_model.gd build_hero`); code-built
