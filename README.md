@@ -84,6 +84,8 @@ Developer flags go after `--`:
 - `--bench` runs the 60 s demo headless and prints mean / p95 ms per frame.
 - `--qa=shop` with `--demo` opens the shop for a fixed shop view.
 - `--shots=2,7 --shotdir=DIR` saves screenshots at those times.
+- `--hudcheck` prints the HUD layout check 30 s into a match; `--audiolog` prints every sound that plays.
+- `--demo-end=SECONDS` ends the demo at that match time.
 
 Example: `godot --headless --path . --fixed-fps 60 -- --selftest`
 
