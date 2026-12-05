@@ -69,8 +69,13 @@ func _ready() -> void:
 	_build_overlay()
 	hud = GameHUD.new()
 	add_child(hud)
+	hud.process_mode = Node.PROCESS_MODE_ALWAYS   # shop buttons must work while the shop pauses the tree (QA 2 bug 1)
 	hud.setup(self, player)
 	hud.visible = false
+	var ui := preload("res://scripts/ui_input.gd").new()
+	ui.name = "UIInput"
+	ui.main = self
+	add_child(ui)
 	_build_menu()
 	if selftest:
 		_run_selftest()
@@ -374,7 +379,7 @@ func _start_match() -> void:
 		player.bot_mode = true
 		Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 	else:
-		Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
+		set_mouse(Input.MOUSE_MODE_CAPTURED)
 	_toast("Push your lane. Last-hit grunts and shoot the shard orbs. Break a Colossus to expose the enemy KEYSTONE.")
 
 func _process(delta: float) -> void:
@@ -584,28 +589,40 @@ func _show_menu() -> void:
 	state = S.MENU
 	menu.visible = true
 	hud.visible = false
-	Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+	set_mouse(Input.MOUSE_MODE_VISIBLE)
 
-func _unhandled_input(event: InputEvent) -> void:
-	if demo or selftest: return
-	if event.is_action_pressed("pause"):
-		if state == S.SHOP: close_panel()
-		elif state in [S.PLAY, S.PAUSE]: _toggle_pause()
-	if event.is_action_pressed("shop"):
-		if state == S.PLAY:
-			state = S.SHOP
-			get_tree().paused = true
-			Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
-			hud.open_shop()
-		elif state == S.SHOP:
-			close_panel()
+# B / Esc come from scripts/ui_input.gd, which processes while the tree is paused (QA 2 bugs 1-2).
+var mouse_wanted: int = Input.MOUSE_MODE_VISIBLE   # what we asked for (headless display servers ignore mouse modes)
+
+func set_mouse(m: int) -> void:
+	mouse_wanted = m
+	Input.set_mouse_mode(m)
+
+func on_pause_key() -> void:
+	match state:
+		S.SHOP: close_panel()
+		S.PLAY, S.PAUSE: _toggle_pause()
+		S.OVER: play_again()
+
+func on_shop_key() -> void:
+	if state == S.PLAY:
+		open_shop_panel()
+	elif state == S.SHOP:
+		close_panel()
+
+func open_shop_panel() -> void:
+	if state != S.PLAY: return
+	state = S.SHOP
+	get_tree().paused = true
+	set_mouse(Input.MOUSE_MODE_VISIBLE)
+	hud.open_shop()
 
 func _toggle_pause() -> void:
 	if state == S.PLAY:
 		state = S.PAUSE
 		get_tree().paused = true
-		Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
-		_panel = CanvasLayer.new(); _panel.layer = 28; add_child(_panel)
+		set_mouse(Input.MOUSE_MODE_VISIBLE)
+		_panel = CanvasLayer.new(); _panel.layer = 28; _panel.process_mode = Node.PROCESS_MODE_ALWAYS; add_child(_panel)
 		var r := Control.new(); r.set_anchors_preset(Control.PRESET_FULL_RECT); r.theme = hud.theme_; _panel.add_child(r)
 		var bg := ColorRect.new(); bg.color = Color(0.02, 0.03, 0.06, 0.8); bg.set_anchors_preset(Control.PRESET_FULL_RECT); r.add_child(bg)
 		var v := VBoxContainer.new(); v.set_anchors_preset(Control.PRESET_CENTER); v.position = Vector2(-200, -160); v.custom_minimum_size.x = 400
@@ -620,7 +637,7 @@ func _toggle_pause() -> void:
 			s.value_changed.connect(func(val): Audio.set_bus_volume(bus, val))
 			hb.add_child(s)
 		var b := Button.new(); b.text = "Resume (Esc)"; b.pressed.connect(close_panel); v.add_child(b)
-		var q := Button.new(); q.text = "Quit"; q.pressed.connect(func(): get_tree().quit()); v.add_child(q)
+		var q := Button.new(); q.text = "Quit"; q.pressed.connect(quit_game); v.add_child(q)
 	elif state == S.PAUSE:
 		close_panel()
 
@@ -634,11 +651,16 @@ func close_panel() -> void:
 		get_tree().paused = false
 		hud.refresh_items()
 		if not demo:
-			Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
+			set_mouse(Input.MOUSE_MODE_CAPTURED)
+
+var _result_layer: CanvasLayer
+var quit_requested := false       # selftest: Quit is recorded instead of ending the test run
+var restart_requested := false    # selftest: the scene reload is recorded instead of restarting the test run
 
 func _show_result(win: bool) -> void:
-	Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
-	var cl := CanvasLayer.new(); cl.layer = 35; add_child(cl)
+	set_mouse(Input.MOUSE_MODE_VISIBLE)
+	var cl := CanvasLayer.new(); cl.layer = 35; cl.process_mode = Node.PROCESS_MODE_ALWAYS; add_child(cl)
+	_result_layer = cl
 	var bg := ColorRect.new(); bg.color = Color(0.02, 0.03, 0.06, 0.88); bg.set_anchors_preset(Control.PRESET_FULL_RECT); cl.add_child(bg)
 	var v := VBoxContainer.new(); v.set_anchors_preset(Control.PRESET_CENTER); v.position = Vector2(-300, -120); v.custom_minimum_size.x = 600
 	v.alignment = BoxContainer.ALIGNMENT_CENTER; cl.add_child(v)
@@ -646,6 +668,30 @@ func _show_result(win: bool) -> void:
 	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	var st := GameHUD.label(v, "%d:%02d · Kills %d–%d · You %d/%d · Shards earned %d · Orbs secured %d" % [int(match_time) / 60, int(match_time) % 60, team_kills[0], team_kills[1], player.kills, player.deaths, player.shards_earned, secured], 18, Color(0.8, 0.8, 0.85))
 	st.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	# QA 2 bug 4: the result screen was a dead end (no button, no key)
+	var row := HBoxContainer.new(); row.alignment = BoxContainer.ALIGNMENT_CENTER; row.add_theme_constant_override("separation", 24)
+	v.add_child(row)
+	var again := Button.new(); again.name = "PlayAgain"; again.text = "Play again (Esc)"; again.custom_minimum_size = Vector2(240, 52)
+	again.add_theme_font_size_override("font_size", 22); again.pressed.connect(play_again); row.add_child(again)
+	var qb := Button.new(); qb.name = "Quit"; qb.text = "Quit"; qb.custom_minimum_size = Vector2(160, 52)
+	qb.add_theme_font_size_override("font_size", 22); qb.pressed.connect(quit_game); row.add_child(qb)
+
+# Back to hero select with a fresh match: reload the scene (every tower, unit, timer and score starts clean).
+func play_again() -> void:
+	if state != S.OVER: return
+	get_tree().paused = false
+	state = S.MENU
+	if is_instance_valid(_result_layer): _result_layer.queue_free()
+	if selftest:
+		restart_requested = true
+		return
+	get_tree().call_deferred("reload_current_scene")
+
+func quit_game() -> void:
+	if selftest:
+		quit_requested = true
+		return
+	get_tree().quit()
 
 # ---------------- demo autopilot (clip recording + smoke test) ----------------
 var _demo_retreat := false
@@ -827,6 +873,146 @@ func _check(name: String, ok: bool, results: Array) -> void:
 	results.append(ok)
 	print("[selftest] %s %s" % ["PASS" if ok else "FAIL", name])
 
+# ---- real input for the selftest (QA 2: the old tests called hud.open_shop() directly and missed the soft-lock) ----
+func _sim_key(code: int) -> void:
+	for down in [true, false]:
+		var e := InputEventKey.new()
+		e.keycode = code; e.physical_keycode = code; e.pressed = down
+		Input.parse_input_event(e)
+		Input.flush_buffered_events()
+		await get_tree().process_frame
+
+func _sim_click(c: Control, frac := Vector2(0.5, 0.5)) -> void:
+	# A real mouse event through the viewport's GUI input path (hit test, focus, Button press/release).
+	# push_input with in_local_coords: the headless display server has a 0x0 window, so the window->canvas
+	# stretch transform is degenerate there; canvas coordinates avoid it. Same dispatch as a player's click.
+	var pos: Vector2 = c.get_global_transform_with_canvas() * (c.size * frac)
+	for down in [true, false]:
+		var e := InputEventMouseButton.new()
+		e.button_index = MOUSE_BUTTON_LEFT; e.pressed = down
+		e.position = pos; e.global_position = pos
+		if down: e.button_mask = MOUSE_BUTTON_MASK_LEFT
+		get_viewport().push_input(e, true)
+		await get_tree().process_frame
+
+func _find_button(root: Node, prefix: String, enabled_only := false) -> Button:
+	if root == null: return null
+	var stack: Array = [root]
+	while not stack.is_empty():
+		var n: Node = stack.pop_front()
+		stack.append_array(n.get_children())
+		if n is Button and n.text.begins_with(prefix) and n.is_visible_in_tree() and (not enabled_only or not n.disabled):
+			return n
+	return null
+
+func _find_slider(root: Node) -> HSlider:
+	if root == null: return null
+	var stack: Array = [root]
+	while not stack.is_empty():
+		var n: Node = stack.pop_front()
+		stack.append_array(n.get_children())
+		if n is HSlider: return n
+	return null
+
+func _selftest_ui(R: Array) -> void:
+	var p := player
+	var cap := Input.MOUSE_MODE_CAPTURED
+	await _sim_key(KEY_B)
+	var opened := state == S.SHOP and get_tree().paused
+	var t0 := Time.get_ticks_msec()
+	await _sim_key(KEY_B)
+	_check("real input: B opens the shop, B closes it (%d ms)" % (Time.get_ticks_msec() - t0), opened and state == S.PLAY and not get_tree().paused and Time.get_ticks_msec() - t0 < 200 and mouse_wanted == cap, R)
+	await _sim_key(KEY_B)
+	await _sim_key(KEY_ESCAPE)
+	_check("real input: B, Esc -> back in play", state == S.PLAY and not get_tree().paused and mouse_wanted == cap, R)
+	await _sim_key(KEY_B)
+	await get_tree().process_frame
+	var cb := _find_button(hud.shop_layer, "Close")
+	var has_cb := cb != null
+	if has_cb: await _sim_click(cb)
+	_check("real input: B, click Close -> back in play", has_cb and state == S.PLAY and not get_tree().paused and mouse_wanted == cap, R)
+	p.shards = 2000
+	var n0: int = p.items_owned.size()
+	await _sim_key(KEY_B)
+	await get_tree().process_frame
+	var bb := _find_button(hud.shop_layer, "◆ 800", true)
+	var has_bb := bb != null
+	if has_bb: await _sim_click(bb)
+	await get_tree().process_frame
+	_check("real input: shop buy click with 2000 shards (shards %d, items %d -> %d)" % [p.shards, n0, p.items_owned.size()], has_bb and p.shards == 1200 and p.items_owned.size() == n0 + 1 and state == S.SHOP, R)
+	await _sim_key(KEY_B)
+	await _sim_key(KEY_ESCAPE)
+	var paused_ok := state == S.PAUSE and get_tree().paused
+	await _sim_key(KEY_ESCAPE)
+	_check("real input: Esc pauses, Esc resumes", paused_ok and state == S.PLAY and not get_tree().paused and mouse_wanted == cap, R)
+	await _sim_key(KEY_ESCAPE)
+	await get_tree().process_frame
+	var sl := _find_slider(_panel)
+	var bus := AudioServer.get_bus_index("Music")
+	var v0 := AudioServer.get_bus_volume_db(bus)
+	if sl: await _sim_click(sl, Vector2(0.85, 0.5))
+	var v1 := AudioServer.get_bus_volume_db(bus)
+	_check("real input: pause slider click changes the Music bus (%.1f -> %.1f dB)" % [v0, v1], sl != null and absf(v1 - v0) > 1.0, R)
+	if sl: Audio.set_bus_volume("Music", db_to_linear(v0))
+	var rb := _find_button(_panel, "Resume")
+	var has_rb := rb != null
+	if has_rb: await _sim_click(rb)
+	_check("real input: Esc, click Resume -> back in play", has_rb and state == S.PLAY and not get_tree().paused and mouse_wanted == cap, R)
+	p.shards = 0
+
+func _selftest_orbs(R: Array) -> void:
+	var p := player
+	p.set_look(p.yaw, 0.0)
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	var fwd := -p.cam.global_basis.z
+	var orb = preload("res://scripts/shard_orb.gd").new()
+	add_child(orb)
+	orb.global_position = p.cam.global_position + fwd * 10.0
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	var sec0 := secured
+	var sh0 := p.shards
+	p.ammo = p.gun_mag; p._fire_cd = 0.0; p._reloading = false
+	var spread := p.gun_spread
+	p.gun_spread = 0.0
+	p._try_fire()
+	await get_tree().physics_frame
+	_check("a real shot secures a shard orb 10 m ahead (secured +%d, shards +%d)" % [secured - sec0, p.shards - sh0], secured == sec0 + 1 and p.shards - sh0 == Data.SHARD_LASTHIT, R)
+	if is_instance_valid(orb): orb.queue_free()
+	# a shot through a fire patch still hits the grunt behind it (orbs got collide_with_areas; nothing else may block)
+	var g := Creep.new()
+	g.setup(Data.RED, false, Vector3(0, 0, 1), p.global_position.x)
+	add_child(g)
+	g.global_position = p.global_position + Vector3(fwd.x, 0, fwd.z).normalized() * 12.0
+	g.set_physics_process(false)
+	var fp = preload("res://scripts/fire_patch.gd").new()
+	add_child(fp)
+	fp.setup(p.global_position + Vector3(fwd.x, 0, fwd.z).normalized() * 6.0, 3.0, 0.0, 2.0, Data.BLUE)
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	p.set_look(atan2(-(g.global_position - p.cam.global_position).x, -(g.global_position - p.cam.global_position).z), -0.06)
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	var hp0: float = g.hp
+	p.ammo = p.gun_mag; p._fire_cd = 0.0; p._reloading = false
+	p._try_fire()
+	await get_tree().physics_frame
+	_check("a shot through a fire patch still hits the grunt (hp %.0f -> %.0f)" % [hp0, g.hp], g.hp < hp0, R)
+	p.gun_spread = spread
+	if is_instance_valid(g): g.queue_free()
+	if is_instance_valid(fp): fp.queue_free()
+
+func _selftest_result(R: Array) -> void:
+	await get_tree().process_frame
+	var pa := _find_button(_result_layer, "Play again")
+	var qb := _find_button(_result_layer, "Quit")
+	var has_both := pa != null and qb != null
+	if qb: await _sim_click(qb)
+	var quit_ok := quit_requested
+	if pa: await _sim_click(pa)
+	_check("result screen: Quit and Play again buttons work (quit %s, restart %s, paused %s)" % [quit_ok, restart_requested, get_tree().paused], has_both and quit_ok and restart_requested and state == S.MENU and not get_tree().paused, R)
+
 func _run_ruler() -> void:
 	# feel ruler (tools/feel_ruler.gd): movement + camera numbers with PASS/FAIL and their source
 	_start_match()
@@ -894,6 +1080,9 @@ func _run_selftest() -> void:
 	await get_tree().physics_frame
 	var fr: Vector3 = load("res://tools/feel_ruler.gd").new().framing(p)
 	_check("camera framing: hero x %.2f W, head %.2f H, hips %.2f H" % [fr.x, fr.y, fr.z], fr.x > 0.33 and fr.x < 0.40 and fr.y > 0.42 and fr.y < 0.46 and fr.z > 0.95 and fr.z < 1.08, R)
+	# MAIN 0 (round 3): shop / pause / orbs through real input
+	await _selftest_ui(R)
+	await _selftest_orbs(R)
 	# keystone
 	var pr: Tower = keystones[Data.RED]
 	_check("enemy Keystone locked while both Colossi stand", keystone_locked(Data.RED), R)
@@ -909,6 +1098,7 @@ func _run_selftest() -> void:
 	await get_tree().physics_frame
 	_check("destroying the Keystone wins the match", state == S.OVER, R)
 	_check("4 heroes in match (player + 3 bots)", all_heroes().size() == 4, R)
+	await _selftest_result(R)
 	var passed := R.filter(func(x): return x).size()
 	print("[selftest] RESULT %d/%d passed" % [passed, R.size()])
 	get_tree().quit(0 if passed == R.size() else 1)

@@ -5,6 +5,7 @@ class_name Hero
 
 const WORLD := 1
 const UNIT := 2
+const ORB := 4    # shard_orb.gd collision layer
 
 var hero_id := "vess"
 var kit: Dictionary = {}
@@ -431,8 +432,9 @@ func _ray(origin: Vector3, to: Vector3) -> Dictionary:
 	for u in get_tree().get_nodes_in_group("unit"):
 		if is_instance_valid(u) and u != self and u.get("team") == team and u.has_method("get_rid"):
 			exclude.append(u.get_rid())
-	var q := PhysicsRayQueryParameters3D.create(origin, to, WORLD | UNIT | 4)
-	q.exclude = exclude
+	var q := PhysicsRayQueryParameters3D.create(origin, to, WORLD | UNIT | ORB)
+	q.collide_with_areas = true   # shard orbs are Area3Ds on their own layer ORB (QA 2 bug 3: shots went through them);
+	q.exclude = exclude           # no other Area3D exists in the game, and the mask only takes WORLD | UNIT | ORB
 	return sp.intersect_ray(q)
 
 func _hitmark(crit: bool) -> void:
