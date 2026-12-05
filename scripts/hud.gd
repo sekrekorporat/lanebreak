@@ -223,8 +223,8 @@ class ItemSlot extends Control:
 	func _draw() -> void:
 		var sz := size
 		if it.is_empty():
-			draw_rect(Rect2(Vector2.ZERO, sz), Color(0.03, 0.04, 0.06, 0.55))
-			draw_rect(Rect2(Vector2(0.5, 0.5), sz - Vector2(1, 1)), EMPTY_SLOT, false, 1.0)
+			draw_rect(Rect2(Vector2.ZERO, sz), Color(0.03, 0.04, 0.06, 0.22))   # faint, so an empty slot reads as an outline
+			draw_rect(Rect2(Vector2(0.75, 0.75), sz - Vector2(1.5, 1.5)), EMPTY_SLOT, false, 1.5)   # 1 px at 1280
 			return
 		var cc := Data.cat_color(it.cat)
 		draw_rect(Rect2(Vector2.ZERO, sz), cc.darkened(0.45))
@@ -424,11 +424,12 @@ func _build() -> void:
 	var pr := Portraits.new(); pr.hud = self; pr.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	top.add_child(pr); h.portraits = pr
 	# objective readout on its own dark plate (eval 1: orange text on the bright sky was unreadable)
-	var oplate := Panel.new(); oplate.position = Vector2(-330, 72); oplate.size = Vector2(660, 114)   # round 3: covers the lane-status line too
+	var oplate := Panel.new(); oplate.position = Vector2(-430, 72); oplate.size = Vector2(860, 114)   # round 3: covers the lane-status line; 860 wide so "… · SHIELDED (push in with grunts)" fits
 	var ops := StyleBoxFlat.new(); ops.bg_color = Color(0.03, 0.04, 0.06, 0.72); ops.set_corner_radius_all(6)
 	oplate.add_theme_stylebox_override("panel", ops); oplate.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	top.add_child(oplate); h.obj_plate = oplate
-	h.obj_name = label(top, "", 22, Color(1, 0.82, 0.68)); h.obj_name.position = Vector2(-330, 78); h.obj_name.custom_minimum_size.x = 660
+	top.move_child(oplate, h.lanes.get_index())   # plate under the lane-status text (it was drawn over it)
+	h.obj_name = label(top, "", 22, Color(1, 0.82, 0.68)); h.obj_name.position = Vector2(-420, 78); h.obj_name.custom_minimum_size.x = 840
 	h.obj_name.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	h.obj_bar = ProgressBar.new(); h.obj_bar.show_percentage = false; h.obj_bar.max_value = 1.0
 	h.obj_bar.position = Vector2(-200, 124); h.obj_bar.size = Vector2(400, 10)
@@ -658,7 +659,7 @@ func open_shop() -> void:
 	shop_layer.add_child(r)
 	var bg := ColorRect.new(); bg.color = Color(0.02, 0.03, 0.06, 0.86); bg.set_anchors_preset(Control.PRESET_FULL_RECT)
 	r.add_child(bg)
-	var v := VBoxContainer.new(); v.position = Vector2(110, 50); v.custom_minimum_size = Vector2(1700, 0)
+	var v := VBoxContainer.new(); v.position = Vector2(60, 50); v.custom_minimum_size = Vector2(1700, 0)   # round 3: 60 + 3 x 440 + 380 + gaps = 1814 < 1920
 	v.add_theme_constant_override("separation", 10)
 	r.add_child(v)
 	var head := HBoxContainer.new(); v.add_child(head)
@@ -701,7 +702,7 @@ func open_shop() -> void:
 
 func _card(it: Dictionary) -> Control:
 	var owned: bool = player.owns(it.id)
-	var p := PanelContainer.new(); p.custom_minimum_size = Vector2(390, 0)
+	var p := PanelContainer.new(); p.custom_minimum_size = Vector2(440, 0)   # fixed width: blurbs wrap (the glyph pushed the abilities column off screen)
 	var sb := StyleBoxFlat.new(); sb.bg_color = Color(0.08, 0.09, 0.13, 0.95)
 	sb.border_color = Data.cat_color(it.cat) if not owned else GOLD
 	sb.set_border_width_all(2); sb.set_corner_radius_all(5)
@@ -714,7 +715,9 @@ func _card(it: Dictionary) -> Control:
 	hb.add_child(gb)
 	var tv := VBoxContainer.new(); tv.size_flags_horizontal = Control.SIZE_EXPAND_FILL; hb.add_child(tv)
 	label(tv, it.name + ("   [ACTIVE]" if it.has("active") else ""), 16, Color(1, 1, 1))
-	label(tv, it.blurb, 15, Color(0.75, 0.78, 0.85))
+	var bl := label(tv, it.blurb, 15, Color(0.75, 0.78, 0.85))
+	bl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	bl.custom_minimum_size.x = 240
 	var b := Button.new()
 	if owned:
 		b.text = "Sell %d" % int(it.cost * 0.5)
