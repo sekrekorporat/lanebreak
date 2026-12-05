@@ -443,4 +443,25 @@ func side05a(main: Node) -> Array:
 	var n_conf: int = Audio.kill_confirms - c0
 	out.append(["kill confirm only on the player's last hit on a hero (observer gone %s, %d/%d cases, %d confirm)" % [str(observer_gone), cases.count(true), cases.size(), n_conf],
 		observer_gone and cases.size() == 4 and not cases.has(false) and n_conf == 1])
+	# SIDE A 2 item 4: objective sounds (tower.gd calls these after the merge) + item 7: the street ambience loop
+	Audio.obj_log.clear()
+	var tw := Node3D.new()
+	main.add_child(tw)
+	Audio.objective_charge(Vector3.ZERO)
+	Audio.objective_fell(tw, Data.RED)     # an enemy objective fell -> taken
+	Audio.objective_fell(tw, Data.BLUE)    # ours fell -> lost
+	tw.queue_free()
+	var ol: Array = Audio.obj_log.duplicate()
+	var want := ["obj_charge", "obj_fall", "obj_taken", "obj_fall", "obj_lost"]
+	var lens := []
+	for nm in ["obj_charge", "obj_fall", "obj_taken", "obj_lost"]:
+		var st = Audio._streams.get(nm)
+		lens.append(snappedf(st.get_length(), 0.01) if st else -1.0)
+	out.append(["objective sounds: %s (lengths %s s; obj_fall range %.0f m)" % [", ".join(ol), str(lens), Audio.FAR_DIST],
+		ol == want and lens[0] == 0.25 and lens[1] == 1.2 and Audio.FAR_DIST >= 120.0])
+	var amb: AudioStreamWAV = Audio.ambience.stream if Audio.ambience else null
+	var amb_len := amb.get_length() if amb else 0.0
+	var bus := AudioServer.get_bus_index("Ambience")
+	out.append(["street ambience: %.1f s loop (%s) on bus Ambience at %.0f dB" % [amb_len, "loops" if amb and amb.loop_mode == AudioStreamWAV.LOOP_FORWARD else "no loop", AudioServer.get_bus_volume_db(bus) if bus >= 0 else 0.0],
+		amb != null and amb_len >= 28.0 and amb.loop_mode == AudioStreamWAV.LOOP_FORWARD and bus >= 0 and absf(AudioServer.get_bus_volume_db(bus) + 20.0) < 0.5])
 	return out
