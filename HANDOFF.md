@@ -1,5 +1,22 @@
 # HANDOFF (top = newest)
 
+## Round 6 (BUILDER 6 MAIN = job 2bb0 + SIDE BUILDER a = job 424c, 6 Dec 2026) → v1.6
+- State: master = side/06a merged at minute 62 (`iter_06/side_a_merge.py`: 4 × APPLIED) + MAIN round 6 + VERSION 1.6.
+  Selftest 71/71, ruler 37/38 (FAIL: Ashward screen box 2.7 % < 3 %, SIDE A's rim-only shell), hudcheck PASS.
+  End-of-match demo results, release v1.6 and the fixed views: /work/deadlock/loop/iter_06/dev.md (release + frames
+  from heavy-queue ticket lb-build06p/f, `iter_06/final.sh`).
+- Done (MAIN): match end (snowball ×1.30 after a lane's Colossus, Keystone beam ×0.5 on grunts, unlocked Keystone
+  needs attacking grunts in its 22 m beam before heroes hurt it, Colossus 5000 hp, Bulwark fortification vs grunts
+  ×0.40→1.0 and heroes ×0.12→1.0 over 2:00–5:00 replacing the 3:30 floor, bots siege at 18 m with side-step, demo hero
+  follows to 16 m, end camera pull + result layer, `[end]` line, `--demo` stops 8 s after it); bot newcomer ramp
+  ×0.65→1.0 over 4:00, first bot buy ≥ 0:45, `[idle]`; char fill light (camera child, layer value 4); blade signs (28);
+  bridges/banners/arches, upper side faces, shop windows, objective team lights, sun 0.86; death screen
+  (`scripts/death_screen.gd`, `--qa=death`).
+- Done (SIDE A): shop tile board (`scripts/shop_ui.gd`, 30 items, tier 4 = 6400, spending bonus), Ashward rim (no
+  white-out), `_shrink_under` mesh fix, bus levels, ambience duck, obj_charge 40 m.
+- Left: outfit holes (coat–belt gap), Ashward ruler conflict, music states, enemy fx rim check, ally fade shading.
+
+
 ## Round 5 (BUILDER 5 MAIN = job 0d67 + SIDE BUILDER a = job b98c, 6 Dec 2026) → v1.5
 - State: **master ee400c7** = code cd31fd4 (merge of side/05a READY at minute 65) + side/05a's 2 late fx commits
   (Ashward shell no longer washes V4 white), merged at minute 80. Selftest 55/55, ruler 37/37 (+ tower beam to
