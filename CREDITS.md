@@ -35,6 +35,10 @@ No footage, audio, art or assets from any commercial game are included.
   - "Roof Slates 02" by Rob Tuytel — https://polyhaven.com/a/roof_slates_02
   - "Worn Plaster Wall" by Dimitrios Savva — https://polyhaven.com/a/worn_plaster_wall
   - "Rustic Stone Wall" by Dimitrios Savva — https://polyhaven.com/a/rustic_stone_wall
+  - Round 4: the six albedo maps were desaturated by us with ImageMagick (`-modulate 100,35..85`) for a grey-stone palette; normals unchanged. No new downloads.
+- **Map dressing and objective models** (round 4): building fronts, shop signs with invented names, lamps, cables,
+  pennants, sidewalks, lane marks, crates / barrels / carts, and the Bulwark, Colossus and Keystone models are built in
+  code from primitives (`scripts/world.gd`, `scripts/tower.gd`), own work.
 - **Kenney** sound packs by Kenney (www.kenney.nl), licence **CC0 1.0** (`assets/audio/KENNEY_LICENSE.txt`):
   - Impact Sounds — hit.ogg, crit.ogg, slide.ogg; step_0–4.ogg (= footstep_concrete_000–004, round 3)
   - Sci-fi Sounds — dash.ogg, shield.ogg, tower.ogg, ult.ogg, zap.ogg, shoot_heavy.ogg (dash.ogg trimmed to 0.36 s with a fade by us, round 2; shoot_heavy.ogg is no longer played since round 3: both guns use our own synth)

@@ -1,7 +1,25 @@
-# LANEBREAK — v1.3
+# LANEBREAK — v1.4
 
 An original third-person **lane-pusher / hero shooter** made in **Godot 4.7**. You play offline, alone with bots, in a 2v2 match on two lanes.
 The heroes, names, map, items, art direction and code are original. Third-party assets are CC0 only (see `CREDITS.md`).
+
+## New in v1.4
+- **A street you can read.** Every building has a front: a door, shop windows (half of them lit), rows of upper
+  windows with frames, ledges and a cornice, a dark ground-floor band and a sidewalk. Our own shop signs (EMBER &
+  SONS, THE GILDED ANVIL, SHARDWRIGHT …) hang over the lane-side shops; wall lamps light the lanes; two cables per
+  lane carry pennants in the colour of the half you stand in (blue on our side of mid, red on theirs). Lanes get a
+  darker centre strip and worn lane marks; jungle camps are paved rounds. The stone cubes along the lanes are now
+  crate stacks, barrels under a tarp and market carts (same collision boxes).
+- **Grey stone, no shimmer.** Textures have mipmaps and anisotropic filtering, and the stone is desaturated: the
+  warmth comes from the sun, the lamps and the signs. Building heights come from a fixed seed, so every match has
+  the same map.
+- **Objectives are landmarks.** The Bulwark is a stepped stone pylon with bronze braces, a banner and a turning team
+  crystal inside two rings; the Colossus is a 7 m stone giant with a sword and a chest crystal; the Keystone is a
+  wedge stone floating under an arch, its seams dim while locked and pulsing once it can be hurt. Before each shot
+  the crystal flares and a beam hits the target; below 50 % hp it flickers and cracks glow; a destroyed objective
+  leaves rubble. Hit points, range, damage and hit boxes are unchanged.
+- **The demo keeps playing** after its fixed views: from 0:58 the autopilot follows its own wave and prints a
+  `[pace]` line (when the first enemy Bulwark fell) at the end.
 
 ## New in v1.3
 - **Clothed heroes with real guns**: Vess (hooded ranger in rust and charcoal) and Sable (long-haired ranger in storm
@@ -82,10 +100,10 @@ Developer flags go after `--`:
 - `--safegfx` uses the lighter graphics settings (the demo uses the shipping settings).
 - `--hero=vess` or `--hero=sable` picks the hero.
 - `--bench` runs the 60 s demo headless and prints mean / p95 ms per frame.
-- `--qa=shop` with `--demo` opens the shop for a fixed shop view.
+- `--qa=shop` with `--demo` opens the shop for a fixed shop view; `--qa=objectives` walks the camera past our Bulwark, Colossus and Keystone (0.5–5 s).
 - `--shots=2,7 --shotdir=DIR` saves screenshots at those times.
 - `--hudcheck` prints the HUD layout check 30 s into a match; `--audiolog` prints every sound that plays.
-- `--demo-end=SECONDS` ends the demo at that match time.
+- `--demo-end=SECONDS` ends the demo at that match time; a demo prints a `[pace]` line at its end (first enemy Bulwark down, band 3:30–7:00).
 
 Example: `godot --headless --path . --fixed-fps 60 -- --selftest`
 
@@ -93,6 +111,6 @@ Example: `godot --headless --path . --fixed-fps 60 -- --selftest`
 
 - The x86_64 builds are made on an ARM machine: they are **built, not launched**. Testing was headless plus xvfb renders of the ARM editor build.
 - There is no online or LAN multiplayer yet. Bots fill the slots.
-- Grunts are still tinted mannequins, and the map is textured blockout geometry.
+- The map dressing (fronts, signs, lamps, props) and the objective models are built in code from primitives; there are no interiors, alleys or market stalls yet.
 
 See `FEEL.md` for the camera, movement and HUD choices, and `CREDITS.md` for asset licences.
