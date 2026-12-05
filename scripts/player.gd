@@ -360,6 +360,7 @@ func _physics_process(delta: float) -> void:
 		model.aim_pitch = pitch
 		model.aim_target = aim_point(60.0)
 		model.aim_on = alive and not sprinting     # out-of-combat sprint lowers the gun
+		model.reload_p = reload_progress()
 		model.low_ready = alive and (_dash_t > 0.0 or (sprinting and not is_on_floor()))   # dash / sprint-jump: gun down, arms in
 		model.locomotion(Vector2(velocity.x, velocity.z).length(), is_on_floor(), _sliding, move_speed + 0.8, _fire_cd > 0.0, _dash_t > 0.0)
 
@@ -404,7 +405,7 @@ func start_reload() -> void:
 	_reloading = true
 	_reload_t = gun_reload
 	Audio.play("reload", -8.0)
-	if model: model.one_shot("Pistol_Reload", 0.5)
+	# round 3 (spec MAIN 2f): the reload clip now plays on the upper body through the aim modifier (char_model.reload_p)
 
 func reload_progress() -> float:
 	return 1.0 - clampf(_reload_t / gun_reload, 0.0, 1.0) if _reloading else -1.0

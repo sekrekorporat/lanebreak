@@ -194,6 +194,10 @@ var _hand_r := -1
 var _hand_l := -1
 var measure := false              # selftest: record the rendered (post-modifier) wrist distance each frame
 var wrist_axis := 0.0
+var hand_r_local := Vector3.ZERO
+var reload_p := -1.0               # reload progress 0..1 (player sets it), -1 = not reloading
+var _reload_anim: Animation
+var _reload_tracks: Array = []
 var low_ready := false            # dash / airborne sprint: gun lowered, arms tucked (spec MAIN 1.4)
 var gun_holder: Node3D            # world-placed each frame by the aim modifier
 
@@ -410,6 +414,18 @@ func _setup_aim() -> void:
 						break
 			rots.append(q)
 		_aim_rot[key] = rots
+	# reload (spec MAIN 2f): the Pistol_Reload clip on the same upper-body bones, sampled by reload progress
+	var rc := _resolve("Pistol_Reload")
+	_reload_anim = anim.get_animation(rc) if rc != "" else null
+	for bi in _aim_bones:
+		var tr := -1
+		if _reload_anim:
+			var bn := skel.get_bone_name(bi)
+			for t in _reload_anim.get_track_count():
+				if _reload_anim.track_get_type(t) == Animation.TYPE_ROTATION_3D and String(_reload_anim.track_get_path(t)).ends_with(":" + bn):
+					tr = t
+					break
+		_reload_tracks.append(tr)
 	_aim_mod = AimMod.new()
 	_aim_mod.cm = self
 	skel.add_child(_aim_mod)
@@ -424,7 +440,7 @@ func _apply_aim(delta: float) -> void:
 	if skel == null or _aim_bones.is_empty(): return
 	# low_ready (dash, sprint-jump): the arms go to the gun-down aim pose (wrists ~0.3 m from the spine) instead of the
 	# clip's arms, which are spread wide in the UAL jump clip (0.72 m) and pump at 0.45-0.48 m in the sprint clip
-	var on := aim_on or low_ready
+	var on := aim_on or low_ready or reload_p >= 0.0
 	aim_w = move_toward(aim_w, 1.0 if on else 0.0, delta * (6.0 if on and not low_ready else 14.0))
 	var w := aim_w
 	if w > 0.001:
@@ -435,6 +451,10 @@ func _apply_aim(delta: float) -> void:
 		for j in _aim_bones.size():
 			var bi: int = _aim_bones[j]
 			var tq: Quaternion = (base[j] as Quaternion).slerp(other[j], absf(k))
+			if reload_p >= 0.0 and _reload_anim and _reload_tracks[j] >= 0:
+				# reload on the upper body only (legs keep the locomotion clip), eased in/out over 0.12 of the progress
+				var rq: Quaternion = _reload_anim.rotation_track_interpolate(_reload_tracks[j], reload_p * _reload_anim.length)
+				tq = tq.slerp(rq, clampf(minf(reload_p, 1.0 - reload_p) / 0.12, 0.0, 1.0))
 			skel.set_bone_pose_rotation(bi, skel.get_bone_pose_rotation(bi).slerp(tq, w))
 	if measure:
 		var pa := skel.get_bone_global_pose(skel.find_bone("pelvis")).origin
@@ -444,12 +464,13 @@ func _apply_aim(delta: float) -> void:
 			var d := skel.get_bone_global_pose(skel.find_bone(bn)).origin - pa
 			wmax = maxf(wmax, (d - ax * d.dot(ax)).length())
 		wrist_axis = wmax * skel.global_basis.get_scale().x
+		hand_r_local = skel.get_bone_global_pose(_hand_r).origin * skel.global_basis.get_scale().x
 	# place the gun in the right hand; while aiming, point it at the aim point (clamped to 35 deg off the body forward)
 	if gun_holder and _hand_r >= 0:
 		var hand: Transform3D = skel.global_transform * skel.get_bone_global_pose(_hand_r)
 		var grip := hand.origin + hand.basis.y.normalized() * 0.07
 		var follow := Transform3D(hand.basis.orthonormalized() * Basis.from_euler(Vector3(PI * 0.5, 0, 0)), grip)
-		if w > 0.5 and aim_target != Vector3.ZERO and not low_ready:
+		if w > 0.5 and aim_target != Vector3.ZERO and not low_ready and reload_p < 0.0:
 			var fwd := -global_basis.z
 			var want := (aim_target - grip)
 			if want.length() > 0.3:

@@ -1020,6 +1020,19 @@ func _selftest_pose(R: Array) -> void:
 	_check("dash pose: wrists %.2f m from the torso axis at dash frame 6 (<= 0.45)" % wd, wd <= 0.45, R)
 	p.want_move = Vector3.ZERO
 	for i in 20: await get_tree().physics_frame
+	# reload on the upper body (spec MAIN 2f): the right hand leaves the aim pose mid-reload, the gun is not aimed then
+	p.model.measure = true
+	for i in 3: await get_tree().physics_frame
+	var h0: Vector3 = p.model.hand_r_local
+	p.ammo = 1
+	p.start_reload()
+	var half := int(p.gun_reload * 0.5 * Engine.physics_ticks_per_second)
+	for i in half: await get_tree().physics_frame
+	var moved: float = (p.model.hand_r_local - h0).length()
+	var prog: float = p.reload_progress()
+	for i in half + 10: await get_tree().physics_frame
+	p.model.measure = false
+	_check("reload clip on the upper body: right hand moved %.2f m at %.0f%% of the reload, ammo refilled %s" % [moved, prog * 100.0, p.ammo == p.gun_mag], moved > 0.08 and p.ammo == p.gun_mag, R)
 	p.bot_mode = false
 
 func _selftest_orbs(R: Array) -> void:
