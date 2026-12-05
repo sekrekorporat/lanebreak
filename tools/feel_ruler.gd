@@ -480,15 +480,17 @@ func side06a(main: Node) -> Array:
 		open_ok and headers == 4 and n_tiles >= 10 and owned_n >= 1 and dim_n >= 1 and det_ok and lay.is_empty() and fit == "" and mf >= 20])
 	# 4. left click on a tile buys it, right click sells it for 50 %
 	var t7: Control = _tile(hud, "w7")
+	var had7: bool = t7 != null   # the board rebuilds after a buy, so t7 is freed afterwards
 	var s0: int = pl.shards
-	if t7: await main._sim_click(t7)
+	if had7: await main._sim_click(t7)
 	await tree.process_frame
-	var buy_ok: bool = t7 != null and pl.owns("w7") and pl.shards == s0 - 800
+	var buy_ok: bool = had7 and pl.owns("w7") and pl.shards == s0 - 800
 	var t7b: Control = _tile(hud, "w7")
+	var had7b: bool = t7b != null
 	var s1: int = pl.shards
-	if t7b: await _right_click(main, t7b)
+	if had7b: await _right_click(main, t7b)
 	await tree.process_frame
-	var sell_ok: bool = t7b != null and not pl.owns("w7") and pl.shards == s1 + 400
+	var sell_ok: bool = had7b and not pl.owns("w7") and pl.shards == s1 + 400
 	out.append(["shop real input: left click on a tile buys (shards %d -> %d, owned %s), right click sells (+%d)" % [s0, s1, str(buy_ok), pl.shards - s1], buy_ok and sell_ok])
 	# 5. Enter buys the selected tile; the tier-4 tile stays refused at 5000 shards
 	var t9: Control = _tile(hud, "w9")
@@ -609,7 +611,8 @@ func side05a(main: Node) -> Array:
 	Audio.obj_log.clear()
 	var tw := Node3D.new()
 	main.add_child(tw)
-	Audio.objective_charge(Vector3.ZERO)
+	Audio.objective_charge(pl.global_position + Vector3(90, 0, 0))   # 90 m away: not played (40 m range)
+	Audio.objective_charge(pl.global_position + Vector3(10, 0, 0))
 	Audio.objective_fell(tw, Data.RED)     # an enemy objective fell -> taken
 	Audio.objective_fell(tw, Data.BLUE)    # ours fell -> lost
 	tw.queue_free()
@@ -625,5 +628,5 @@ func side05a(main: Node) -> Array:
 	var amb_len := amb.get_length() if amb else 0.0
 	var bus := AudioServer.get_bus_index("Ambience")
 	out.append(["street ambience: %.1f s loop (%s) on bus Ambience at %.0f dB" % [amb_len, "loops" if amb and amb.loop_mode == AudioStreamWAV.LOOP_FORWARD else "no loop", AudioServer.get_bus_volume_db(bus) if bus >= 0 else 0.0],
-		amb != null and amb_len >= 28.0 and amb.loop_mode == AudioStreamWAV.LOOP_FORWARD and bus >= 0 and absf(AudioServer.get_bus_volume_db(bus) + 20.0) < 0.5])
+		amb != null and amb_len >= 28.0 and amb.loop_mode == AudioStreamWAV.LOOP_FORWARD and bus >= 0 and absf(AudioServer.get_bus_volume_db(bus) - Audio.amb_target_db()) < 0.5 and Audio.amb_target_db() <= -19.5])
 	return out

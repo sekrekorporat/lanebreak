@@ -16,7 +16,9 @@ extends Node
 const SR := 22050
 const SR_GUN := 44100
 const SETTINGS := "user://settings.cfg"
-const BUS_DEFAULT := {"Master": 0.0, "Music": -13.0, "SFX": -2.0, "UI": -4.0}
+# Round 6 (SOUND 5 AUDIO 3 item 1): round 4's capture read -27.3 LUFS / peak -12.1 dBFS, so SFX +8, UI +4 and
+# Music +3 dB against the old numbers (start point of the package; the master limiter keeps peaks under 0 dBFS).
+const BUS_DEFAULT := {"Master": 0.0, "Music": -10.0, "SFX": 6.0, "UI": 0.0}
 const POOL3D := 24
 const MAX_PER_NAME := 4
 const UNIT_SIZE := 6.0
@@ -248,11 +250,28 @@ func _music_tick(delta: float) -> void:
 	# equal-power crossfade
 	music.volume_db = linear_to_db(maxf(cos(_fight_mix * PI * 0.5), 0.0001))
 	music_fight.volume_db = linear_to_db(maxf(sin(_fight_mix * PI * 0.5), 0.0001))
+	_amb_duck()
 	if absf(music.get_playback_position() - music_fight.get_playback_position()) > 0.08:
 		music_fight.seek(music.get_playback_position())
 
 func fight_mix() -> float:
 	return _fight_mix
+
+# AUDIO 3 item 2: the street bed ducks 6 dB while the fight layer is up (same 1.5 s fade as the music crossfade).
+const AMB_DUCK_DB := -6.0
+var _amb_logged := -1
+func amb_target_db() -> float:
+	return AMB_BUS_DB + AMB_DUCK_DB * _fight_mix
+
+func _amb_duck() -> void:
+	var ai := AudioServer.get_bus_index("Ambience")
+	if ai < 0: return
+	var db := amb_target_db()
+	AudioServer.set_bus_volume_db(ai, db)
+	var st := 1 if _fight_mix >= 0.999 else (0 if _fight_mix <= 0.001 else -1)
+	if st != -1 and st != _amb_logged:
+		_amb_logged = st
+		if _audiolog: print("[sndamb] t=%.2f ambience bus %.1f dB (fight %d)" % [_t, db, st])
 
 # ---------------- playing ----------------
 func play(name: String, vol_db := -6.0, pitch := 1.0) -> void:
@@ -328,9 +347,21 @@ var _far: AudioStreamPlayer3D
 var obj_log: Array = []      # selftest: [name, ...] of objective sounds played
 
 # tower.gd: the 0.25 s wind-up before an objective's shot (3D, normal range)
+# AUDIO 3 item 2: only within 40 m of the player, 10 dB under round 5 (-7 -> -17), at most 2 at once
+# (round 5's 60 s demo played it 49 times).
+const OBJ_CHARGE_RANGE := 40.0
+const OBJ_CHARGE_DB := -17.0
+const OBJ_CHARGE_VOICES := 2
 func objective_charge(pos: Vector3) -> void:
+	var pl = _player() if get_tree() else null
+	if pl != null and is_instance_valid(pl) and pl is Node3D and (pl as Node3D).global_position.distance_to(pos) > OBJ_CHARGE_RANGE:
+		return
+	var n := 0
+	for q in _pool3d:
+		if q.playing and q.get_meta("snd", "") == "obj_charge": n += 1
+	if n >= OBJ_CHARGE_VOICES: return
 	obj_log.append("obj_charge")
-	play_at("obj_charge", pos, -7.0)
+	play_at("obj_charge", pos, OBJ_CHARGE_DB)
 
 # tower.gd _die(): a 3D crash heard up to FAR_DIST + a UI sting: taken (an enemy objective fell) or lost (ours)
 func objective_fell(tower: Node3D, tower_team: int) -> void:
@@ -638,8 +669,8 @@ func _v_item_active(t: float, dur: float) -> float:
 	return (sin(TAU * f * t) * 0.4 + sin(TAU * f * 1.25 * t) * 0.3 + _noise() * 0.15) * _env(t, dur, 0.01, 1.1)
 
 # ---------------- ability voices (round 5, own synth) ----------------
-const AB_VOICES := {"emberdash": 0.45, "cinderbloom": 0.5, "ashward": 0.6, "pyreclaim": 0.95, "arcstep": 0.36,
-	"chainspark": 0.42, "capacitor": 0.6, "thunderhead": 1.0}
+const AB_VOICES := {"emberdash": 0.45, "cinderbloom": 0.65, "ashward": 0.6, "pyreclaim": 0.95, "arcstep": 0.36,
+	"chainspark": 0.42, "capacitor": 0.6, "thunderhead": 1.45}
 var _ph := 0.0
 var _ph2 := 0.0
 func _sweep(t: float, f: float, sr := float(SR)) -> float:
@@ -659,11 +690,13 @@ func _v_ab_emberdash(t: float, dur: float) -> float:
 	return wh + th * 0.8 + _noise() * 0.08 * _env(t, dur, 0.01, 3.0)
 
 # Cinderbloom: a hollow launch "thoonk" (300 -> 110 Hz) with ember crackle.
+# Round 6 (AUDIO 3 item 3): a lobbed whump, lower and longer (0.65 s) so it sits apart from Ember Dash; the
+# crackle is low-passed noise now (white crackle put the centroid above 3 kHz).
 func _v_ab_cinderbloom(t: float, dur: float) -> float:
-	var f := lerpf(300.0, 110.0, minf(t / 0.18, 1.0))
-	var body := _sweep(t, f) * _env(t, dur, 0.004, 1.6)
-	var crk := (_noise() if fmod(t * 97.0, 1.0) < 0.18 else 0.0) * 0.35 * _env(t, dur, 0.02, 1.0)
-	return body * 0.9 + crk
+	var f := lerpf(240.0, 70.0, minf(t / 0.22, 1.0))
+	var body := _sweep(t, f) * _env(t, dur, 0.006, 1.8)
+	var crk := (_lpn(0.25) * 2.2 if fmod(t * 31.0, 1.0) < 0.22 else 0.0) * _env(t, dur, 0.06, 0.8)
+	return body * 0.9 + crk * 0.5
 
 # Ashward: a shimmering shield chord (520/780/1040 Hz) with tremolo, swelling in.
 func _v_ab_ashward(t: float, dur: float) -> float:
@@ -700,9 +733,11 @@ func _v_ab_capacitor(t: float, dur: float) -> float:
 	return (wh + bz) * _env(t, dur, 0.03, 0.6)
 
 # Thunderhead: a thunder crack (bright noise burst) rolling into a low rumble.
+# Round 6 (AUDIO 3 item 3): 1.45 s with a rolling tail (slowing swells) so the two ults read apart.
 func _v_ab_thunderhead(t: float, dur: float) -> float:
 	var crack := _noise() * _env(t, 0.18, 0.001, 2.0) if t < 0.18 else 0.0
-	var rumble := _lpn(0.04) * 3.0 * _env(t, dur, 0.05, 0.8) * (0.7 + 0.3 * sin(TAU * 7.0 * t))
+	var roll := 0.6 + 0.4 * sin(TAU * lerpf(7.0, 2.5, t / dur) * t)
+	var rumble := _lpn(0.04) * 3.0 * _env(t, dur, 0.05, 0.55) * roll
 	return crack * 0.8 + rumble
 
 # --- objectives (round 5) ---
