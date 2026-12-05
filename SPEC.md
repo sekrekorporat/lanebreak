@@ -1,4 +1,4 @@
-# LANEBREAK — SPEC (v1)
+# LANEBREAK — SPEC (v1.3)
 
 Original third-person lane-pusher hero shooter, Godot 4.7 (gl_compatibility), offline 2v2 with bots.
 
@@ -23,7 +23,7 @@ Original third-person lane-pusher hero shooter, Godot 4.7 (gl_compatibility), of
 Run 6.8 m/s, OOC sprint +1.6 after 5 s (wiki), stamina dash 16 m/s × 0.18 s ≈ 5.7 m with glide-out (3 pips, 4.5 s/pip), dash-jump window 0.28 s, slide, double jump (1 pip), air control 35%.
 
 ## Flags (after `--`)
---demo, --selftest, --hero=vess|sable, --safegfx, --shots=a,b,… --shotdir=DIR --demo-end=S, --clip=a,b[,fps].
+--demo, --selftest, --ruler, --bench, --hero=vess|sable, --safegfx, --qa=shop, --shots=a,b,… --shotdir=DIR --demo-end=S, --clip=a,b[,fps].
 Shot/clip mode only renders frames near capture times (fast under xvfb).
 
 ## Tests
@@ -34,3 +34,19 @@ Shot/clip mode only renders frames near capture times (fast under xvfb).
 - Camera: pivot 1.62 m, shoulder 0.38 m, up 0.12 m, distance 1.30 m, 62° vertical FOV. Ruler: hero 0.36 W, head top 0.44 H, hips 0.99 H at level aim.
 - Overhead bars keep a fixed on-screen size and are hidden by walls (OverheadBar). Damage numbers only for the player's own hits, beside the target.
 - `-- --ruler` prints the feel numbers (tools/feel_ruler.gd). `--demo` is seeded and uses the shipping graphics (`--safegfx` opts out).
+
+## Round 3 (v1.3) additions
+- Heroes: Quaternius CC0 bodies + Ranger outfits skinned onto the UAL rig (`char_model.gd build_hero`); code-built
+  guns (Vess 0.45 m / 10 parts, Sable 0.95 m / 11 parts). An upper-body SkeletonModifier3D holds the Pistol_Aim
+  N/U/D pose by camera pitch × 0.6 and points the gun at the aim point (clamp 35°); dash / sprint-jump use the
+  gun-down pose; reload samples Pistol_Reload by reload progress. Grunts: #3E6FA8 / #A8443E, 0.85× hero size.
+- Camera: shoulder 0.50 m, up 0.20 m (was 0.38 / 0.12); the camera rig no longer adds the body's yaw a second time.
+- Gunplay: tracer streak 6 m at 180 m/s (`scripts/tracer.gd`), muzzle light 0.9 / 3 m for 0.05 s, recoil Vess 0.35°
+  (±0.15° yaw, 8°/s recovery) / Sable 1.4° (6°/s), Vess bloom 0.8→2.4° over 10 shots (reset 0.35 s),
+  `player.crosshair_gap_px` = 12 px per degree of bloom. Damage numbers body 24 px #E6E6E6, crit 40 px #FF5A3C,
+  stacked 22 px within 0.4 s (game time).
+- UI input: `scripts/ui_input.gd` (PROCESS_MODE_ALWAYS) handles B / Esc; HUD and panels run while paused; result
+  screen Play again (Esc) / Quit.
+- Demo: everything gameplay-relevant uses game time; two runs of one commit give identical logs. It pushes to mid
+  by 0:18 and fires into the enemy Bulwark only while its shield is down, leaving it at ~1030/1500 at 0:55.
+- Economy: SHARD_START 800. `Data.VERSION` = "1.3".

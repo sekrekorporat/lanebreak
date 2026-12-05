@@ -1,7 +1,19 @@
-# LANEBREAK — v1.2
+# LANEBREAK — v1.3
 
 An original third-person **lane-pusher / hero shooter** made in **Godot 4.7**. You play offline, alone with bots, in a 2v2 match on two lanes.
 The heroes, names, map, items, art direction and code are original. Third-party assets are CC0 only (see `CREDITS.md`).
+
+## New in v1.3
+- **Clothed heroes with real guns**: Vess (hooded ranger in rust and charcoal) and Sable (long-haired ranger in storm
+  blue) are CC0 Quaternius characters on our animation rig; each holds a code-built gun (Cinder Repeater, Tempest
+  Longrifle) that points where the camera looks. Dashing lowers the gun; reloading plays on the upper body.
+- **Gunplay**: tracers are short streaks that fly at 180 m/s in the hero's colours, a smaller muzzle flash, stacked
+  damage numbers (grey body hits, big red crits), view recoil that recovers, and bloom on Vess's repeater.
+- **Camera**: further right over the shoulder and a little higher, so the lane ahead reads better.
+- **Shop and pause** work with keys and mouse while the game is paused; the result screen has Play again / Quit.
+  Shooting a shard orb secures it.
+- Fixes: the camera turned twice as far as the body (the hero faced half-way to the aim); the ultimate's hit-stop
+  froze the game for ~4 s; grunts now use muted team colours and are smaller than heroes; you start with 800 shards.
 
 ## What v1.2 has
 
@@ -63,7 +75,8 @@ Developer flags go after `--`:
 - `--ruler` prints the movement and camera numbers (PASS/FAIL, each with its source; tools/feel_ruler.gd).
 - `--safegfx` uses the lighter graphics settings (the demo uses the shipping settings).
 - `--hero=vess` or `--hero=sable` picks the hero.
-- `--safegfx` runs without normal maps.
+- `--bench` runs the 60 s demo headless and prints mean / p95 ms per frame.
+- `--qa=shop` with `--demo` opens the shop for a fixed shop view.
 - `--shots=2,7 --shotdir=DIR` saves screenshots at those times.
 
 Example: `godot --headless --path . --fixed-fps 60 -- --selftest`
@@ -72,6 +85,6 @@ Example: `godot --headless --path . --fixed-fps 60 -- --selftest`
 
 - The x86_64 builds are made on an ARM machine: they are **built, not launched**. Testing was headless plus xvfb renders of the ARM editor build.
 - There is no online or LAN multiplayer yet. Bots fill the slots.
-- Heroes are recoloured mannequins with box-mesh guns, and the map is textured blockout geometry.
+- Grunts are still tinted mannequins, and the map is textured blockout geometry.
 
 See `FEEL.md` for the camera, movement and HUD choices, and `CREDITS.md` for asset licences.
