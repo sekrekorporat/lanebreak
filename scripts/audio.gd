@@ -26,6 +26,7 @@ const ENEMY_STEP_RANGE := 20.0
 var _streams := {}
 var _pool: Array[AudioStreamPlayer] = []        # player's own 2D sounds (SFX bus, pausable)
 var _idx := 0
+var _audiolog := false   # -- --audiolog: print every sound that plays (QA counts events per name)
 var _ui_pool: Array[AudioStreamPlayer] = []     # menus / HUD (UI bus, keeps playing while paused)
 var _ui_idx := 0
 var _pool3d: Array[AudioStreamPlayer3D] = []    # world sounds (SFX bus, pausable)
@@ -43,6 +44,7 @@ var _vol := {}                                  # bus -> linear 0..1 (user setti
 var _obs := {}
 
 func _ready() -> void:
+	_audiolog = "--audiolog" in OS.get_cmdline_user_args()
 	_streams["shoot"] = _make(0.14, Callable(self, "_v_gun_light"), SR_GUN)
 	_streams["shoot_heavy"] = _make(0.18, Callable(self, "_v_gun_heavy"), SR_GUN)
 	_streams["creep_shot"] = _make(0.06, Callable(self, "_v_creep_shot"), SR_GUN)
@@ -238,6 +240,7 @@ func fight_mix() -> float:
 func play(name: String, vol_db := -6.0, pitch := 1.0) -> void:
 	if not _streams.has(name):
 		return
+	if _audiolog: _alog("2d", name)
 	var p := _pool[_idx]
 	_idx = (_idx + 1) % _pool.size()
 	p.stream = _streams[name]
@@ -248,6 +251,7 @@ func play(name: String, vol_db := -6.0, pitch := 1.0) -> void:
 # Menus / HUD: UI bus, keeps playing while the tree is paused.
 func play_ui(name: String, vol_db := -8.0, pitch := 1.0) -> void:
 	if not _streams.has(name): return
+	if _audiolog: _alog("ui", name)
 	var p := _ui_pool[_ui_idx]
 	_ui_idx = (_ui_idx + 1) % _ui_pool.size()
 	p.stream = _streams[name]
@@ -296,6 +300,7 @@ func play_at(name: String, pos: Vector3, vol_db := -6.0, pitch := 1.0) -> bool:
 	q.set_meta("snd", name)
 	_p3_t[pick] = _t
 	q.play()
+	if _audiolog: _alog("3d", name)
 	return true
 
 func _stream_for(name: String) -> AudioStream:
@@ -305,6 +310,7 @@ func _stream_for(name: String) -> AudioStream:
 
 func step() -> void:
 	if _steps.is_empty(): return
+	if _audiolog: _alog("2d", "step")
 	var p: AudioStreamPlayer = _pool[_idx]   # typed differently on purpose: iter_02/sound_capture.sh patches only play()
 	_idx = (_idx + 1) % _pool.size()
 	p.stream = _steps[randi() % _steps.size()]
@@ -313,6 +319,9 @@ func step() -> void:
 	p.play()
 
 # Hurt thud: at most one per 0.25 s, -14 .. -6 dB scaled with damage / 160.
+func _alog(kind: String, name: String) -> void:
+	print("[audio] t=%.2f %s %s" % [_t, kind, name])
+
 func hurt(amount: float) -> void:
 	if _t - _hurt_t < 0.25: return
 	_hurt_t = _t
