@@ -140,10 +140,17 @@ class FxPart extends MeshInstance3D:
 		# round 5 fixed views (V4 t=18): an Ashward ash card orbiting at 1.8 m passed right in front of the play camera
 		# (1.7 m behind the hero) and washed half the frame white (lum 197). Small parts now fade out within 1.6 m
 		# of the camera (gone at 0.8 m); big rings/planes (scale >= 3) are left alone.
-		if scale.x < 3.0:
-			var vp := get_viewport()
-			var cam: Camera3D = vp.get_camera_3d() if vp else null
-			if cam: cur_alpha *= smoothstep(0.8, 1.6, cam.global_position.distance_to(global_position))
+		var vp := get_viewport()
+		var cam: Camera3D = vp.get_camera_3d() if vp else null
+		if cam:
+			var dc := cam.global_position.distance_to(global_position)
+			if mesh is SphereMesh:
+				# a shell (Ashward) seen from inside shows only its back faces = a white wash round the hero when the
+				# camera is pulled in by a wall (V4 t=18, lum 197): gone while the camera is inside, back at 0.9 m out
+				var lp := global_transform.affine_inverse() * cam.global_position   # ellipsoid-aware (flat cloud disc)
+				cur_alpha *= smoothstep(1.0, 1.35, lp.length() / maxf((mesh as SphereMesh).radius, 0.001))
+			elif scale.x < 3.0:
+				cur_alpha *= smoothstep(0.8, 1.6, dc)
 		if mat: mat.set_shader_parameter("alpha", cur_alpha)
 		if s_time > 0.0:
 			scale = s0.lerp(s1, clampf(t / s_time, 0.0, 1.0))
