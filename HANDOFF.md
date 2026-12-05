@@ -1,5 +1,18 @@
 # HANDOFF (top = newest)
 
+## Round 4 (BUILDER 4 MAIN = job 79f3 + SIDE BUILDER a = job 6df8, 5 Dec 2026) → v1.4
+- State: see /work/deadlock/loop/iter_04/dev.md (commit, release link, tests, shots, pace numbers).
+- Done (MAIN): mipmaps + anisotropic, grey-stone palette; `scripts/world.gd` = building fronts, own-name signs,
+  lamps (12 lights), cables + half-coloured pennants, sidewalks, lane strips/marks, paved camps, cover props, all as
+  24 MultiMeshes on render layer 2; heights from `world.rng` (same map every match); objective models in `tower.gd`
+  (Bulwark pylon, Colossus giant, Keystone arch) with wind-up, beam, cracks, rubble; `--qa=objectives`; seeded
+  `--ruler`; demo follow mode after the first enemy Bulwark falls, `[pace]` and `[follow]` lines.
+- Next round should start with:
+  * the `[demo]` log drifts from round 3's at t=54 s (fixed views unaffected, cause not found; dev.md);
+  * lamps light only layer 1 (lane, walls, heroes), the fronts do not take lamp light (compatibility renderer cost);
+  * no interiors, alleys, stalls or awnings yet; Colossus is boxes, not a sculpted figure;
+  * whatever the LEAD reads off the round-4 fixed views (signs size, window count, objective readability).
+
 ## Round 3 (BUILDER 3 MAIN = job 3842 + SIDE BUILDER a = job 3017, 5 Dec 2026) → v1.3
 - State: master 5058d23 builds, selftest 38/38, ruler 24/24, `--demo --hudcheck` PASS, release v1.3 (Linux +
   Windows x86_64, built not launched on ARM, .exe unsigned). Details + Decisions: /work/deadlock/loop/iter_03/dev.md.
