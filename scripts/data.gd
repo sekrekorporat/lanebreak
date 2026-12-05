@@ -23,9 +23,9 @@ const RED_BASE_Z := -50.0
 const LANES := [-15.0, 15.0]          # lane centre X: 0 = "Left lane", 1 = "Right lane"
 const LANE_NAMES := ["Left", "Right"]
 const LANE_HALF_WIDTH := 4.5
-const GUARDIAN_Z := 22.0
-const WALKER_Z := 37.0
-const PATRON_Z := 52.0
+const BULWARK_Z := 22.0
+const COLOSSUS_Z := 37.0
+const KEYSTONE_Z := 52.0
 const JUNGLE_CAMPS := [Vector3(0, 0, 9), Vector3(0, 0, -9)]
 
 func base_z(team:int) -> float:
@@ -64,7 +64,7 @@ const HEROES := {
 				"up":["+30% shock damage","-25% cooldown","Blink twice as far"]},
 			{"key":"2","name":"Chain Spark","cd":8.0,"desc":"A bolt that jumps between up to 4 enemies.",
 				"up":["+30% damage","-25% cooldown","Jumps to 7 enemies"]},
-			{"key":"3","name":"Capacitor","cd":14.0,"desc":"For 5 s: +40% fire rate and shots add spirit damage.",
+			{"key":"3","name":"Capacitor","cd":14.0,"desc":"For 5 s: +40% fire rate and shots add arcane damage.",
 				"up":["+30% bonus damage","-25% cooldown","Lasts 8 s"]},
 			{"key":"4","name":"Thunderhead","cd":70.0,"desc":"ULTIMATE: a storm cell strikes every enemy near your aim 6 times.",
 				"up":["+30% damage","-25% cooldown","Radius +50%"]},
@@ -75,7 +75,7 @@ const HERO_ORDER := ["vess", "sable"]
 
 # ability upgrade costs (ability points) per tier, Deadlock-style 1 / 2 / 5
 const AP_COST := [1, 2, 5]
-# total souls EARNED at which you gain an ability point (power increase)
+# total shards EARNED at which you gain an ability point (power increase)
 const AP_THRESHOLDS := [400, 900, 1500, 2200, 3000, 3900, 4900, 6000, 7200, 8500, 9900, 11400]
 
 # Old name kept for code that still reads Data.HERO / Data.ABILITIES (bots, menus)
@@ -86,7 +86,7 @@ func hero(id:String) -> Dictionary:
 	return HEROES.get(id, HEROES["vess"])
 
 # ---------------- items ----------------
-# Three categories, three tiers (800 / 1600 / 3200 Souls). "active" items get the
+# Three categories, three tiers (800 / 1600 / 3200 Shards). "active" items get the
 # next free key of Z / X / C. effect keys are read by player.apply_items().
 const ITEMS := [
 	# --- Weapon (amber) ---
@@ -96,22 +96,22 @@ const ITEMS := [
 	{"id":"w4","cat":"Weapon","tier":2,"name":"Headhunter Sights","cost":1600,"effect":{"crit_add":0.45},"blurb":"Headshots deal +45% more"},
 	{"id":"w5","cat":"Weapon","tier":3,"name":"Overpressure Chamber","cost":3200,"effect":{"gun_damage_pct":0.40},"blurb":"+40% weapon damage"},
 	{"id":"w6","cat":"Weapon","tier":3,"name":"Overclock Trigger","cost":3200,"effect":{"fire_rate_pct":0.12},"active":{"kind":"overclock","cd":30.0},"blurb":"+12% fire rate. ACTIVE: +60% fire rate for 5 s"},
-	# --- Vitality (green) ---
-	{"id":"v1","cat":"Vitality","tier":1,"name":"Ironhide Plate","cost":800,"effect":{"max_health_add":180.0},"blurb":"+180 health"},
-	{"id":"v2","cat":"Vitality","tier":1,"name":"Mending Draught","cost":800,"effect":{"regen_add":2.0},"active":{"kind":"heal","cd":30.0},"blurb":"+2 regen. ACTIVE: heal 260 over 3 s"},
-	{"id":"v3","cat":"Vitality","tier":2,"name":"Striderunes","cost":1600,"effect":{"move_speed_add":1.0,"stamina_add":1},"blurb":"+1 m/s, +1 stamina"},
-	{"id":"v4","cat":"Vitality","tier":2,"name":"Blink Charm","cost":1600,"effect":{"max_health_add":100.0},"active":{"kind":"blink","cd":18.0},"blurb":"+100 health. ACTIVE: blink 10 m forward"},
-	{"id":"v5","cat":"Vitality","tier":3,"name":"Colossus Heart","cost":3200,"effect":{"max_health_add":550.0,"regen_add":6.0},"blurb":"+550 health, +6 regen"},
-	{"id":"v6","cat":"Vitality","tier":3,"name":"Bulwark Weave","cost":3200,"effect":{"damage_reduction":0.20,"max_health_add":150.0},"blurb":"-20% damage taken, +150 health"},
-	# --- Spirit (violet) ---
-	{"id":"s1","cat":"Spirit","tier":1,"name":"Hexfocus","cost":800,"effect":{"spirit_pct":0.18},"blurb":"+18% ability power"},
-	{"id":"s2","cat":"Spirit","tier":1,"name":"Emberwell","cost":800,"effect":{"cdr":0.12},"blurb":"-12% ability cooldowns"},
-	{"id":"s3","cat":"Spirit","tier":2,"name":"Arcane Conduit","cost":1600,"effect":{"spirit_pct":0.32},"blurb":"+32% ability power"},
-	{"id":"s4","cat":"Spirit","tier":2,"name":"Disruptor Pulse","cost":1600,"effect":{"spirit_pct":0.10},"active":{"kind":"pulse","cd":22.0},"blurb":"+10% power. ACTIVE: 160 damage burst around you"},
-	{"id":"s5","cat":"Spirit","tier":3,"name":"Archon Lens","cost":3200,"effect":{"spirit_pct":0.60},"blurb":"+60% ability power"},
-	{"id":"s6","cat":"Spirit","tier":3,"name":"Timewound Coil","cost":3200,"effect":{"cdr":0.28,"spirit_lifesteal":0.15},"blurb":"-28% cooldowns, 15% spirit lifesteal"},
+	# --- Vigor (green) ---
+	{"id":"v1","cat":"Vigor","tier":1,"name":"Ironhide Plate","cost":800,"effect":{"max_health_add":180.0},"blurb":"+180 health"},
+	{"id":"v2","cat":"Vigor","tier":1,"name":"Mending Draught","cost":800,"effect":{"regen_add":2.0},"active":{"kind":"heal","cd":30.0},"blurb":"+2 regen. ACTIVE: heal 260 over 3 s"},
+	{"id":"v3","cat":"Vigor","tier":2,"name":"Striderunes","cost":1600,"effect":{"move_speed_add":1.0,"stamina_add":1},"blurb":"+1 m/s, +1 stamina"},
+	{"id":"v4","cat":"Vigor","tier":2,"name":"Blink Charm","cost":1600,"effect":{"max_health_add":100.0},"active":{"kind":"blink","cd":18.0},"blurb":"+100 health. ACTIVE: blink 10 m forward"},
+	{"id":"v5","cat":"Vigor","tier":3,"name":"Ironroot Heart","cost":3200,"effect":{"max_health_add":550.0,"regen_add":6.0},"blurb":"+550 health, +6 regen"},
+	{"id":"v6","cat":"Vigor","tier":3,"name":"Stoneweave Mantle","cost":3200,"effect":{"damage_reduction":0.20,"max_health_add":150.0},"blurb":"-20% damage taken, +150 health"},
+	# --- Arcana (violet) ---
+	{"id":"s1","cat":"Arcana","tier":1,"name":"Hexfocus","cost":800,"effect":{"arcane_pct":0.18},"blurb":"+18% ability power"},
+	{"id":"s2","cat":"Arcana","tier":1,"name":"Emberwell","cost":800,"effect":{"cdr":0.12},"blurb":"-12% ability cooldowns"},
+	{"id":"s3","cat":"Arcana","tier":2,"name":"Arcane Conduit","cost":1600,"effect":{"arcane_pct":0.32},"blurb":"+32% ability power"},
+	{"id":"s4","cat":"Arcana","tier":2,"name":"Disruptor Pulse","cost":1600,"effect":{"arcane_pct":0.10},"active":{"kind":"pulse","cd":22.0},"blurb":"+10% power. ACTIVE: 160 damage burst around you"},
+	{"id":"s5","cat":"Arcana","tier":3,"name":"Archon Lens","cost":3200,"effect":{"arcane_pct":0.60},"blurb":"+60% ability power"},
+	{"id":"s6","cat":"Arcana","tier":3,"name":"Timewound Coil","cost":3200,"effect":{"cdr":0.28,"arcane_lifesteal":0.15},"blurb":"-28% cooldowns, 15% arcane lifesteal"},
 ]
-const CATS := ["Weapon", "Vitality", "Spirit"]
+const CATS := ["Weapon", "Vigor", "Arcana"]
 const ACTIVE_KEYS := ["Z", "X", "V"]
 const MAX_ITEMS := 12
 
@@ -123,18 +123,18 @@ func item(id:String) -> Dictionary:
 func cat_color(cat:String) -> Color:
 	match cat:
 		"Weapon": return Color(0.95, 0.72, 0.30)
-		"Vitality": return Color(0.45, 0.85, 0.45)
+		"Vigor": return Color(0.45, 0.85, 0.45)
 		_: return Color(0.72, 0.5, 0.95)
 
-# ---------------- souls ----------------
-const SOUL_LASTHIT := 52      # securing a trooper orb
-const SOUL_PASSIVE := 20      # orb you didn't shoot
-const SOUL_JUNGLE := 70       # jungle creature orb
-const SOUL_HERO_KILL := 280
-const SOUL_GUARDIAN := 500
-const SOUL_WALKER := 800
-const SOUL_START := 600
-const SOUL_TRICKLE := 8        # souls/sec passive income
+# ---------------- shards ----------------
+const SHARD_LASTHIT := 52      # securing a grunt orb
+const SHARD_PASSIVE := 20      # orb you didn't shoot
+const SHARD_JUNGLE := 70       # jungle creature orb
+const SHARD_HERO_KILL := 280
+const SHARD_BULWARK := 500
+const SHARD_COLOSSUS := 800
+const SHARD_START := 600
+const SHARD_TRICKLE := 8        # shards/sec passive income
 
 # ---------------- input map (built in code so it is identical on every platform) ----------------
 const KEYMAP := {

@@ -3,7 +3,7 @@ class_name GameHUD
 # LANEBREAK — in-match HUD and shop.
 # Layout follows the hero-shooter-MOBA conventions studied in the reference footage (see FEEL.md):
 #  top-centre: match clock + team hero portraits + objective bar · top-left: kill feed
-#  bottom-left: stats column, Souls counter, item slots · left of centre: big slanted health + stamina
+#  bottom-left: stats column, Shards counter, item slots · left of centre: big slanted health + stamina
 #  bottom-centre: 4 round abilities with level pips + AP · centre: dot crosshair with ammo arc
 #  bottom-right: minimap. All drawn in code (no external UI art).
 
@@ -181,7 +181,7 @@ class Minimap extends Control:
 		var tree = hud.get_tree()
 		for t in tree.get_nodes_in_group("tower"):
 			if is_instance_valid(t) and t.alive:
-				var sz := 9.0 if t.kind == "Patron" else 6.0
+				var sz := 9.0 if t.kind == "Keystone" else 6.0
 				var pp := _w2m(t.global_position)
 				draw_rect(Rect2(pp - Vector2(sz, sz) * 0.5, Vector2(sz, sz)), Data.team_color(t.team))
 		for c in tree.get_nodes_in_group("creep"):
@@ -273,11 +273,11 @@ func _build() -> void:
 	h.toast.offset_left = -400; h.toast.offset_right = 400; h.toast.offset_top = 150; h.toast.offset_bottom = 180
 	h.toast.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 
-	# bottom-left: stats column + souls + item slots
+	# bottom-left: stats column + shards + item slots
 	var bl := Control.new(); bl.set_anchors_preset(Control.PRESET_BOTTOM_LEFT); bl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(bl)
 	h.stats = label(bl, "", 15, Color(0.85, 0.88, 0.92)); h.stats.position = Vector2(24, -430)
-	h.souls = label(bl, "", 30, TEAL); h.souls.position = Vector2(24, -170)
+	h.shards = label(bl, "", 30, TEAL); h.shards.position = Vector2(24, -170)
 	h.items = HBoxContainer.new(); h.items.position = Vector2(24, -122); h.items.add_theme_constant_override("separation", 6)
 	h.items.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	bl.add_child(h.items)
@@ -377,12 +377,12 @@ func update(delta: float) -> void:
 	h.hero.text = "%s · %s" % [k.name.to_upper(), k.gun_name]
 	var nxt := ""
 	if player.ap_earned < Data.AP_THRESHOLDS.size():
-		nxt = "◇ %d souls to next AP" % (Data.AP_THRESHOLDS[player.ap_earned] - player.souls_earned)
+		nxt = "◇ %d shards to next AP" % (Data.AP_THRESHOLDS[player.ap_earned] - player.shards_earned)
 	h.apl.text = nxt
-	h.souls.text = "◆ %s SOULS" % _fmt(player.souls)
+	h.shards.text = "◆ %s SHARDS" % _fmt(player.shards)
 	var spd: float = player.move_speed + (player.OOC_SPRINT_ADD if player.sprinting else 0.0)
-	h.stats.text = "⚔  %d  dmg/shot\n➶  %.1f  shots/s\n✦  +%d%%  spirit\n⌛  -%d%%  cooldowns\n➤  %.1f  m/s%s\n♥  +%.1f/s  regen" % [
-		int(player.gun_damage), player.gun_fire_rate, int((player.spirit - 1.0) * 100), int(player.cdr * 100), spd,
+	h.stats.text = "⚔  %d  dmg/shot\n➶  %.1f  shots/s\n✦  +%d%%  arcane\n⌛  -%d%%  cooldowns\n➤  %.1f  m/s%s\n♥  +%.1f/s  regen" % [
+		int(player.gun_damage), player.gun_fire_rate, int((player.arcane - 1.0) * 100), int(player.cdr * 100), spd,
 		"  (sprint)" if player.sprinting else "", player.regen]
 	for i in 4:
 		var a = h.abil[i]
@@ -400,8 +400,8 @@ func update(delta: float) -> void:
 	var obj = main.front_objective(Data.RED, lane)
 	if obj and is_instance_valid(obj):
 		var st := ""
-		if obj.locked(): st = "  · INVULNERABLE (destroy a Walker)"
-		elif obj._protected_from_hero(): st = "  · SHIELDED (push in with troopers)"
+		if obj.locked(): st = "  · INVULNERABLE (destroy a Colossus)"
+		elif obj._protected_from_hero(): st = "  · SHIELDED (push in with grunts)"
 		h.obj_name.text = "ENEMY %s — %s LANE%s" % [obj.kind.to_upper(), Data.LANE_NAMES[lane].to_upper(), st]
 		h.obj_bar.value = obj.hp / obj.max_hp
 	var lanes := []
@@ -424,7 +424,7 @@ func open_shop() -> void:
 	var head := HBoxContainer.new(); v.add_child(head)
 	label(head, "SHOP", 40, Color(0.9, 0.95, 1.0))
 	var sp := Control.new(); sp.custom_minimum_size.x = 40; head.add_child(sp)
-	label(head, "◆ %s souls     ◇ %d AP     items %d/%d (actives %d/3)" % [_fmt(player.souls), player.ap, player.items_owned.size(), Data.MAX_ITEMS, player.actives().size()], 22, TEAL)
+	label(head, "◆ %s shards     ◇ %d AP     items %d/%d (actives %d/3)" % [_fmt(player.shards), player.ap, player.items_owned.size(), Data.MAX_ITEMS, player.actives().size()], 22, TEAL)
 	var cols := HBoxContainer.new(); cols.add_theme_constant_override("separation", 18); v.add_child(cols)
 	for cat in Data.CATS:
 		var cv := VBoxContainer.new(); cv.add_theme_constant_override("separation", 8); cols.add_child(cv)
@@ -437,7 +437,7 @@ func open_shop() -> void:
 	# upgrades
 	var uv := VBoxContainer.new(); uv.add_theme_constant_override("separation", 8); cols.add_child(uv)
 	label(uv, "ABILITIES", 22, GOLD)
-	label(uv, "Spend AP (1 / 2 / 5). Earned from total souls.", 14, Color(0.7, 0.72, 0.78))
+	label(uv, "Spend AP (1 / 2 / 5). Earned from total shards.", 14, Color(0.7, 0.72, 0.78))
 	var kit := Data.hero(player.hero_id)
 	for i in 4:
 		var ab = kit.abilities[i]
@@ -476,7 +476,7 @@ func _card(it: Dictionary) -> Control:
 			player.sell_item(it); refresh_items(); open_shop())
 	else:
 		b.text = "◆ %d" % it.cost
-		b.disabled = player.souls < it.cost or player.items_owned.size() >= Data.MAX_ITEMS or (it.has("active") and player.actives().size() >= 3)
+		b.disabled = player.shards < it.cost or player.items_owned.size() >= Data.MAX_ITEMS or (it.has("active") and player.actives().size() >= 3)
 		b.pressed.connect(func():
 			if player.buy_item(it):
 				refresh_items(); open_shop())

@@ -1,6 +1,6 @@
 extends Node3D
 # LANEBREAK — game manager: builds the two-lane map, runs the match loop (waves, jungle, objectives,
-# Patron), hero select, HUD/shop/pause, kill feed, demo autopilot (--demo) and self-test (--selftest).
+# Keystone), hero select, HUD/shop/pause, kill feed, demo autopilot (--demo) and self-test (--selftest).
 
 enum S { MENU, PLAY, PAUSE, SHOP, OVER }
 var state: int = S.MENU
@@ -20,7 +20,7 @@ var team_kills := [0, 0]
 var secured := 0
 var creep_kills := 0
 var towers := {}          # "team:kind:lane" -> Tower
-var patrons := {}         # team -> Tower
+var keystones := {}         # team -> Tower
 var _camp_respawn := {}   # camp index -> seconds left
 var picked_hero := "vess"
 
@@ -150,7 +150,7 @@ func _build_world() -> void:
 	for t in [Data.BLUE, Data.RED]:
 		var bz := Data.base_z(t)
 		_slab(Vector3(0, 0.02, bz), Vector3(40, 0.06, 12), _mat("cobblestone_05", Color(0.95, 0.92, 0.86), 0.3), false)
-		_platform(Vector3(0, 0, Data.PATRON_Z * (1 if t == Data.BLUE else -1)), Data.team_color(t))
+		_platform(Vector3(0, 0, Data.KEYSTONE_Z * (1 if t == Data.BLUE else -1)), Data.team_color(t))
 	# outer walls (blocks) and inner blocks between lanes (jungle streets)
 	for z in range(-48, 50, 12):
 		_building(Vector3(-27, 0, z), randf_range(7, 15))
@@ -175,14 +175,14 @@ func _build_world() -> void:
 		ring.position = c + Vector3(0, 0.04, 0)
 		add_child(ring)
 
-	# objectives: Guardian + Walker per team per lane, Patron per base
+	# objectives: Bulwark + Colossus per team per lane, Keystone per base
 	for t in [Data.BLUE, Data.RED]:
 		var sgn := 1.0 if t == Data.BLUE else -1.0
 		for l in Data.LANES.size():
 			var lx: float = Data.LANES[l]
-			towers["%d:Guardian:%d" % [t, l]] = _make_tower(t, "Guardian", l, Vector3(lx + 4.5, 0, Data.GUARDIAN_Z * sgn))
-			towers["%d:Walker:%d" % [t, l]] = _make_tower(t, "Walker", l, Vector3(lx - 4.5, 0, Data.WALKER_Z * sgn))
-		patrons[t] = _make_tower(t, "Patron", -1, Vector3(0, 0, Data.PATRON_Z * sgn))
+			towers["%d:Bulwark:%d" % [t, l]] = _make_tower(t, "Bulwark", l, Vector3(lx + 4.5, 0, Data.BULWARK_Z * sgn))
+			towers["%d:Colossus:%d" % [t, l]] = _make_tower(t, "Colossus", l, Vector3(lx - 4.5, 0, Data.COLOSSUS_Z * sgn))
+		keystones[t] = _make_tower(t, "Keystone", -1, Vector3(0, 0, Data.KEYSTONE_Z * sgn))
 
 	# heroes
 	player = Hero.new()
@@ -190,7 +190,7 @@ func _build_world() -> void:
 	player.hero_id = picked_hero
 	add_child(player)
 	player.global_position = spawn_point(Data.BLUE, 0)
-	player.souls_changed.connect(func(_v): pass)
+	player.shards_changed.connect(func(_v): pass)
 	player.died.connect(_on_player_died)
 	player.ap_gained.connect(func(n): _toast("+%d Ability Point%s — Alt+1-4 or the shop to upgrade" % [n, "s" if n > 1 else ""]))
 	_spawn_bots()
@@ -322,16 +322,16 @@ func player_lane() -> int:
 	return 0 if player.global_position.x < 0 else 1
 
 func front_objective(team: int, lane: int):
-	for k in ["Guardian", "Walker"]:
+	for k in ["Bulwark", "Colossus"]:
 		var t = towers.get("%d:%s:%d" % [team, k, lane])
 		if t and is_instance_valid(t) and t.alive:
 			return t
-	var p = patrons.get(team)
+	var p = keystones.get(team)
 	return p if p and is_instance_valid(p) and p.alive else null
 
-func patron_locked(team: int) -> bool:
+func keystone_locked(team: int) -> bool:
 	for l in Data.LANES.size():
-		var w = towers.get("%d:Walker:%d" % [team, l])
+		var w = towers.get("%d:Colossus:%d" % [team, l])
 		if w == null or not is_instance_valid(w) or not w.alive:
 			return false
 	return true
@@ -346,7 +346,7 @@ func _start_match() -> void:
 	get_tree().paused = false
 	if menu: menu.visible = false
 	hud.visible = true
-	player.add_souls(Data.SOUL_START)
+	player.add_shards(Data.SHARD_START)
 	hud.refresh_items()
 	Audio.play_music(true)
 	if demo:
@@ -354,7 +354,7 @@ func _start_match() -> void:
 		Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 	else:
 		Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
-	_toast("Push your lane. Last-hit Souls orbs. Break a Walker to expose the enemy PATRON.")
+	_toast("Push your lane. Last-hit grunts and shoot the shard orbs. Break a Colossus to expose the enemy KEYSTONE.")
 
 func _process(delta: float) -> void:
 	if state == S.PLAY or state == S.OVER:
@@ -376,7 +376,7 @@ func _physics_process(delta: float) -> void:
 	if trickle_t >= 1.0:
 		trickle_t -= 1.0
 		if player.alive:
-			player.add_souls(Data.SOUL_TRICKLE)
+			player.add_shards(Data.SHARD_TRICKLE)
 	for k in _camp_respawn.keys():
 		_camp_respawn[k] -= delta
 		if _camp_respawn[k] <= 0.0:
@@ -403,9 +403,9 @@ func _spawn_wave(team: int, lane: int) -> void:
 	r.global_position = Vector3(lx + randf_range(-1.5, 1.5), 0, from_z + dir.z * 2)
 
 # ---------------- rewards / events ----------------
-func award_souls(amount: int, lasthit: bool, pos: Vector3) -> void:
+func award_shards(amount: int, lasthit: bool, pos: Vector3) -> void:
 	if not player.alive: return
-	player.add_souls(amount)
+	player.add_shards(amount)
 	creep_kills += 1
 	if lasthit:
 		secured += 1
@@ -431,11 +431,11 @@ func on_hero_killed(victim, by_team: int) -> void:
 		team_kills[by_team] += 1
 	var killer = _nearest_hero_of(by_team, victim.global_position)
 	if killer: killer.kills += 1
-	var kname := _hero_label(killer) if killer else ("Troopers" if by_team != Data.NEUTRAL else "Jungle")
+	var kname := _hero_label(killer) if killer else ("Grunts" if by_team != Data.NEUTRAL else "Jungle")
 	hud.feed("%s  ✖  %s" % [kname, _hero_label(victim)], Data.team_color(by_team) if by_team != Data.NEUTRAL else Color(0.9, 0.85, 0.6))
 	if by_team == Data.BLUE and victim.team == Data.RED and player.alive:
-		player.add_souls(Data.SOUL_HERO_KILL)
-		_floating_text(victim.global_position + Vector3(0, 2, 0), "HERO KILL +%d" % Data.SOUL_HERO_KILL, Color(1, 0.85, 0.3))
+		player.add_shards(Data.SHARD_HERO_KILL)
+		_floating_text(victim.global_position + Vector3(0, 2, 0), "HERO KILL +%d" % Data.SHARD_HERO_KILL, Color(1, 0.85, 0.3))
 
 func _nearest_hero_of(team: int, pos: Vector3):
 	var best = null; var bd := 40.0
@@ -448,13 +448,13 @@ func _nearest_hero_of(team: int, pos: Vector3):
 func on_tower_down(tw: Tower, by_team: int) -> void:
 	var lane_txt := "" if tw.lane < 0 else " (%s lane)" % Data.LANE_NAMES[tw.lane]
 	hud.feed("%s %s destroyed%s" % [Data.team_name(tw.team), tw.kind, lane_txt], Data.team_color(by_team))
-	if tw.team == Data.RED and by_team == Data.BLUE and tw.kind != "Patron":
-		var reward := Data.SOUL_WALKER if tw.kind == "Walker" else Data.SOUL_GUARDIAN
-		player.add_souls(reward)
-		_toast("Enemy %s down! +%d Souls" % [tw.kind, reward])
-	if tw.kind == "Walker":
-		_toast("%s PATRON is now vulnerable!" % ("Enemy" if tw.team == Data.RED else "Your"))
-	if tw.kind == "Patron":
+	if tw.team == Data.RED and by_team == Data.BLUE and tw.kind != "Keystone":
+		var reward := Data.SHARD_COLOSSUS if tw.kind == "Colossus" else Data.SHARD_BULWARK
+		player.add_shards(reward)
+		_toast("Enemy %s down! +%d Shards" % [tw.kind, reward])
+	if tw.kind == "Colossus":
+		_toast("%s KEYSTONE is now vulnerable!" % ("Enemy" if tw.team == Data.RED else "Your"))
+	if tw.kind == "Keystone":
 		_end(tw.team == Data.RED)
 
 func _on_player_died() -> void:
@@ -484,7 +484,10 @@ func _build_overlay() -> void:
 func hud_hitmark(crit := false) -> void:
 	if hud: hud.hitmark(crit)
 
+var toast_log: Array = []   # every toast this match (selftest scans it for banned words)
+
 func _toast(txt: String) -> void:
+	toast_log.append(txt)
 	if hud: hud.toast(txt)
 
 func _floating_text(world: Vector3, txt: String, col: Color) -> void:
@@ -619,7 +622,7 @@ func _show_result(win: bool) -> void:
 	v.alignment = BoxContainer.ALIGNMENT_CENTER; cl.add_child(v)
 	var t := GameHUD.label(v, "VICTORY" if win else "DEFEAT", 80, Color(0.5, 0.9, 0.6) if win else Color(1, 0.4, 0.4))
 	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	var st := GameHUD.label(v, "%d:%02d · Kills %d–%d · You %d/%d · Souls earned %d · Orbs secured %d" % [int(match_time) / 60, int(match_time) % 60, team_kills[0], team_kills[1], player.kills, player.deaths, player.souls_earned, secured], 18, Color(0.8, 0.8, 0.85))
+	var st := GameHUD.label(v, "%d:%02d · Kills %d–%d · You %d/%d · Shards earned %d · Orbs secured %d" % [int(match_time) / 60, int(match_time) % 60, team_kills[0], team_kills[1], player.kills, player.deaths, player.shards_earned, secured], 18, Color(0.8, 0.8, 0.85))
 	st.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 
 # ---------------- demo autopilot (clip recording + smoke test) ----------------
@@ -685,7 +688,7 @@ func _demo_step(delta: float) -> void:
 		demo_phase = 4; p.try_ability(1)
 	elif demo_t > 13 and demo_phase == 4:
 		demo_phase = 5
-		p.add_souls(3200)
+		p.add_shards(3200)
 		for id in ["w1", "v1", "s1"]:
 			p.buy_item(Data.item(id))
 		p.upgrade_ability(1); p.upgrade_ability(0)
@@ -702,7 +705,7 @@ func _demo_step(delta: float) -> void:
 	_last_log += delta
 	if _last_log > 2.0:
 		_last_log = 0.0
-		print("[demo] t=%.1f phase=%d souls=%d hp=%.0f ap=%d lvl=%s kills=%d pos=(%.1f,%.1f) heroes_alive=%d creeps=%d" % [demo_t, demo_phase, p.souls, p.hp, p.ap, str(p.ab_level), creep_kills, p.global_position.x, p.global_position.z, all_heroes().filter(func(x): return x.alive).size(), get_tree().get_nodes_in_group("creep").size()])
+		print("[demo] t=%.1f phase=%d shards=%d hp=%.0f ap=%d lvl=%s kills=%d pos=(%.1f,%.1f) heroes_alive=%d creeps=%d" % [demo_t, demo_phase, p.shards, p.hp, p.ap, str(p.ab_level), creep_kills, p.global_position.x, p.global_position.z, all_heroes().filter(func(x): return x.alive).size(), get_tree().get_nodes_in_group("creep").size()])
 
 func _nearest_enemy():
 	var best = null; var bd := 50.0
@@ -723,6 +726,29 @@ func _nearest_orb():
 	return best
 
 # ---------------- self-test (headless, prints PASS/FAIL) ----------------
+const BANNED_WORDS := "(?i)\\b(patron|walkers?|guardians?|souls?|vitality|spirit|troopers?|urn|shrines?)\\b"
+
+func _banned_words_on_screen() -> Array:
+	var re := RegEx.new()
+	re.compile(BANNED_WORDS)
+	if re.search("the enemy Guardian") == null:
+		return ["regex broken"]
+	var texts: Array = toast_log.duplicate()
+	var stack: Array = [get_tree().root]
+	while not stack.is_empty():
+		var n: Node = stack.pop_back()
+		stack.append_array(n.get_children(true))
+		if n is Label or n is Button or n is RichTextLabel or n is LineEdit:
+			texts.append(n.text)
+	texts.append(var_to_str(Data.HEROES))
+	texts.append(var_to_str(Data.ITEMS))
+	texts.append(var_to_str(Data.CATS))
+	var hits: Array = []
+	for t in texts:
+		var m := re.search(str(t))
+		if m and not hits.has(m.get_string()):
+			hits.append(m.get_string())
+	return hits
 func _check(name: String, ok: bool, results: Array) -> void:
 	results.append(ok)
 	print("[selftest] %s %s" % ["PASS" if ok else "FAIL", name])
@@ -744,17 +770,17 @@ func _run_selftest() -> void:
 	p.set_hero("vess")
 	await get_tree().physics_frame
 	# items
-	p.souls = 20000
+	p.shards = 20000
 	var d0 := p.gun_damage
 	_check("buy tier-3 weapon item raises gun damage", p.buy_item(Data.item("w5")) and p.gun_damage > d0 * 1.3, R)
 	var hp0 := p.max_hp
-	_check("buy vitality item raises max health", p.buy_item(Data.item("v1")) and p.max_hp > hp0, R)
+	_check("buy vigor item raises max health", p.buy_item(Data.item("v1")) and p.max_hp > hp0, R)
 	_check("buy active item + use it (Z)", p.buy_item(Data.item("v2")) and p.use_active(0), R)
 	_check("item cost tiers are 800/1600/3200", Data.ITEMS.all(func(it): return it.cost == [0, 800, 1600, 3200][it.tier]), R)
 	# ability points
-	p.add_souls(1000)
+	p.add_shards(1000)
 	var ap0 := p.ap
-	_check("earning souls grants ability points", ap0 >= 2, R)
+	_check("earning shards grants ability points", ap0 >= 2, R)
 	_check("spend AP to upgrade ability 1", p.upgrade_ability(0) and p.ab_level[0] == 1 and p.ap == ap0 - 1, R)
 	# movement: dash costs stamina
 	p.stamina = 3.0
@@ -766,27 +792,33 @@ func _run_selftest() -> void:
 	# jungle
 	var neutrals := get_tree().get_nodes_in_group("creep").filter(func(c): return c.neutral)
 	_check("jungle camps spawned (%d creatures)" % neutrals.size(), neutrals.size() == 4, R)
-	var souls0 := p.souls
+	var shards0 := p.shards
 	if neutrals.size() > 0:
 		neutrals[0].take_damage(9999, Data.BLUE, false, neutrals[0].global_position)
 		await get_tree().physics_frame
 		var orbs := get_tree().get_nodes_in_group("orb")
 		if orbs.size() > 0: orbs[0].secure(p)
-		_check("killing a jungle creature drops a %d-soul orb" % Data.SOUL_JUNGLE, p.souls - souls0 == Data.SOUL_JUNGLE, R)
-	# patron
-	var pr: Tower = patrons[Data.RED]
-	_check("enemy Patron locked while both Walkers stand", patron_locked(Data.RED), R)
+		_check("killing a jungle creature drops a %d-shard orb" % Data.SHARD_JUNGLE, p.shards - shards0 == Data.SHARD_JUNGLE, R)
+	# originality: no Valve-specific word in anything the player can read (PLAN.md ADDENDUM, eval 1 MUST)
+	hud.open_shop()
+	await get_tree().process_frame
+	var bad := _banned_words_on_screen()
+	hud.close_shop()
+	_check("no Valve-specific word in HUD/shop/menu/toasts/data%s" % ("" if bad.is_empty() else ": " + ", ".join(bad.slice(0, 4))), bad.is_empty(), R)
+	# keystone
+	var pr: Tower = keystones[Data.RED]
+	_check("enemy Keystone locked while both Colossi stand", keystone_locked(Data.RED), R)
 	var php := pr.hp
 	pr.take_damage(500, Data.BLUE, false, pr.global_position)
-	_check("locked Patron takes no damage", pr.hp == php, R)
-	var w: Tower = towers["%d:Walker:0" % Data.RED]
+	_check("locked Keystone takes no damage", pr.hp == php, R)
+	var w: Tower = towers["%d:Colossus:0" % Data.RED]
 	w.hp = 1.0
 	w.take_damage(10, Data.BLUE, false, w.global_position)
 	await get_tree().physics_frame
-	_check("Walker down unlocks the Patron", not patron_locked(Data.RED), R)
+	_check("Colossus down unlocks the Keystone", not keystone_locked(Data.RED), R)
 	pr.take_damage(pr.max_hp + 10, Data.BLUE, false, pr.global_position)
 	await get_tree().physics_frame
-	_check("destroying the Patron wins the match", state == S.OVER, R)
+	_check("destroying the Keystone wins the match", state == S.OVER, R)
 	_check("4 heroes in match (player + 3 bots)", all_heroes().size() == 4, R)
 	var passed := R.filter(func(x): return x).size()
 	print("[selftest] RESULT %d/%d passed" % [passed, R.size()])

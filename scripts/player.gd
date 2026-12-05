@@ -24,16 +24,16 @@ var gun_mag := 24
 var gun_reload := 1.6
 var gun_range := 60.0
 var gun_spread := 0.012
-var spirit := 1.0        # ability power multiplier
+var arcane := 1.0        # ability power multiplier
 var lifesteal := 0.0
-var spirit_lifesteal := 0.0
+var arcane_lifesteal := 0.0
 var cdr := 0.0
 var crit_mult := 1.6
 var dmg_reduction := 0.0
 var stamina_max := 3
 
-var souls := 0
-var souls_earned := 0
+var shards := 0
+var shards_earned := 0
 var ap := 0               # unspent ability points
 var ap_earned := 0
 var ab_level := [0, 0, 0, 0]
@@ -109,7 +109,7 @@ var want_jump := false
 var want_slide := false
 
 signal died
-signal souls_changed(v)
+signal shards_changed(v)
 signal stats_changed
 signal ap_gained(n)
 
@@ -414,7 +414,7 @@ func _try_fire() -> void:
 				var dmg := gun_damage * (crit_mult if crit else 1.0)
 				col.take_damage(dmg, team, crit, hit.position)
 				if _capacitor_t > 0.0:
-					var bonus := 22.0 * spirit * ab_power(2)
+					var bonus := 22.0 * arcane * ab_power(2)
 					col.take_damage(bonus, team, false, hit.position)
 					_spark(hit.position)
 				if lifesteal > 0.0:
@@ -479,7 +479,7 @@ func upgrade_ability(i: int) -> bool:
 
 func _check_ap() -> void:
 	var got := 0
-	while ap_earned < Data.AP_THRESHOLDS.size() and souls_earned >= Data.AP_THRESHOLDS[ap_earned]:
+	while ap_earned < Data.AP_THRESHOLDS.size() and shards_earned >= Data.AP_THRESHOLDS[ap_earned]:
 		ap_earned += 1
 		ap += 1
 		got += 1
@@ -528,9 +528,9 @@ func enemies_near(p: Vector3, r: float) -> Array:
 			out.append(u)
 	return out
 
-func spirit_hit(u, amount: float, crit := false) -> void:
+func arcane_hit(u, amount: float, crit := false) -> void:
 	u.take_damage(amount, team, crit, u.global_position + Vector3(0, 1, 0))
-	if spirit_lifesteal > 0.0: heal(amount * spirit_lifesteal)
+	if arcane_lifesteal > 0.0: heal(amount * arcane_lifesteal)
 
 # --- Vess ---
 func _ab_dash() -> void:
@@ -545,7 +545,7 @@ func _ab_dash() -> void:
 	for k in 5:
 		var pos := global_position + fwd * (2.0 + k * 2.0) * far
 		get_tree().create_timer(k * 0.05).timeout.connect(func():
-			_spawn_fire_patch(pos, 2.2, 22.0 * spirit * ab_power(0), life))
+			_spawn_fire_patch(pos, 2.2, 22.0 * arcane * ab_power(0), life))
 
 func _ab_bloom() -> void:
 	Audio.play("ability", -5.0, 0.9)
@@ -555,17 +555,17 @@ func _ab_bloom() -> void:
 	var from := muzzle.global_position
 	proj.setup(from, (tgt - from).normalized(), team, 0.0, 34.0, Color(1.0,0.5,0.2), true)
 	var r := 3.4 * (1.6 if ab_level[1] >= 3 else 1.0)
-	var dmg := 90.0 * spirit * ab_power(1)
+	var dmg := 90.0 * arcane * ab_power(1)
 	proj.on_impact = func(pos):
 		for u in enemies_near(pos, r):
-			spirit_hit(u, dmg, true)
+			arcane_hit(u, dmg, true)
 		_spawn_fire_patch(pos, r, dmg * 0.25, 2.0)   # burn: 25% of the burst per second for 2 s
 		Juice.shake(0.1)
 		Audio.play("ult", -10.0, 1.4)
 
 func _ab_ward() -> void:
 	Audio.play("ability", -6.0, 1.2)
-	var s := 220.0 * spirit * ab_power(2)
+	var s := 220.0 * arcane * ab_power(2)
 	shield += s
 	if ab_level[2] >= 3: heal(s * 0.4)
 	_speed_buff = 1.4
@@ -578,10 +578,10 @@ func _ab_ult() -> void:
 	Juice.shake(0.7)
 	Juice.flash(Color(1.0,0.55,0.2), 0.5)
 	Juice.hitstop(0.08)
-	var dmg := 260.0 * spirit * ab_power(3)
+	var dmg := 260.0 * arcane * ab_power(3)
 	if ab_level[3] >= 3: _spawn_fire_patch(global_position, 7.5, dmg * 0.2, 4.0)
 	for u in enemies_near(global_position, 8.0):
-		spirit_hit(u, dmg, true)
+		arcane_hit(u, dmg, true)
 		if u is CharacterBody3D:
 			var away = (u.global_position - global_position).normalized()
 			u.velocity += away * 14.0 + Vector3.UP * 5.0
@@ -603,12 +603,12 @@ func _ab_arcstep() -> void:
 	velocity = Vector3(fwd.x, 0.15, fwd.z) * 6.0
 	Juice.flash(Color(0.5, 0.9, 1.0), 0.15)
 	for u in enemies_near(global_position, 4.0):
-		spirit_hit(u, 70.0 * spirit * ab_power(0))
+		arcane_hit(u, 70.0 * arcane * ab_power(0))
 
 func _ab_chain() -> void:
 	Audio.play("zap", -4.0, 1.2)
 	var jumps := 7 if ab_level[1] >= 3 else 4
-	var dmg := 85.0 * spirit * ab_power(1)
+	var dmg := 85.0 * arcane * ab_power(1)
 	var origin := cam.global_position
 	var hit := _ray(origin, origin - cam.global_basis.z * 50.0)
 	var first = null
@@ -630,7 +630,7 @@ func _ab_chain() -> void:
 	for k in jumps:
 		if cur == null: break
 		_zap_line(src, cur.global_position + Vector3(0, 1.0, 0))
-		spirit_hit(cur, dmg * pow(0.9, k))
+		arcane_hit(cur, dmg * pow(0.9, k))
 		done.append(cur)
 		src = cur.global_position + Vector3(0, 1.0, 0)
 		var nxt = null
@@ -651,7 +651,7 @@ func _ab_thunder() -> void:
 	Juice.flash(Color(0.6, 0.85, 1.0), 0.4)
 	var center := aim_point(60.0)
 	var r := 14.0 * (1.5 if ab_level[3] >= 3 else 1.0)
-	var dmg := 70.0 * spirit * ab_power(3)
+	var dmg := 70.0 * arcane * ab_power(3)
 	for k in 6:
 		get_tree().create_timer(0.6 + k * 0.35).timeout.connect(func():
 			if not is_instance_valid(self): return
@@ -659,7 +659,7 @@ func _ab_thunder() -> void:
 			Audio.play("zap", -6.0, randf_range(0.8, 1.1))
 			for u in enemies_near(center, r):
 				_zap_line(u.global_position + Vector3(0, 12, 0), u.global_position)
-				spirit_hit(u, dmg))
+				arcane_hit(u, dmg))
 
 func _zap_line(a: Vector3, b: Vector3) -> void:
 	var im := MeshInstance3D.new()
@@ -704,7 +704,7 @@ func use_active(slot: int) -> bool:
 	match it.active.kind:
 		"heal":
 			_heal_t = 3.0
-			Audio.play("soul", -6.0, 0.8)
+			Audio.play("shard", -6.0, 0.8)
 		"blink":
 			var fwd := -global_basis.z
 			var from := global_position + Vector3(0, 1, 0)
@@ -716,7 +716,7 @@ func use_active(slot: int) -> bool:
 			Juice.flash(Color(0.75, 0.55, 1.0), 0.2)
 			Audio.play("ult", -8.0, 1.6)
 			for u in enemies_near(global_position, 6.0):
-				spirit_hit(u, 160.0 * spirit)
+				arcane_hit(u, 160.0 * arcane)
 		"overclock":
 			_overclock_t = 5.0
 			Audio.play("upgrade", -8.0, 1.3)
@@ -749,11 +749,11 @@ func heal(a: float) -> void:
 	hp = min(max_hp, hp + a)
 	emit_signal("stats_changed")
 
-func add_souls(v: int) -> void:
-	souls += v
-	souls_earned += v
+func add_shards(v: int) -> void:
+	shards += v
+	shards_earned += v
 	_check_ap()
-	emit_signal("souls_changed", souls)
+	emit_signal("shards_changed", shards)
 
 func _die(from_team: int) -> void:
 	alive = false
@@ -787,9 +787,9 @@ func apply_items() -> void:
 	gun_range = h.gun_range
 	gun_spread = h.gun_spread
 	stamina_max = h.stamina
-	spirit = 1.0
+	arcane = 1.0
 	lifesteal = 0.0
-	spirit_lifesteal = 0.0
+	arcane_lifesteal = 0.0
 	cdr = 0.0
 	crit_mult = 1.6
 	dmg_reduction = 0.0
@@ -807,9 +807,9 @@ func apply_items() -> void:
 		if e.has("regen_add"): regen += e.regen_add
 		if e.has("move_speed_add"): move_speed += e.move_speed_add
 		if e.has("stamina_add"): stamina_max += int(e.stamina_add)
-		if e.has("spirit_pct"): spirit += e.spirit_pct
+		if e.has("arcane_pct"): arcane += e.arcane_pct
 		if e.has("lifesteal"): lifesteal += e.lifesteal
-		if e.has("spirit_lifesteal"): spirit_lifesteal += e.spirit_lifesteal
+		if e.has("arcane_lifesteal"): arcane_lifesteal += e.arcane_lifesteal
 		if e.has("cdr"): cdr += e.cdr
 		if e.has("crit_add"): crit_mult += e.crit_add
 		if e.has("damage_reduction"): dmg_reduction += e.damage_reduction
@@ -828,16 +828,16 @@ func owns(id: String) -> bool:
 	return false
 
 func buy_item(item: Dictionary) -> bool:
-	if souls < item.cost or owns(item.id) or items_owned.size() >= Data.MAX_ITEMS:
+	if shards < item.cost or owns(item.id) or items_owned.size() >= Data.MAX_ITEMS:
 		return false
 	if item.has("active") and actives().size() >= Data.ACTIVE_KEYS.size():
 		return false
-	souls -= item.cost
+	shards -= item.cost
 	items_owned.append(item)
 	apply_items()
 	ammo = min(ammo, gun_mag)
 	Audio.play("buy", -4.0, 1.0)
-	emit_signal("souls_changed", souls)
+	emit_signal("shards_changed", shards)
 	return true
 
 func sell_item(item: Dictionary) -> void:
@@ -845,9 +845,9 @@ func sell_item(item: Dictionary) -> void:
 	for i in items_owned.size():
 		if items_owned[i].id == item.id:
 			items_owned.remove_at(i); break
-	souls += int(item.cost * 0.5)
+	shards += int(item.cost * 0.5)
 	apply_items()
-	emit_signal("souls_changed", souls)
+	emit_signal("shards_changed", shards)
 
 var respawn_timer := 0.0
 func respawn_left() -> float:

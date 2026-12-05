@@ -1,5 +1,5 @@
 extends Node3D
-# LANEBREAK — generic projectile (ability bombs + ranged trooper/bot shots).
+# LANEBREAK — generic projectile (ability bombs + ranged grunt/bot shots).
 
 var vel := Vector3.ZERO
 var team := 0

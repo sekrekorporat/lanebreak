@@ -1,10 +1,10 @@
 extends Area3D
-# LANEBREAK — Soul Orb. Shoot it to SECURE full Souls (last-hit). If it expires you still get a smaller amount.
+# LANEBREAK — Shard Orb. Shoot it to SECURE full Shards (last-hit). If it expires you still get a smaller amount.
 
 const ORB := 4
 var _life := 4.0
-var amount_hit := Data.SOUL_LASTHIT
-var amount_passive := Data.SOUL_PASSIVE
+var amount_hit := Data.SHARD_LASTHIT
+var amount_passive := Data.SHARD_PASSIVE
 var _secured := false
 var _mesh: MeshInstance3D
 
@@ -49,7 +49,7 @@ func secure(hero) -> void:
 func _grant(amount: int, lasthit: bool) -> void:
 	_secured = true
 	var main = get_node_or_null("/root/Main")
-	if main and main.has_method("award_souls"):
-		main.award_souls(amount, lasthit, global_position)
-	Audio.play("soul", -6.0, 1.0 if lasthit else 0.7)
+	if main and main.has_method("award_shards"):
+		main.award_shards(amount, lasthit, global_position)
+	Audio.play("shard", -6.0, 1.0 if lasthit else 0.7)
 	queue_free()

@@ -1,7 +1,7 @@
 extends CharacterBody3D
 class_name BotHero
-# LANEBREAK — hero bot (ally or enemy). Plays one lane: pushes behind its troopers, fights heroes and
-# troopers, sieges objectives when they are open, retreats when low, respawns. Uses the same two kits
+# LANEBREAK — hero bot (ally or enemy). Plays one lane: pushes behind its grunts, fights heroes and
+# grunts, sieges objectives when they are open, retreats when low, respawns. Uses the same two kits
 # as the player (simplified) and scales up over time the way a player would by buying items.
 
 const WORLD := 1
@@ -28,7 +28,7 @@ var model: CharModel
 var hero_name := ""
 var kills := 0
 var deaths := 0
-var souls := 0
+var shards := 0
 var level_t := 0.0      # minutes alive in match, drives scaling
 var net_id := 0
 
@@ -160,7 +160,7 @@ func _physics_process(delta: float) -> void:
 	if model:
 		model.locomotion(Vector2(velocity.x, velocity.z).length(), is_on_floor(), false, speed + 1.0, firing)
 
-# where to stand in the lane: just behind our front troopers, never deep under a shielded objective
+# where to stand in the lane: just behind our front grunts, never deep under a shielded objective
 func _push_point() -> Vector3:
 	var fwd := -1.0 if team == Data.BLUE else 1.0      # BLUE pushes toward -Z
 	var front := home.z

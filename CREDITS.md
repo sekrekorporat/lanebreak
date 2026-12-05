@@ -6,13 +6,13 @@ No footage, audio, art or assets from any commercial game are included.
 ## Code, design, music
 - Game code, design, HUD and UI: written for this project (GDScript, Godot 4.7).
 - Music loop: generated procedurally by `tools/music.py` (numpy synth, original composition) → `assets/audio/music_loop.ogg`.
-- Most sound effects (shots, souls, reload, death, abilities) are synthesized at runtime in `scripts/audio.gd`.
+- Most sound effects (shots, shards, reload, death, abilities) are synthesized at runtime in `scripts/audio.gd`.
 
 ## Third-party assets (all free licences that allow redistribution)
 - **Universal Animation Library [Standard]** by Quaternius — https://quaternius.com/packs/universalanimationlibrary.html
   (https://quaternius.itch.io/universal-animation-library), licence **CC0 1.0**.
   Used: the mannequin model + clips (idle, jog, sprint, jump, pistol aim/shoot/reload, spell cast, punches, hits, death)
-  → `assets/models/UAL1_Standard.glb`. Heroes, troopers and bots are this mannequin, tinted in code.
+  → `assets/models/UAL1_Standard.glb`. Heroes, grunts and bots are this mannequin, tinted in code.
 - **Universal Animation Library 2 [Standard]** by Quaternius — https://quaternius.com/packs/universalanimationlibrary2.html
   (https://quaternius.itch.io/universal-animation-library-2), licence **CC0 1.0**.
   Used: slide, knockback, zombie walk/idle/scratch (jungle creatures) → `assets/models/UAL2_Standard.glb`.

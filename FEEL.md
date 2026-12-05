@@ -20,12 +20,12 @@ Nothing here is frame-counted yet. A ruler script (`tools/feel_ruler.gd`) is pla
 |---|---|---|
 | Crosshair | small centre dot with an ammo arc beside it and the ammo count under it | dot, ammo arc on the right, reload arc, count under it |
 | Hit feedback | hitmarker and damage numbers; crits are bigger and coloured | hitmarker, floating numbers, crit colour and sound |
-| Weak spot | head crits | crit above 1.45 m on heroes (1.0 m on troopers) |
+| Weak spot | head crits | crit above 1.45 m on heroes (1.0 m on grunts) |
 
 ## HUD zones (the zones are the same idea; the art and layout are our own)
 - **Top centre**: clock, team kills and hero portraits with K/D or respawn timer. The objective tracker sits under them.
-  - The reference has 6v6 portraits with souls; ours are 2v2.
-- **Bottom left**: stats column, souls total, item slots, then a **slanted health bar** with 100 hp ticks and a shield.
+  - The reference has 6v6 portraits with shards; ours are 2v2.
+- **Bottom left**: stats column, shards total, item slots, then a **slanted health bar** with 100 hp ticks and a shield.
 - **Bottom centre**: 4 round ability icons with key labels, cooldown sweeps, level pips and an AP count.
   - Alt+number upgrades an ability, as in the reference ("hold Alt to unlock").
 - **Bottom right**: minimap.

@@ -3,7 +3,7 @@
 ## Round 1 (DEVELOPER = job w4, 5 Dec 2026) → v1
 - State: master builds, selftest 16/16, release v1 (Linux + Windows x86_64, built not launched on ARM).
 - Next round should start with: PLAN.md round 2 (movement + camera ruler vs footage), and
-  * rename Valve-like objective words (Guardian/Walker/Patron, "Souls") to our own terms (PLAN.md hard rule);
+  * rename Valve-like objective words to our own terms (PLAN.md hard rule) — DONE in round 2;
   * gun hold pose (box gun points down-forward in Pistol_Idle; tune BoneAttachment rotation or use Pistol_Aim_* clips);
   * death cam (the camera stares at the floor while dead);
   * map dressing: tall plain walls read as a corridor; footage has open, lit streets with props.

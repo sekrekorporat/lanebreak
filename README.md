@@ -14,7 +14,7 @@ The heroes, names, map, items, art direction and code are original. Third-party 
   - **Sable, the Stormwright**: a lightning skirmisher with a heavy rifle.
     - `1` Arcstep, a short blink.
     - `2` Chain Spark, a bolt that jumps between targets.
-    - `3` Capacitor, which charges your gun for faster fire and bonus spirit damage.
+    - `3` Capacitor, which charges your gun for faster fire and bonus arcane damage.
     - `4` Thunderhead, a storm strike (ultimate).
 - **Movement**
   - Accel/decel running.
@@ -24,16 +24,16 @@ The heroes, names, map, items, art direction and code are original. Third-party 
   - **Double jump**, which costs stamina.
   - **Out-of-combat sprint**: after 4 s without fighting, moving forward speeds you up.
   - FOV kicks when you sprint and dash.
-- **Souls**: last-hit troopers to drop **Soul Orbs**, then shoot the orb to secure it. Souls pay for items, and earning them grants **Ability Points**.
+- **Shards**: last-hit grunts to drop **Shard Orbs**, then shoot the orb to secure it. Shards pay for items, and earning them grants **Ability Points**.
 - **Ability upgrades**: spend AP with `Alt+1..4` or in the shop. Each ability has 3 levels: +power, −25% cooldown, then a level-3 bonus.
-- **Shop** (`B`): 18 items in the **Weapon / Vitality / Spirit** categories, at tiers **800 / 1600 / 3200**.
+- **Shop** (`B`): 18 items in the **Weapon / Vigor / Arcana** categories, at tiers **800 / 1600 / 3200**.
   - Some items have **actives**, used with `Z` / `X` / `V`: Mend, Blink, Pulse and Overclock.
   - Selling refunds 50%.
 - **Map**: **2 lanes** (Left, Right) and **jungle camps** whose neutral creatures drop big orbs.
-  - Each lane has a **Guardian** and then a **Walker**. Both use the shield rule: they are immune to heroes unless your troopers are near.
-  - Behind them, each base has a **Patron**. It stays locked while both enemy Walkers stand. Destroy it to win.
+  - Each lane has a **Bulwark** and then a **Colossus**. Both use the shield rule: they are immune to heroes unless your grunts are near.
+  - Behind them, each base has a **Keystone**. It stays locked while both enemy Colossi stand. Destroy it to win.
 - **Bots** fill the other 3 slots: one ally and two enemies. They push their lane, last-hit, use their kits, retreat and siege, and they scale over time.
-- **HUD**: a slanted health bar with 100 hp ticks, a crosshair with an ammo arc and stamina pips, round ability icons with cooldown sweeps and level pips, souls and items, a minimap, the match clock with team kills and portraits, an objective tracker and a kill feed.
+- **HUD**: a slanted health bar with 100 hp ticks, a crosshair with an ammo arc and stamina pips, round ability icons with cooldown sweeps and level pips, shards and items, a minimap, the match clock with team kills and portraits, an objective tracker and a kill feed.
 - **Art and audio**: Quaternius CC0 animated mannequins, Poly Haven CC0 PBR textures, Kenney CC0 sound effects, and an original procedural music loop (`tools/music.py`). The mix has Music / SFX / UI buses with a limiter, and the pause menu has volume sliders.
 
 ## Controls

@@ -11,7 +11,7 @@ func _ready() -> void:
 	_streams["shoot"] = _make(0.09, Callable(self, "_v_shoot"))
 	_streams["hit"]   = _make(0.06, Callable(self, "_v_hit"))
 	_streams["crit"]  = _make(0.10, Callable(self, "_v_crit"))
-	_streams["soul"]  = _make(0.18, Callable(self, "_v_soul"))
+	_streams["shard"]  = _make(0.18, Callable(self, "_v_shard"))
 	_streams["ability"] = _make(0.28, Callable(self, "_v_ability"))
 	_streams["ult"]   = _make(0.65, Callable(self, "_v_ult"))
 	_streams["tower"] = _make(0.55, Callable(self, "_v_tower"))
@@ -22,8 +22,8 @@ func _ready() -> void:
 	_streams["slide"] = _streams["reload"]
 	_streams["zap"] = _streams["crit"]
 	_streams["shoot_heavy"] = _streams["shoot"]
-	_streams["buy"] = _streams["soul"]
-	_streams["upgrade"] = _streams["soul"]
+	_streams["buy"] = _streams["shard"]
+	_streams["upgrade"] = _streams["shard"]
 	# CC0 files override the synthesized versions where present
 	for n in ["hit","crit","shield","dash","tower","ult","zap","shoot_heavy","buy","upgrade","ui","slide","win","lose"]:
 		var path := "res://assets/audio/%s.ogg" % n
@@ -116,7 +116,7 @@ func _v_hit(t: float, dur: float) -> float:
 func _v_crit(t: float, dur: float) -> float:
 	return (sin(TAU * lerpf(900.0, 1500.0, t/dur) * t) * 0.6 + _noise()*0.4) * _env(t, dur, 0.001, 1.6)
 
-func _v_soul(t: float, dur: float) -> float:
+func _v_shard(t: float, dur: float) -> float:
 	return sin(TAU * lerpf(540.0, 1080.0, t/dur) * t) * _env(t, dur, 0.01, 1.0)
 
 func _v_ability(t: float, dur: float) -> float:

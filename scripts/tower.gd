@@ -1,14 +1,14 @@
 extends StaticBody3D
 class_name Tower
-# LANEBREAK — objectives: Guardian / Walker per lane, Patron at each base.
-# Guardian/Walker are shielded from heroes until allied troopers push in (or below 50% HP).
-# The Patron is invulnerable until one of its team's Walkers falls; destroying it wins.
+# LANEBREAK — objectives: Bulwark / Colossus per lane, Keystone at each base.
+# Bulwark/Colossus are shielded from heroes until allied grunts push in (or below 50% HP).
+# The Keystone is invulnerable until one of its team's Colossi falls; destroying it wins.
 
 const WORLD := 1
 const UNIT := 2
 
 var team := 0
-var kind := "Guardian"   # "Walker" / "Patron"
+var kind := "Bulwark"   # "Colossus" / "Keystone"
 var lane := 0
 var hp := 2200.0
 var max_hp := 1500.0
@@ -27,9 +27,9 @@ func setup(t: int, k: String, ln := 0) -> void:
 	team = t
 	kind = k
 	lane = ln
-	if k == "Patron":
+	if k == "Keystone":
 		max_hp = 6000.0; atk_dmg = 95.0; atk_range = 22.0; atk_cd = 0.9
-	elif k == "Walker":
+	elif k == "Colossus":
 		max_hp = 3400.0; atk_dmg = 70.0; atk_range = 20.0
 	else:
 		max_hp = 1500.0; atk_dmg = 48.0; atk_range = 18.0
@@ -43,7 +43,7 @@ func _ready() -> void:
 	var cs := CollisionShape3D.new()
 	var box := BoxShape3D.new()
 	var h := _height()
-	var w := 5.0 if kind == "Patron" else 2.6
+	var w := 5.0 if kind == "Keystone" else 2.6
 	box.size = Vector3(w, h, w)
 	cs.shape = box
 	cs.position.y = h/2.0
@@ -51,18 +51,18 @@ func _ready() -> void:
 	_build_visual(h)
 
 func _height() -> float:
-	return 10.0 if kind == "Patron" else (7.0 if kind == "Walker" else 5.0)
+	return 10.0 if kind == "Keystone" else (7.0 if kind == "Colossus" else 5.0)
 
 func locked() -> bool:
-	if kind != "Patron": return false
+	if kind != "Keystone": return false
 	var main = get_node_or_null("/root/Main")
-	return main != null and main.has_method("patron_locked") and main.patron_locked(team)
+	return main != null and main.has_method("keystone_locked") and main.keystone_locked(team)
 
 func _build_visual(h: float) -> void:
 	var base := MeshInstance3D.new()
-	var w := 5.0 if kind == "Patron" else 2.6
+	var w := 5.0 if kind == "Keystone" else 2.6
 	var bm: Mesh
-	if kind == "Patron":
+	if kind == "Keystone":
 		var cm := CylinderMesh.new(); cm.top_radius = 1.6; cm.bottom_radius = 3.0; cm.height = h; cm.radial_segments = 8
 		bm = cm
 	else:
@@ -84,7 +84,7 @@ func _build_visual(h: float) -> void:
 	add_child(base)
 	# the "eye" weak-point at top
 	_eye = MeshInstance3D.new()
-	var er := 1.6 if kind == "Patron" else 0.9
+	var er := 1.6 if kind == "Keystone" else 0.9
 	var sph := SphereMesh.new(); sph.radius = er; sph.height = er * 2.0
 	_eye.mesh = sph
 	_eye.position.y = h + 0.6
@@ -98,7 +98,7 @@ func _build_visual(h: float) -> void:
 	add_child(_eye)
 	# shield dome
 	_shield_mesh = MeshInstance3D.new()
-	var dr := 6.0 if kind == "Patron" else 2.8
+	var dr := 6.0 if kind == "Keystone" else 2.8
 	var dome := SphereMesh.new(); dome.radius = dr; dome.height = dr * 2.0
 	_shield_mesh.mesh = dome
 	_shield_mesh.position.y = h/2.0
@@ -135,7 +135,7 @@ func _build_visual(h: float) -> void:
 	add_child(_bar_fill)
 
 func _protected_from_hero() -> bool:
-	if kind == "Patron":
+	if kind == "Keystone":
 		return locked()
 	# exposed (weak-point open) once below 50% HP
 	if hp < max_hp * 0.5:

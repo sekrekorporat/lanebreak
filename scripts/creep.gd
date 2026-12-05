@@ -1,6 +1,6 @@
 extends CharacterBody3D
 class_name Creep
-# LANEBREAK — lane trooper (marches its lane, fights the nearest enemy, drops a Soul Orb)
+# LANEBREAK — lane grunt (marches its lane, fights the nearest enemy, drops a Shard Orb)
 # and jungle creature (team NEUTRAL: stays at its camp, only fights whoever hits it, leashes home).
 
 const WORLD := 1
@@ -107,7 +107,7 @@ func _physics_process(delta: float) -> void:
 		var dir := lane_dir
 		# steer back toward the lane centre
 		var lx := lane_x
-		# past the enemy Walkers: converge on the enemy Patron at the base centre
+		# past the enemy Colossi: converge on the enemy Keystone at the base centre
 		if (team == Data.BLUE and global_position.z < -40.0) or (team == Data.RED and global_position.z > 40.0):
 			lx = 0.0
 		dir.x += clampf((lx - global_position.x) * 0.08, -0.7, 0.7)
@@ -188,12 +188,12 @@ func take_damage(amount: float, from_team: int, crit := false, hit_pos := Vector
 func _die(from_team: int, last_hit: bool) -> void:
 	alive = false
 	Audio.play("hit", -10.0, 0.6)
-	# enemy creeps dying for the player's team drop a collectable Soul Orb
+	# enemy creeps dying for the player's team drop a collectable Shard Orb
 	if team == Data.RED or neutral:
-		var orb = preload("res://scripts/soul_orb.gd").new()
+		var orb = preload("res://scripts/shard_orb.gd").new()
 		if neutral:
-			orb.amount_hit = Data.SOUL_JUNGLE
-			orb.amount_passive = int(Data.SOUL_JUNGLE * 0.5)
+			orb.amount_hit = Data.SHARD_JUNGLE
+			orb.amount_passive = int(Data.SHARD_JUNGLE * 0.5)
 		get_tree().current_scene.add_child(orb)
 		orb.global_position = global_position + Vector3(0, 1.0, 0)
 	var main = get_node_or_null("/root/Main")
