@@ -119,11 +119,30 @@ func run(main: Node) -> int:
 	var vfov: float = p.cam.fov
 	_line("vertical FOV at rest", vfov, 60.0, 64.0, "deg", "[design] 62 deg vertical = 90 deg horizontal at 16:9")
 	var fr := framing(p)
-	_line("framing: hero centre x", fr.x, 0.33, 0.40, "W", "[frames] IGN/MikaelS/Mast grid")
-	_line("framing: head top y", fr.y, 0.42, 0.46, "H", "[frames] IGN/MikaelS/Mast grid")
+	# round 3 (spec MAIN 2g): targets from the rendered-view check (head top 0.44-0.52 H, centre 0.31-0.37 W,
+	# torso right edge >= 70 px left of the crosshair at 1280 = <= 0.445 W), level and at pitch -8 deg
+	_line("framing: hero centre x (level)", fr.x, 0.31, 0.37, "W", "[frames] IGN/MikaelS/Mast grid, spec 03 g")
+	_line("framing: head top y (level)", fr.y, 0.44, 0.52, "H", "[frames] IGN/MikaelS/Mast grid, spec 03 g")
 	_line("framing: hip y (bottom edge cuts hips)", fr.z, 0.95, 1.08, "H", "[frames] IGN/MikaelS/Mast grid")
+	_line("framing: torso right edge x (level)", torso_edge(p), 0.0, 0.445, "W", "[spec 03 g] >= 70 px left of the crosshair at 1280")
+	p.set_look(0.0, deg_to_rad(-8.0))
+	await _phys(30)
+	var fr8 := framing(p)
+	_line("framing: hero centre x (pitch -8)", fr8.x, 0.31, 0.37, "W", "[spec 03 g]")
+	_line("framing: head top y (pitch -8)", fr8.y, 0.44, 0.52, "H", "[spec 03 g]")
+	_line("framing: torso right edge x (pitch -8)", torso_edge(p), 0.0, 0.445, "W", "[spec 03 g]")
+	p.set_look(0.0, 0.0)
 	print("[ruler] RESULT %d/%d pass" % [lines.size() - fails, lines.size()])
 	return 0 if fails == 0 else 1
+
+# screen x (16:9 fraction) of the torso's right edge: chest height, 0.24 m right of the body centre
+func torso_edge(pl: Node) -> float:
+	var cam: Camera3D = pl.cam
+	var inv := cam.global_transform.affine_inverse()
+	var tv := tan(deg_to_rad(cam.fov) * 0.5)
+	var w: Vector3 = pl.global_position + Vector3(0, 1.35, 0) + cam.global_basis.x.normalized() * 0.24
+	var c: Vector3 = inv * w
+	return 0.5 + (c.x / -c.z) / (2.0 * tv * 16.0 / 9.0)
 
 # framing at level aim, 16:9: returns (hero centre x, head top y, hip y) as screen fractions
 func framing(pl: Node) -> Vector3:

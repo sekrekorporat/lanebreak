@@ -214,10 +214,10 @@ func build_hero(id: String, team_col: Color, mark_col: Color) -> void:
 	if L.hood: parts.append("Head_Hood")
 	_q_outfit("%soutfits/%s.gltf" % [QDIR, pre.trim_suffix("_")], parts, L)
 	# team mark: a glowing band on the right shoulder (ally #4FB3FF / enemy #FF6658); the overhead bar also carries it
-	var band := MeshInstance3D.new(); var bm := BoxMesh.new(); bm.size = Vector3(0.20, 0.035, 0.16)
+	var band := MeshInstance3D.new(); var bm := BoxMesh.new(); bm.size = Vector3(0.16, 0.03, 0.13)
 	band.mesh = bm
 	var mm := StandardMaterial3D.new(); mm.albedo_color = mark_col; mm.emission_enabled = true; mm.emission = mark_col
-	mm.emission_energy_multiplier = 1.1
+	mm.emission_energy_multiplier = 0.6
 	band.material_override = mm
 	_attach_rest("upperarm_r", band, Vector3(-0.03, 0.11, 0.0), Vector3(0, 0, 20))
 	var band2 := band.duplicate(); _attach_rest("upperarm_l", band2, Vector3(0.03, 0.11, 0.0), Vector3(0, 0, -20))
@@ -279,13 +279,17 @@ func _q_outfit(path: String, parts: Array, L: Dictionary) -> void:
 		m.get_parent().remove_child(m); m.owner = null
 		var tint: Color = L.coat
 		if hit in ["Legs", "Feet", "Arms_Bracer", "Belt"]: tint = L.dark
-		if hit == "Acc_Pauldron": tint = L.dark.lerp(L.coat, 0.35)
+		if hit == "Acc_Pauldron": tint = L.dark.lerp(L.coat, 0.2).darkened(0.2)
 		if hit == "Head_Hood": tint = L.coat.darkened(0.15)
 		for si in m.mesh.get_surface_count():
 			var src := m.get_active_material(si)
 			var sn := String(src.resource_name) if src else ""
 			if sn.contains("Regular"):
-				m.set_surface_override_material(si, none); continue   # bare-skin parts: the base body shows
+				# the outfit's bare-skin parts: an undershirt in the hero's dark colour (left see-through in the first
+				# look render, the base body's pale suit texture showed through as patches on the back)
+				var us := StandardMaterial3D.new(); us.albedo_color = L.dark.lightened(0.12); us.roughness = 0.9
+				us.grow = true; us.grow_amount = 0.012
+				m.set_surface_override_material(si, us); continue
 			if src is BaseMaterial3D:
 				var d := (src as BaseMaterial3D).duplicate() as BaseMaterial3D
 				d.albedo_color = tint.lightened(0.25)

@@ -86,8 +86,8 @@ var items_owned: Array = []
 var yaw := 0.0
 var pitch := -0.06
 const CAM_PIVOT_Y := 1.62
-const CAM_SHOULDER := 0.38      # round 2: closer over-the-shoulder framing from the reference frames (was 0.68)
-const CAM_UP := 0.12
+const CAM_SHOULDER := 0.50      # round 3 (spec MAIN 2g): torso edge >= 70 px left of the crosshair, hero centre 0.31-0.37 W (was 0.38)
+const CAM_UP := 0.20            # round 3: higher pivot puts the rendered head top at 0.44-0.52 H (was 0.12)
 var cam_dist := 1.30              # round 2 (was 2.45): head top ~0.44 H, bottom edge cuts the hips, hero centre ~0.37 W
 var fov_base := 62.0              # vertical FOV (≈ 90° horizontal at 16:9)
 var _cam_low := 0.0

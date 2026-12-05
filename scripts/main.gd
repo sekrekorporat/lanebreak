@@ -1141,7 +1141,7 @@ func _run_selftest() -> void:
 	await get_tree().physics_frame
 	await get_tree().physics_frame
 	var fr: Vector3 = load("res://tools/feel_ruler.gd").new().framing(p)
-	_check("camera framing: hero x %.2f W, head %.2f H, hips %.2f H" % [fr.x, fr.y, fr.z], fr.x > 0.33 and fr.x < 0.40 and fr.y > 0.42 and fr.y < 0.46 and fr.z > 0.95 and fr.z < 1.08, R)
+	_check("camera framing (round 3 targets x 0.31-0.37 W, head top 0.44-0.52 H): hero x %.2f W, head %.2f H, hips %.2f H" % [fr.x, fr.y, fr.z], fr.x >= 0.31 and fr.x <= 0.37 and fr.y >= 0.44 and fr.y <= 0.52 and fr.z > 0.95 and fr.z < 1.08, R)
 	# MAIN 0 (round 3): shop / pause / orbs through real input
 	await _selftest_ui(R)
 	await _selftest_orbs(R)
