@@ -1168,10 +1168,13 @@ func _run_selftest() -> void:
 	hud.close_shop()
 	_check("no Valve-specific word in HUD/shop/menu/toasts/data%s" % ("" if bad.is_empty() else ": " + ", ".join(bad.slice(0, 4))), bad.is_empty(), R)
 	# camera framing from the reference frames (round 2 ruler, tools/feel_ruler.gd)
+	p.model.measure = true
 	p.set_look(p.yaw, 0.0)
-	await get_tree().physics_frame
-	await get_tree().physics_frame
+	# 2 s so the idle clip and the aim pose settle after the shop/orb tests (at 0.5 s the Head bone still read the old pose)
+	for i in 120: await get_tree().physics_frame
 	var fr: Vector3 = load("res://tools/feel_ruler.gd").new().framing(p)
+	print("[selftest] info framing: cam local %s, head top %.2f m above the feet" % [str(p.cam.position), (p.model.head_top_w - p.global_position).y])
+	p.model.measure = false
 	_check("camera framing (round 3 targets x 0.31-0.37 W, head top 0.44-0.52 H): hero x %.2f W, head %.2f H, hips %.2f H" % [fr.x, fr.y, fr.z], fr.x >= 0.31 and fr.x <= 0.37 and fr.y >= 0.44 and fr.y <= 0.52 and fr.z > 0.95 and fr.z < 1.08, R)
 	# MAIN 0 (round 3): shop / pause / orbs through real input
 	await _selftest_ui(R)

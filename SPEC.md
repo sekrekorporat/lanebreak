@@ -40,7 +40,7 @@ Shot/clip mode only renders frames near capture times (fast under xvfb).
   guns (Vess 0.45 m / 10 parts, Sable 0.95 m / 11 parts). An upper-body SkeletonModifier3D holds the Pistol_Aim
   N/U/D pose by camera pitch × 0.6 and points the gun at the aim point (clamp 35°); dash / sprint-jump use the
   gun-down pose; reload samples Pistol_Reload by reload progress. Grunts: #3E6FA8 / #A8443E, 0.85× hero size.
-- Camera: shoulder 0.50 m, up 0.20 m (was 0.38 / 0.12); the camera rig no longer adds the body's yaw a second time.
+- Camera: shoulder 0.50 m, up 0.08 m (was 0.38 / 0.12); the camera rig no longer adds the body yaw a second time. The ruler measures the head top from the Head bone after the aim pose.
 - Gunplay: tracer streak 6 m at 180 m/s (`scripts/tracer.gd`), muzzle light 0.9 / 3 m for 0.05 s, recoil Vess 0.35°
   (±0.15° yaw, 8°/s recovery) / Sable 1.4° (6°/s), Vess bloom 0.8→2.4° over 10 shots (reset 0.35 s),
   `player.crosshair_gap_px` = 12 px per degree of bloom. Damage numbers body 24 px #E6E6E6, crit 40 px #FF5A3C,

@@ -195,6 +195,7 @@ var _hand_l := -1
 var measure := false              # selftest: record the rendered (post-modifier) wrist distance each frame
 var wrist_axis := 0.0
 var hand_r_local := Vector3.ZERO
+var head_top_w := Vector3.ZERO     # rendered head top (Head bone after the aim modifier + 0.24 m), ruler
 var reload_p := -1.0               # reload progress 0..1 (player sets it), -1 = not reloading
 var _reload_anim: Animation
 var _reload_tracks: Array = []
@@ -212,19 +213,27 @@ func build_hero(id: String, team_col: Color, mark_col: Color) -> void:
 	build(L.coat, L.dark, team_col, 1.0, false)
 	if skel == null: return
 	if mesh: mesh.visible = false
+	under_col = (L.dark as Color).lightened(0.08)
 	_q_body(L.female, L.hair, L.hair_col)
 	var pre := "Female_Ranger_" if L.female else "Male_Ranger_"
 	var parts := ["Body", "Legs", "Feet", "Arms_Bracer", "Acc_Pauldron", "Belt"]
 	if L.hood: parts.append("Head_Hood")
 	_q_outfit("%soutfits/%s.gltf" % [QDIR, pre.trim_suffix("_")], parts, L)
 	# team mark: a glowing band on the right shoulder (ally #4FB3FF / enemy #FF6658); the overhead bar also carries it
-	var band := MeshInstance3D.new(); var bm := BoxMesh.new(); bm.size = Vector3(0.16, 0.03, 0.13)
+	var band := MeshInstance3D.new(); var bm := TorusMesh.new(); bm.inner_radius = 0.066; bm.outer_radius = 0.084
+	bm.rings = 16; bm.ring_segments = 6
 	band.mesh = bm
-	var mm := StandardMaterial3D.new(); mm.albedo_color = mark_col; mm.emission_enabled = true; mm.emission = mark_col
-	mm.emission_energy_multiplier = 0.6
+	var mm := StandardMaterial3D.new(); mm.albedo_color = mark_col.darkened(0.25); mm.emission_enabled = true
+	mm.emission = mark_col; mm.emission_energy_multiplier = 0.45; mm.roughness = 0.5
 	band.material_override = mm
-	_attach_rest("upperarm_r", band, Vector3(-0.03, 0.11, 0.0), Vector3(0, 0, 20))
-	var band2 := band.duplicate(); _attach_rest("upperarm_l", band2, Vector3(0.03, 0.11, 0.0), Vector3(0, 0, -20))
+	# an armband around each upper arm (the bone runs along its local Y), not a loose slab on the shoulder
+	for bn in ["upperarm_r", "upperarm_l"]:
+		if skel.find_bone(bn) < 0: continue
+		var ba := BoneAttachment3D.new(); ba.bone_name = bn
+		skel.add_child(ba)
+		var bd: MeshInstance3D = band if bn == "upperarm_r" else band.duplicate()
+		bd.position = Vector3(0, 0.11, 0)     # bones run along their local +Y: the ring sits 11 cm down the arm
+		ba.add_child(bd)
 	_build_gun(id, L)
 	_setup_aim()
 
@@ -250,6 +259,7 @@ func _q_body(female: bool, hair: String, hair_col: Color) -> void:
 		m.get_parent().remove_child(m); m.owner = null
 		_tint_surfaces(m, Color(1, 1, 1), hair_col)
 		if m.skin:
+			_undershirt(m)
 			skel.add_child(m); m.transform = Transform3D.IDENTITY; m.skeleton = NodePath("..")
 		else:
 			_head_attach(m, head_bind * xf)
@@ -267,6 +277,41 @@ func _q_body(female: bool, hair: String, hair_col: Color) -> void:
 				else:
 					_head_attach(m, head_bind * xf2)
 			hq.free()
+
+# The muscular base body pokes through the Ranger tunic (pale skin patches on the back in look render 2), so below
+# the neck its skin becomes a dark undershirt (and gloves): a shader by model-space height, face/hair untouched.
+const UNDER_SHADER := """
+shader_type spatial;
+uniform sampler2D tex : source_color, filter_linear_mipmap;
+uniform vec4 under : source_color = vec4(0.12, 0.11, 0.1, 1.0);
+uniform float neck_y = 1.48;
+uniform bool has_tex = true;
+varying float my;
+void vertex() { my = VERTEX.y; }
+void fragment() {
+	vec3 c = has_tex ? texture(tex, UV).rgb : vec3(0.8, 0.65, 0.55);
+	float k = smoothstep(neck_y - 0.03, neck_y + 0.03, my);
+	ALBEDO = mix(under.rgb * (0.75 + 0.25 * c), c, k);
+	ROUGHNESS = mix(0.9, 0.6, k);
+}
+"""
+var under_col := Color(0.12, 0.11, 0.1)
+
+func _undershirt(m: MeshInstance3D) -> void:
+	var nb := skel.find_bone("neck_01")
+	var neck_y := (skel.get_bone_global_rest(nb).origin.y if nb >= 0 else 1.45) + 0.02
+	for si in m.mesh.get_surface_count():
+		var src := m.get_active_material(si)
+		var sn := String(src.resource_name) if src else ""
+		if sn.contains("Hair") or sn.contains("Eye"): continue
+		var sm := ShaderMaterial.new()
+		sm.shader = Shader.new(); sm.shader.code = UNDER_SHADER
+		var bt: Texture2D = (src as BaseMaterial3D).albedo_texture if src is BaseMaterial3D else null
+		sm.set_shader_parameter("has_tex", bt != null)
+		if bt: sm.set_shader_parameter("tex", bt)
+		sm.set_shader_parameter("under", under_col)
+		sm.set_shader_parameter("neck_y", neck_y)
+		m.set_surface_override_material(si, sm)
 
 func _q_outfit(path: String, parts: Array, L: Dictionary) -> void:
 	var q := _q_load(path)
@@ -465,6 +510,8 @@ func _apply_aim(delta: float) -> void:
 			wmax = maxf(wmax, (d - ax * d.dot(ax)).length())
 		wrist_axis = wmax * skel.global_basis.get_scale().x
 		hand_r_local = skel.get_bone_global_pose(_hand_r).origin * skel.global_basis.get_scale().x
+		var hb := skel.find_bone("Head")
+		if hb >= 0: head_top_w = skel.global_transform * skel.get_bone_global_pose(hb).origin + Vector3.UP * 0.24
 	# place the gun in the right hand; while aiming, point it at the aim point (clamped to 35 deg off the body forward)
 	if gun_holder and _hand_r >= 0:
 		var hand: Transform3D = skel.global_transform * skel.get_bone_global_pose(_hand_r)

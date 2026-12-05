@@ -114,6 +114,7 @@ func run(main: Node) -> int:
 	_line("slide distance (from run)", absf(p.global_position.z - sz0), 4.0, 9.0, "m", "[design] boost %.0f, friction %.0f" % [p.SLIDE_BOOST, p.SLIDE_FRICTION])
 	# --- camera ---
 	await _reset(start)
+	p.model.measure = true
 	p.set_look(0.0, 0.0)
 	await _phys(30)
 	var vfov: float = p.cam.fov
@@ -206,7 +207,12 @@ func framing(pl: Node) -> Vector3:
 		return Vector2(0.5 + (c.x / -c.z) / (2.0 * tv * 16.0 / 9.0), 0.5 - (c.y / -c.z) / (2.0 * tv))
 	var gp: Vector3 = p.global_position
 	var head_f: Vector2 = proj.call(Vector3(gp.x, top, gp.z))
+	# round 3: the clothed heroes lean into the aim pose, so the rendered head top is the Head bone after the aim
+	# modifier (+0.24 m), not the rest-pose mesh AABB (that read 0.47 H while look render 2 showed the hood at 0.55 H)
+	var ht: Vector3 = p.model.get("head_top_w") if p.model.get("head_top_w") != null else Vector3.ZERO
+	if ht != Vector3.ZERO:
+		head_f = proj.call(ht)
 	var hip_f: Vector2 = proj.call(Vector3(gp.x, feet + height * 0.53, gp.z))
 	var mid_f: Vector2 = proj.call(Vector3(gp.x, feet + height * 0.75, gp.z))
-	print("[ruler] info model height %.2f m, cam local %s, pitch %.2f, 16:9" % [height, str(cam.position), p.pitch])
+	print("[ruler] info model height %.2f m, cam local %s, pitch %.2f, 16:9, head top %.2f m above the feet" % [height, str(cam.position), p.pitch, (ht - gp).y])
 	return Vector3(mid_f.x, head_f.y, hip_f.y)
