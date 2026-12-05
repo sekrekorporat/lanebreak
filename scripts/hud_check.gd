@@ -59,7 +59,19 @@ static func run(hud) -> Array[String]:
 			var r1: Rect2 = boxes[keys[i]]; var r2: Rect2 = boxes[keys[j]]
 			if r1.intersects(r2):
 				fails.append("HUD overlap: %s %s x %s %s" % [keys[i], str(r1), keys[j], str(r2)])
-	# g. no process_mode set by the HUD itself (MAIN owns that, rule of spec 3)
+	# round 5 MAIN 3f: e. objective plate <= 630 x 69 (420 x 46 at 1280); f. toast on a dark plate >= 4.5:1;
+	# g. "BLOCKED" at most once per target per second; h. watermark reads Data.VERSION
+	var op: Control = h.obj_plate
+	if op.size.x > 630.0 + 0.5 or op.size.y > 69.0 + 0.5: fails.append("objective plate %s > 630x69" % str(op.size))
+	var tp = h.get("toast_plate")
+	if not (tp is PanelContainer): fails.append("toast has no plate")
+	var tc := contrast(GameHUD.TOAST_TEXT, plate_over(GameHUD.STAT_PLATE))
+	if tc < 4.5: fails.append("toast contrast %.2f < 4.5" % tc)
+	var jz := Vector3(-9999.0, 0.0, -9999.0)
+	var b1: bool = Juice.blocked_ok(jz); var b2: bool = Juice.blocked_ok(jz)
+	if not b1 or b2: fails.append("BLOCKED dedupe (%s, %s) != (true, false)" % [b1, b2])
+	if not ("v" + Data.VERSION) in str(h.watermark.text): fails.append("watermark '%s' lacks v%s" % [h.watermark.text, Data.VERSION])
+	# no process_mode set by the HUD itself (MAIN owns that, rule of spec 3)
 	return fails
 
 # Shop must fit the base canvas (round 3: wider cards once pushed the ABILITIES column off screen).

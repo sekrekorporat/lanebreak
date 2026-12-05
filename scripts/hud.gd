@@ -21,6 +21,7 @@ const TEAL := Color(0.35, 0.95, 0.85)
 const PANEL_BG := Color(0.06, 0.07, 0.10, 0.82)
 const GOLD := Color(1.0, 0.82, 0.4)
 # round 3 HUD parity (SIDE A 1); sizes are the spec's 1280x720 numbers x1.5 (the canvas base is 1920x1080)
+const TOAST_TEXT := Color(1, 0.95, 0.82)   # round 5 MAIN 3f: toast / respawn text on STAT_PLATE
 const STAT_PLATE := Color("0E1420B3")    # #0E1420 at 70 %
 const STAT_TEXT := Color("E8EEF5")
 const ABIL_BG := Color("1A1F2B")
@@ -182,9 +183,10 @@ class AbilityIcon extends Control:
 		var ab_name: String = k.abilities[idx].name
 		var cd: float = p.ab_cd[idx]
 		var ready: bool = cd <= 0.05
+		# round 5 MAIN 3f item 6 (Interface 2): SIDE A's player.ability_unlocked(i); never in --demo (fixed views)
 		var locked := false
-		var ul = p.get("ability_unlocked")
-		if ul is Array and idx < ul.size(): locked = not bool(ul[idx])
+		if p.has_method("ability_unlocked") and not bool(hud.main.get("demo")):
+			locked = not p.ability_unlocked(idx)
 		draw_circle(c, r + 2, Color(0, 0, 0, 0.55))
 		draw_circle(c, r, ABIL_BG)
 		var g := Color(1, 1, 1) if ready else Color(0.45, 0.45, 0.45)
@@ -202,9 +204,13 @@ class AbilityIcon extends Control:
 			var lc := c + Vector2(17, 17)
 			draw_arc(lc + Vector2(0, -6), 5.0, PI, TAU, 10, Color(1, 1, 1, 0.9), 2.0)
 			draw_rect(Rect2(lc + Vector2(-7, -6), Vector2(14, 11)), Color(1, 1, 1, 0.9))
-			var th = p.get("ability_unlock_at")
-			if th is Array and idx < th.size():
-				draw_string(ThemeDB.fallback_font, c + Vector2(-34, -10), str(th[idx]), HORIZONTAL_ALIGNMENT_CENTER, 68, 18, Color(1, 1, 1, 0.8))
+			var font := ThemeDB.fallback_font
+			var tc := Color(0.91, 0.93, 0.96)
+			draw_string_outline(font, c + Vector2(-34, -6), "unlocks", HORIZONTAL_ALIGNMENT_CENTER, 68, 13, 4, Color(0, 0, 0, 0.9))
+			draw_string(font, c + Vector2(-34, -6), "unlocks", HORIZONTAL_ALIGNMENT_CENTER, 68, 13, tc)
+			var at_txt := "at %d" % int(Data.UNLOCK_AT[idx])
+			draw_string_outline(font, c + Vector2(-34, 9), at_txt, HORIZONTAL_ALIGNMENT_CENTER, 68, 15, 4, Color(0, 0, 0, 0.9))
+			draw_string(font, c + Vector2(-34, 9), at_txt, HORIZONTAL_ALIGNMENT_CENTER, 68, 15, tc)
 		var ring := Color(1, 1, 1, 0.35) if ready else Color(1, 1, 1, 0.12)
 		if idx == 3 and ready and not locked: ring = Color(1, 0.6, 0.25)
 		draw_arc(c, r, 0, TAU, 40, ring, 2.0)
@@ -427,20 +433,21 @@ func _build() -> void:
 	h.clock.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	h.score_b = label(top, "0", 24, Data.team_color(Data.BLUE)); h.score_b.position = Vector2(-100, 12)
 	h.score_r = label(top, "0", 24, Data.team_color(Data.RED)); h.score_r.position = Vector2(80, 12)
-	h.lanes = label(top, "", 20, Color(0.8, 0.8, 0.85)); h.lanes.position = Vector2(-300, 154); h.lanes.custom_minimum_size.x = 600
+	h.lanes = label(top, "", 15, Color(0.8, 0.8, 0.85)); h.lanes.position = Vector2(-300, 112); h.lanes.custom_minimum_size.x = 600
 	h.lanes.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	var pr := Portraits.new(); pr.hud = self; pr.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	top.add_child(pr); h.portraits = pr
 	# objective readout on its own dark plate (eval 1: orange text on the bright sky was unreadable)
-	var oplate := Panel.new(); oplate.position = Vector2(-430, 72); oplate.size = Vector2(860, 114)   # round 3: covers the lane-status line; 860 wide so "… · SHIELDED (push in with grunts)" fits
+	# round 5 MAIN 3f item 3: 620 x 66 (413 x 44 at 1280; was 860 x 114 = 575 x 75), name 18 px + bar + lane line inside
+	var oplate := Panel.new(); oplate.position = Vector2(-310, 70); oplate.size = Vector2(620, 66)
 	var ops := StyleBoxFlat.new(); ops.bg_color = Color(0.03, 0.04, 0.06, 0.72); ops.set_corner_radius_all(6)
 	oplate.add_theme_stylebox_override("panel", ops); oplate.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	top.add_child(oplate); h.obj_plate = oplate
 	top.move_child(oplate, h.lanes.get_index())   # plate under the lane-status text (it was drawn over it)
-	h.obj_name = label(top, "", 22, Color(1, 0.82, 0.68)); h.obj_name.position = Vector2(-420, 78); h.obj_name.custom_minimum_size.x = 840
+	h.obj_name = label(top, "", 18, Color(1, 0.82, 0.68)); h.obj_name.position = Vector2(-300, 70); h.obj_name.custom_minimum_size.x = 600
 	h.obj_name.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	h.obj_bar = ProgressBar.new(); h.obj_bar.show_percentage = false; h.obj_bar.max_value = 1.0
-	h.obj_bar.position = Vector2(-200, 124); h.obj_bar.size = Vector2(400, 10)
+	h.obj_bar.position = Vector2(-200, 100); h.obj_bar.size = Vector2(400, 8)
 	var ob := StyleBoxFlat.new(); ob.bg_color = Color(0, 0, 0, 0.6)
 	var of := StyleBoxFlat.new(); of.bg_color = Data.team_color(Data.RED)
 	h.obj_bar.add_theme_stylebox_override("background", ob); h.obj_bar.add_theme_stylebox_override("fill", of)
@@ -454,10 +461,28 @@ func _build() -> void:
 	root.add_child(h.feed)
 
 	# toast (upper middle)
-	h.toast = label(root, "", 22, Color(1, 0.95, 0.8))
-	h.toast.set_anchors_preset(Control.PRESET_CENTER_TOP)
-	h.toast.offset_left = -400; h.toast.offset_right = 400; h.toast.offset_top = 196; h.toast.offset_bottom = 226
+	# round 5 MAIN 3f item 4: toasts (hints, "+1 Ability Point", objective news) on the same dark plate as the stats
+	var tcc := CenterContainer.new(); tcc.set_anchors_preset(Control.PRESET_TOP_WIDE)
+	tcc.offset_top = 150; tcc.offset_bottom = 196; tcc.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(tcc)
+	var tpc := PanelContainer.new(); tpc.add_theme_stylebox_override("panel", plate_style(STAT_PLATE, 12.0, 7))
+	tpc.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tcc.add_child(tpc)
+	h.toast = label(tpc, "", 22, TOAST_TEXT)
+	h.toast.add_theme_constant_override("outline_size", 0)
 	h.toast.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	h.toast_plate = tpc
+	tpc.visible = false
+	# round 5 MAIN 3f item 2: respawn countdown in the centre while dead
+	var rcc := CenterContainer.new(); rcc.set_anchors_preset(Control.PRESET_FULL_RECT); rcc.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(rcc)
+	var rpc := PanelContainer.new(); rpc.add_theme_stylebox_override("panel", plate_style(STAT_PLATE, 16.0, 9))
+	rpc.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	rcc.add_child(rpc)
+	h.respawn = label(rpc, "", 40, TOAST_TEXT)
+	h.respawn.add_theme_constant_override("outline_size", 0)
+	h.respawn_plate = rpc
+	rpc.visible = false
 
 	# bottom-left (round 3, SIDE A 1a/b): stats column on a #0E1420 70 % plate, shards on a plate,
 	# 2 x 6 item slots (51 px), key-hint line on a plate that fades out 20 s into the match.
@@ -511,7 +536,8 @@ func _build() -> void:
 	mm.size = Vector2(Minimap.W, Minimap.H); mm.custom_minimum_size = mm.size
 	br.add_child(mm); h.minimap = mm
 
-	var wm := label(root, "LANEBREAK v1.2", 14, Color(1, 1, 1, 0.35))
+	var wm := label(root, "LANEBREAK v%s" % Data.VERSION, 14, Color(1, 1, 1, 0.35))   # round 5 MAIN 3f item 1 (QA 4 bug 4: it said v1.2)
+	h.watermark = wm
 	wm.set_anchors_preset(Control.PRESET_TOP_RIGHT); wm.position = Vector2(-150, 6)
 
 var _hit_kill := false
@@ -523,12 +549,17 @@ func hitmark(crit: bool, kill := false) -> void:
 	_hit_kill = kill
 	Audio.play("crit" if crit else "hit", -12.0 if crit else -16.0, 1.3)
 
+var _toast_tw: Tween
 func toast(txt: String) -> void:
 	h.toast.text = txt
-	h.toast.modulate = Color(1, 1, 1, 1)
-	var tw := create_tween()
-	tw.tween_interval(3.0)
-	tw.tween_property(h.toast, "modulate:a", 0.0, 0.8)
+	var tp: Control = h.toast_plate
+	tp.visible = true
+	tp.modulate = Color(1, 1, 1, 1)
+	if _toast_tw and _toast_tw.is_valid(): _toast_tw.kill()
+	_toast_tw = create_tween()
+	_toast_tw.tween_interval(3.0)
+	_toast_tw.tween_property(tp, "modulate:a", 0.0, 0.8)
+	_toast_tw.tween_callback(func(): tp.visible = false)
 	# AUDIO 1 item 2: the "KEYSTONE is now vulnerable" sting
 	if "vulnerable" in txt:
 		Audio.play_ui("alert", -6.0)
@@ -611,6 +642,12 @@ func update(delta: float) -> void:
 	if _hitmark_t > 0.0: _hitmark_t -= delta
 	h.cross.queue_redraw(); h.hpbar.queue_redraw(); h.minimap.queue_redraw(); h.portraits.queue_redraw()
 	h.ammo.text = "%d" % player.ammo if player.reload_progress() < 0.0 else "···"
+	# round 5 MAIN 3f items 2 + 7 (QA 4 bug 7): no crosshair while dead; "Respawn in N" in the centre instead
+	h.cross.visible = player.alive
+	h.ammo.visible = player.alive
+	h.respawn_plate.visible = not player.alive
+	if not player.alive:
+		h.respawn.text = "Respawn in %d" % int(ceil(player.respawn_left()))
 	var mt: float = main.match_time
 	h.clock.text = "%d:%02d" % [int(mt) / 60, int(mt) % 60]
 	h.score_b.text = str(main.team_kills[0]); h.score_r.text = str(main.team_kills[1])
@@ -638,6 +675,10 @@ func update(delta: float) -> void:
 		var fails := HudCheck.run(self)
 		print("[hudcheck] ", "PASS" if fails.is_empty() else "FAIL " + " | ".join(fails))
 		print("[hudcheck] minimap ", h.minimap.last, " size ", h.minimap.size)
+		var k12 := 1280.0 / 1920.0
+		print("[hudcheck] objective plate %.0f x %.0f at 1280 (<= 420 x 46) · toast plate %s, contrast %.2f (>= 4.5) · BLOCKED once per target per 1.0 s · watermark '%s'" % [
+			h.obj_plate.size.x * k12, h.obj_plate.size.y * k12, "yes" if h.toast_plate is PanelContainer else "NO",
+			HudCheck.contrast(TOAST_TEXT, HudCheck.plate_over(STAT_PLATE)), h.watermark.text])
 	# key-hint line fades out 20 s into the match (match time, so it stops while paused)
 	var ha := clampf(1.0 - (mt - HINT_FADE_AT) / 1.5, 0.0, 1.0)
 	h.hint_plate.modulate.a = ha
@@ -647,8 +688,8 @@ func update(delta: float) -> void:
 	var obj = main.front_objective(Data.RED, lane)
 	if obj and is_instance_valid(obj):
 		var st := ""
-		if obj.locked(): st = "  · INVULNERABLE (destroy a Colossus)"
-		elif obj._protected_from_hero(): st = "  · SHIELDED (push in with grunts)"
+		if obj.locked(): st = "  · INVULNERABLE (break a Colossus)"
+		elif obj._protected_from_hero(): st = "  · SHIELDED (push with grunts)"
 		h.obj_name.text = "ENEMY %s — %s LANE%s" % [obj.kind.to_upper(), Data.LANE_NAMES[lane].to_upper(), st]
 		h.obj_bar.value = obj.hp / obj.max_hp
 	var lanes := []

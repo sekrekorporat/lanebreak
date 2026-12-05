@@ -24,6 +24,16 @@ func _process(delta: float) -> void:
 		if _hitstop_t <= 0.0:
 			Engine.time_scale = 1.0
 
+# round 5 MAIN 3f item 5 (QA 4: five "BLOCKED" stacked on one Bulwark in V7): at most one per target per second.
+# Keyed by the target's spot on a 2 m grid (towers report from a fixed point above themselves); game time.
+var _blocked := {}
+func blocked_ok(world_pos: Vector3) -> bool:
+	var key := Vector2i(int(floor(world_pos.x * 0.5)), int(floor(world_pos.z * 0.5)))
+	if _gt - float(_blocked.get(key, -99.0)) < 1.0:
+		return false
+	_blocked[key] = _gt
+	return true
+
 func register(c: Camera3D, o: CanvasLayer) -> void:
 	cam = c
 	overlay = o
@@ -67,6 +77,8 @@ func damage_number(world_pos: Vector3, amount: float, color := Color(1,1,1), cri
 	if not is_instance_valid(cam) or not is_instance_valid(overlay):
 		return
 	if cam.is_position_behind(world_pos):
+		return
+	if amount <= 0.0 and not blocked_ok(world_pos):
 		return
 	var lbl := Label.new()
 	lbl.text = str(int(round(amount))) if amount > 0.0 else "BLOCKED"
