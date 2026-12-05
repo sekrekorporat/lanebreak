@@ -147,14 +147,22 @@ func _apply_bus(bus: String) -> void:
 	AudioServer.set_bus_volume_db(i, BUS_DEFAULT.get(bus, 0.0) + linear_to_db(maxf(lin, 0.001)))
 	AudioServer.set_bus_mute(i, lin <= 0.001)
 
+# Automated runs (--selftest, --demo, --qa, --shots) neither read nor write the player's settings file, so a test
+# that clicks a slider cannot change the mix of the next demo capture.
+func _persist() -> bool:
+	for a in OS.get_cmdline_user_args():
+		if a == "--selftest" or a.begins_with("--demo") or a.begins_with("--qa") or a.begins_with("--shots"): return false
+	return true
+
 func _load_settings() -> void:
 	var cf := ConfigFile.new()
-	var ok := cf.load(SETTINGS) == OK
+	var ok := _persist() and cf.load(SETTINGS) == OK
 	for bus in BUS_DEFAULT:
 		_vol[bus] = clampf(float(cf.get_value("audio", bus, 1.0)) if ok else 1.0, 0.0, 1.0)
 		_apply_bus(bus)
 
 func save_settings() -> void:
+	if not _persist(): return
 	var cf := ConfigFile.new()
 	cf.load(SETTINGS)
 	for bus in _vol: cf.set_value("audio", bus, _vol[bus])
