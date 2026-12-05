@@ -319,6 +319,7 @@ func _shrink_under(m: MeshInstance3D) -> void:
 	var am := m.mesh as ArrayMesh
 	var sk := m.skin
 	if am == null or sk == null or shrink_amount <= 0.0: return
+	if DisplayServer.get_name() == "headless": return   # no picture there, and the dummy renderer rejects the arrays
 	var key := "%d:%.4f" % [am.get_instance_id(), shrink_amount]
 	if _shrunk.has(key):
 		m.mesh = _shrunk[key]; return
@@ -347,6 +348,10 @@ func _shrink_under(m: MeshInstance3D) -> void:
 					v[vi] -= n[vi] * shrink_amount * minf(s, 1.5); moved += 1
 			arr[Mesh.ARRAY_VERTEX] = v
 		out.add_surface_from_arrays(am.surface_get_primitive_type(si), arr, [], {}, fl)
+		if out.get_surface_count() != si + 1:
+			# the headless (dummy) renderer hands back arrays it will not take again: keep the source mesh there
+			_shrunk[key] = am
+			return
 		out.surface_set_material(si, am.surface_get_material(si))
 		out.surface_set_name(si, am.surface_get_name(si))
 	_shrunk[key] = out

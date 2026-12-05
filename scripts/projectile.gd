@@ -9,6 +9,8 @@ var damage := 0.0
 var _life := 4.0
 var color := Color(1,1,1)
 var on_impact: Callable = Callable()
+var trail := false        # round 5 (spec SIDE A 1b): Cinderbloom's lobbed ember leaves an ember trail (ability_fx dots)
+var _trail_k := 0
 var _mesh: MeshInstance3D
 var _started := false
 
@@ -51,6 +53,10 @@ func _physics_process(delta: float) -> void:
 		_impact(global_position)
 		return
 	vel.y -= gravity * delta
+	if trail:
+		_trail_k += 1
+		if _trail_k % 2 == 0:
+			preload("res://scripts/ability_fx.gd")._trail_dot(get_tree().current_scene, global_position, color)
 	var from := global_position
 	var to := from + vel * delta
 	var sp := get_world_3d().direct_space_state

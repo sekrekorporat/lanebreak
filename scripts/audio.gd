@@ -65,6 +65,11 @@ func _ready() -> void:
 	_streams["respawn"] = _make(0.55, Callable(self, "_v_respawn"))
 	_streams["alert"] = _make(0.70, Callable(self, "_v_alert"))
 	_streams["item_active"] = _make(0.32, Callable(self, "_v_item_active"))
+	# round 5 (spec SIDE A 1c, SOUND 4's AUDIO 2b item 2): one own-synth voice per ability, played by
+	# scripts/ability_fx.gd (2D for the player, 3D for bots). Synthesized here at load like the other voices, so no
+	# new files need an import step (a fresh clone runs without the editor's import pass).
+	for ab in AB_VOICES:
+		_streams["ab_" + ab] = _make(AB_VOICES[ab], Callable(self, "_v_ab_" + ab))
 	_streams["dash"] = _streams["ability"]
 	_streams["slide"] = _streams["reload"]
 	_streams["zap"] = _streams["crit"]
@@ -303,6 +308,13 @@ func play_at(name: String, pos: Vector3, vol_db := -6.0, pitch := 1.0) -> bool:
 	if _audiolog: _alog("3d", name)
 	return true
 
+# Kill confirm (spec SIDE A 1d): only when the player's own shot took a hero from alive to dead (player.gd).
+var kill_confirms := 0
+func kill_confirm() -> void:
+	kill_confirms += 1
+	if _audiolog: _alog("2d", "kill_confirm")
+	play("kill", -4.0)
+
 func _stream_for(name: String) -> AudioStream:
 	if name == "step" and _steps.size() > 0:
 		return _steps[randi() % _steps.size()]
@@ -371,8 +383,9 @@ func _observe_player(p, delta: float) -> void:
 				o.step_t = 0.2
 			if hp < o.hp - 0.5:
 				hurt(o.hp - hp)
-		if kills > o.kills:
-			play("kill", -4.0)
+		# round 5 (spec SIDE A 1d): the kill sound is no longer observed from p.kills (main.gd credits the nearest
+		# hero, so it also rang for kills the player never touched); player.gd calls kill_confirm() when its own shot
+		# was the last hit on a hero.
 	o.node_id = p.get_instance_id(); o.on_floor = on_floor; o.vy = vy; o.alive = alive; o.hp = hp; o.kills = kills
 	_obs["player"] = o
 
@@ -508,3 +521,71 @@ func _v_alert(t: float, dur: float) -> float:
 func _v_item_active(t: float, dur: float) -> float:
 	var f := lerpf(440.0, 660.0, t / dur)
 	return (sin(TAU * f * t) * 0.4 + sin(TAU * f * 1.25 * t) * 0.3 + _noise() * 0.15) * _env(t, dur, 0.01, 1.1)
+
+# ---------------- ability voices (round 5, own synth) ----------------
+const AB_VOICES := {"emberdash": 0.45, "cinderbloom": 0.5, "ashward": 0.6, "pyreclaim": 0.95, "arcstep": 0.36,
+	"chainspark": 0.42, "capacitor": 0.6, "thunderhead": 1.0}
+var _ph := 0.0
+var _ph2 := 0.0
+func _sweep(t: float, f: float, sr := float(SR)) -> float:
+	if t == 0.0: _ph = 0.0
+	_ph += TAU * f / sr
+	return sin(_ph)
+func _sweep2(t: float, f: float, sr := float(SR)) -> float:
+	if t == 0.0: _ph2 = 0.0
+	_ph2 += TAU * f / sr
+	return sin(_ph2)
+
+# Emberdash: a fiery whoosh (filtered noise swelling and falling) over a low thump.
+func _v_ab_emberdash(t: float, dur: float) -> float:
+	var k := lerpf(0.05, 0.5, sin(PI * clampf(t / dur, 0.0, 1.0)))
+	var wh := _lpn(k) * sin(PI * clampf(t / dur, 0.0, 1.0)) * 1.4
+	var th := _sweep(t, lerpf(140.0, 55.0, minf(t / 0.12, 1.0))) * _env(t, 0.16, 0.003, 2.0) if t < 0.16 else 0.0
+	return wh + th * 0.8 + _noise() * 0.08 * _env(t, dur, 0.01, 3.0)
+
+# Cinderbloom: a hollow launch "thoonk" (300 -> 110 Hz) with ember crackle.
+func _v_ab_cinderbloom(t: float, dur: float) -> float:
+	var f := lerpf(300.0, 110.0, minf(t / 0.18, 1.0))
+	var body := _sweep(t, f) * _env(t, dur, 0.004, 1.6)
+	var crk := (_noise() if fmod(t * 97.0, 1.0) < 0.18 else 0.0) * 0.35 * _env(t, dur, 0.02, 1.0)
+	return body * 0.9 + crk
+
+# Ashward: a shimmering shield chord (520/780/1040 Hz) with tremolo, swelling in.
+func _v_ab_ashward(t: float, dur: float) -> float:
+	var trem := 0.7 + 0.3 * sin(TAU * 11.0 * t)
+	var ch := sin(TAU * 520.0 * t) + 0.6 * sin(TAU * 780.0 * t) + 0.4 * sin(TAU * 1040.0 * t)
+	return ch * 0.35 * trem * _env(t, dur, 0.06, 1.2) + _lpn(0.2) * 0.3 * _env(t, dur, 0.02, 2.0)
+
+# Pyreclaim: an eruption (70 -> 38 Hz boom + noise burst + a roaring tail).
+func _v_ab_pyreclaim(t: float, dur: float) -> float:
+	var boom := _sweep(t, lerpf(70.0, 38.0, minf(t / 0.4, 1.0))) * _env(t, dur, 0.004, 1.3)
+	var burst := _noise() * _env(t, 0.25, 0.002, 2.5) if t < 0.25 else 0.0
+	var roar := _lpn(0.12) * 1.6 * _env(t, dur, 0.05, 0.9)
+	return boom * 0.9 + burst * 0.5 + roar
+
+# Arc Step: a blink zap (FM chirp 1800 -> 400 Hz) with a buzz.
+func _v_ab_arcstep(t: float, dur: float) -> float:
+	var f := lerpf(1800.0, 400.0, minf(t / dur, 1.0))
+	var fm := _sweep(t, f + 300.0 * sin(TAU * 90.0 * t))
+	var bz := (1.0 if fmod(t * 120.0, 1.0) < 0.5 else -1.0) * 0.25
+	return (fm * 0.7 + bz) * _env(t, dur, 0.002, 1.5)
+
+# Chain Spark: crackling electricity: a gated 220 Hz buzz + bright noise snaps.
+func _v_ab_chainspark(t: float, dur: float) -> float:
+	var gate := 1.0 if fmod(t * 37.0 + sin(t * 61.0), 1.0) < 0.55 else 0.15
+	var bz := (1.0 if fmod(t * 220.0, 1.0) < 0.5 else -1.0) * 0.4 * gate
+	var sn := _noise() * 0.5 * (1.0 if fmod(t * 53.0, 1.0) < 0.12 else 0.2)
+	return (bz + sn) * _env(t, dur, 0.002, 1.1)
+
+# Capacitor: a charge-up whine (200 -> 1200 Hz) with a buzz underneath.
+func _v_ab_capacitor(t: float, dur: float) -> float:
+	var f := lerpf(200.0, 1200.0, pow(minf(t / dur, 1.0), 0.7))
+	var wh := _sweep(t, f) * 0.6
+	var bz := _sweep2(t, 110.0) * 0.3 * (0.6 + 0.4 * sin(TAU * 30.0 * t))
+	return (wh + bz) * _env(t, dur, 0.03, 0.6)
+
+# Thunderhead: a thunder crack (bright noise burst) rolling into a low rumble.
+func _v_ab_thunderhead(t: float, dur: float) -> float:
+	var crack := _noise() * _env(t, 0.18, 0.001, 2.0) if t < 0.18 else 0.0
+	var rumble := _lpn(0.04) * 3.0 * _env(t, dur, 0.05, 0.8) * (0.7 + 0.3 * sin(TAU * 7.0 * t))
+	return crack * 0.8 + rumble

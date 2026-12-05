@@ -215,8 +215,62 @@ func run(main: Node) -> int:
 	tgt.queue_free()
 	_line("tracer/flash on screen while firing at 20 m", 100.0 * seen / maxf(frames, 1), 80.0, 100.0, "%", "[frames] IGN_FhJDzbVRSgE @ 2:40/3:00: streak or flare in nearly every firing frame")
 	_line("tracer core width at 60 m (720p)", TR.px_at(60.0, p.fov_base), 3.0, 8.0, "px", "[frames] IGN @ 3:00 streak ~6 px at 1080p; spec >= 3 px at any range")
+	await fx_lines()
 	print("[ruler] RESULT %d/%d pass" % [lines.size() - fails, lines.size()])
 	return 0 if fails == 0 else 1
+
+# --- round 5 (spec SIDE A 1b): every ability is SEEN. A caster stands 12 m in front of the play camera and casts
+# sideways (across the view); per frame the screen box of the effect's parts (each part's AABB unprojected through the
+# play camera, only parts at >= 20 % opacity, clipped to the frame) must cover >= 3 % of the frame for >= 0.4 s.
+# Real game: casts fill 10-15 % of the frame (iter_05/visual/ability_brief.jpg). The caster is a plain node (the bot
+# path: Cinderbloom flies its own visual ember; the player's real projectile does the same with hit()).
+func fx_lines() -> void:
+	var FX = load("res://scripts/ability_fx.gd")
+	var cam: Camera3D = p.cam
+	p.set_look(0.0, 0.0)
+	await _phys(2)
+	var fwd: Vector3 = -cam.global_basis.z; fwd.y = 0.0; fwd = fwd.normalized()
+	var right := fwd.cross(Vector3.UP).normalized()
+	var vs: Vector2 = cam.get_viewport().get_visible_rect().size
+	for id in FX.IDS:
+		var c := Node3D.new()
+		m.add_child(c)
+		var g := Vector3(cam.global_position.x, p.global_position.y, cam.global_position.z) + fwd * 12.0
+		c.global_position = g
+		c.look_at(g + right, Vector3.UP)
+		var col: Color = Data.hero("sable" if id in ["arcstep", "chainspark", "capacitor", "thunderhead"] else "vess").color
+		var from := g; var to := g
+		match id:
+			"emberdash": to = g + right * 9.0
+			"cinderbloom": from = g + Vector3(0, 1.4, 0); to = g + right * 8.0
+			"arcstep": from = g + Vector3(0, 1.0, 0); to = g + right * 9.0 + Vector3(0, 1.0, 0)
+			"chainspark": from = g + Vector3(0, 1.4, 0); to = g + right * 8.0 + Vector3(0, 1.0, 0)
+		FX.cast(id, c, from, to, col)
+		var over := 0
+		var best := 0.0
+		for f in 150:
+			await get_tree().process_frame
+			var lo := Vector2(1e9, 1e9); var hi := Vector2(-1e9, -1e9); var any := false
+			for part in FX.FxPart.live_parts():
+				if part.fx_id != id or not part.visible or part.cur_alpha < 0.2: continue
+				var bb: AABB = part.global_transform * part.get_aabb()
+				for k in 8:
+					var q: Vector3 = bb.get_endpoint(k)
+					if cam.is_position_behind(q): continue
+					var sp: Vector2 = cam.unproject_position(q)
+					lo = lo.min(sp); hi = hi.max(sp); any = true
+			if not any: continue
+			lo = lo.clamp(Vector2.ZERO, vs); hi = hi.clamp(Vector2.ZERO, vs)
+			var frac := maxf(hi.x - lo.x, 0.0) * maxf(hi.y - lo.y, 0.0) / (vs.x * vs.y)
+			best = maxf(best, frac)
+			if frac >= 0.03: over += 1
+		var secs := over / 60.0
+		print("[fx] %-12s max %.1f %% of the frame, >= 3 %% for %.2f s" % [id, best * 100.0, secs])
+		_line("fx %s: screen box >= 3 %% (12 m)" % id, secs, 0.4, 99.0, "s", "[spec 05 SIDE A 1b] max %.1f %% of the frame; reference casts 10-15 %%" % (best * 100.0))
+		for part in FX.FxPart.live_parts():
+			if part.fx_id == id: part.queue_free()
+		c.queue_free()
+		await _phys(2)
 
 # hood top (rendered head top) to the belt (0.63 of the model height above the feet), px of a 720-line frame
 func belt_px(pl: Node) -> float:
