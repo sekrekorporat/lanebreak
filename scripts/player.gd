@@ -25,6 +25,21 @@ var gun_mag := 24
 var gun_reload := 1.6
 var gun_range := 60.0
 var gun_spread := 0.012
+# round 3 (spec MAIN 2e): recoil kicks the view up and recovers; Vess blooms 0.8 -> 2.4 deg over 10 shots
+const RECOIL_UP_VESS := 0.35        # deg per shot (+- 0.15 deg yaw)
+const RECOIL_YAW_VESS := 0.15
+const RECOIL_UP_SABLE := 1.4
+const RECOIL_RECOVER_VESS := 8.0    # deg/s
+const RECOIL_RECOVER_SABLE := 6.0
+const BLOOM_MAX_MULT := 3.0         # Vess: 0.8 deg (gun_spread 0.014 rad) x3 = 2.4 deg after 10 shots
+const BLOOM_SHOTS := 10
+const BLOOM_RESET := 0.35           # s without firing
+const GAP_PX_PER_DEG := 12.0        # crosshair gap widens 12 px per degree of bloom (for the HUD)
+var _recoil := 0.0
+var _burst := 0
+var _since_shot := 9.0
+var bloom_deg := 0.0                # current spread half-angle in degrees (HUD/ruler read it)
+var crosshair_gap_px := 0.0         # extra crosshair gap from bloom (HUD reads it; SIDE A owns hud.gd)
 var arcane := 1.0        # ability power multiplier
 var lifesteal := 0.0
 var arcane_lifesteal := 0.0
@@ -162,7 +177,7 @@ func _build_visual() -> void:
 		add_child(muzzle)
 		muzzle_light = OmniLight3D.new()
 		muzzle_light.light_color = Color(1.0, 0.75, 0.35)
-		muzzle_light.omni_range = 5.0
+		muzzle_light.omni_range = 3.0
 		muzzle_light.light_energy = 0.0
 		muzzle_light.position = Vector3(0.35, 1.35, -0.8)
 		add_child(muzzle_light)
@@ -219,6 +234,15 @@ func _physics_process(delta: float) -> void:
 			ab_cd[i] = max(0.0, ab_cd[i] - delta)
 	for k in item_cd.keys():
 		item_cd[k] = max(0.0, item_cd[k] - delta)
+	# round 3 (spec MAIN 2e) recoil recovery + bloom reset ([design] numbers, ruler lines; no footage count yet)
+	_since_shot += delta
+	if _since_shot > BLOOM_RESET and _burst > 0:
+		_burst = 0
+		bloom_deg = rad_to_deg(gun_spread); crosshair_gap_px = 0.0
+	if _recoil > 0.0:
+		var r := minf(_recoil, deg_to_rad(RECOIL_RECOVER_SABLE if hero_id == "sable" else RECOIL_RECOVER_VESS) * delta)
+		pitch = clampf(pitch - r, -1.25, 0.9)
+		_recoil -= r
 	if _fire_cd > 0.0:
 		_fire_cd -= delta
 	# --- camera rig ---
@@ -397,15 +421,31 @@ func _try_fire() -> void:
 	_combat_t = 0.0
 	emit_signal("stats_changed")
 	Audio.play("shoot_heavy" if hero_id == "sable" else "shoot", -8.0, randf_range(0.95, 1.05))
-	muzzle_light.light_energy = 2.2
+	# round 3 (spec MAIN 2b): 0.05 s flash at the muzzle, light 2.2 -> 0.9 energy and 5 -> 3 m range (V2 bleached)
+	if model and model.muzzle_tip:
+		muzzle_light.global_position = model.muzzle_tip.global_position
+	muzzle_light.light_energy = 0.9
 	var tw := create_tween()
-	tw.tween_property(muzzle_light, "light_energy", 0.0, 0.07)
+	tw.tween_property(muzzle_light, "light_energy", 0.0, 0.05)
 	Juice.shake(0.10 if hero_id == "sable" else 0.05)
-	pitch = clampf(pitch + (0.018 if hero_id == "sable" else 0.004), -1.25, 0.9)   # recoil kick
+	var bloom_mult := 1.0
+	if hero_id != "sable":
+		bloom_mult = 1.0 + (BLOOM_MAX_MULT - 1.0) * float(mini(_burst, BLOOM_SHOTS - 1)) / float(BLOOM_SHOTS - 1)   # shot 1 = 0.8, shot 10 = 2.4 deg
+	var spread := gun_spread * bloom_mult
+	bloom_deg = rad_to_deg(spread)
+	crosshair_gap_px = GAP_PX_PER_DEG * rad_to_deg(spread - gun_spread)
+	_burst += 1
+	_since_shot = 0.0
 	var origin := cam.global_position
 	var dir := -cam.global_basis.z
-	dir = dir.rotated(Vector3.UP, randf_range(-gun_spread,gun_spread))
-	dir = dir.rotated(cam.global_basis.x, randf_range(-gun_spread,gun_spread))
+	dir = dir.rotated(Vector3.UP, randf_range(-spread, spread))
+	dir = dir.rotated(cam.global_basis.x, randf_range(-spread, spread))
+	# the kick lands after this shot's ray (the first shot goes where you aimed)
+	var kick := deg_to_rad(RECOIL_UP_SABLE if hero_id == "sable" else RECOIL_UP_VESS)
+	pitch = clampf(pitch + kick, -1.25, 0.9)
+	_recoil += kick
+	if hero_id != "sable":
+		yaw += deg_to_rad(randf_range(-RECOIL_YAW_VESS, RECOIL_YAW_VESS))
 	var to := origin + dir * gun_range
 	var hit := _ray(origin, to)
 	var endp := to
@@ -448,39 +488,15 @@ func _hitmark(crit: bool) -> void:
 	var m = get_node_or_null("/root/Main")
 	if m: m.hud_hitmark(crit)
 
-func _tracer(a: Vector3, b: Vector3, c: Color) -> void:
-	# a camera-facing ribbon (~5 cm wide, bright head fading to the tail) + a muzzle flash, instead of a 1 px line
-	# (eval 1 SHOULD 5; the reference shows thick coloured tracers, IGN_FhJDzbVRSgE @ 2:40)
-	var im := MeshInstance3D.new()
-	var st := ImmediateMesh.new()
-	im.mesh = st
-	im.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	var mat := StandardMaterial3D.new()
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.vertex_color_use_as_albedo = true
-	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	mat.albedo_color = Color(1, 1, 1, 1)
-	var cam_pos := cam.global_position if cam else a + Vector3(0, 1, 2)
-	var d := b - a
-	if d.length() < 0.05:
-		return
-	var side := d.cross(((a + b) * 0.5) - cam_pos).normalized()
-	var w0 := 0.035
-	var w1 := 0.022
-	var hot := c.lerp(Color(1, 1, 1), 0.55)
-	var tail := Color(c.r, c.g, c.b, 0.15)
-	st.surface_begin(Mesh.PRIMITIVE_TRIANGLES, mat)
-	for v in [[a + side * w0, hot], [a - side * w0, hot], [b + side * w1, tail], [b + side * w1, tail], [a - side * w0, hot], [b - side * w1, tail]]:
-		st.surface_set_color(v[1])
-		st.surface_add_vertex(v[0])
-	st.surface_end()
-	get_tree().current_scene.add_child(im)
-	var tw := create_tween()
-	tw.tween_property(mat, "albedo_color:a", 0.0, 0.11)
-	tw.tween_callback(im.queue_free)
-	_muzzle_flash(a, c)
+func _tracer(a: Vector3, b: Vector3, _c: Color) -> void:
+	# round 3 (spec MAIN 2a): a 6 m streak flying at 180 m/s (scripts/tracer.gd), hero colours core -> tail
+	var tr = preload("res://scripts/tracer.gd").new()
+	get_tree().current_scene.add_child(tr)
+	if hero_id == "sable":
+		tr.setup(a, b, Color("#BFF3FF"), Color("#3FA9FF"), cam)
+	else:
+		tr.setup(a, b, Color("#FFB04A"), Color("#FF5A1E"), cam)
+	_muzzle_flash(a, Color("#3FA9FF") if hero_id == "sable" else Color("#FF8A2A"))
 
 static var _flash_tex: GradientTexture2D = null
 
@@ -499,13 +515,13 @@ func _muzzle_flash(at: Vector3, c: Color) -> void:
 		_flash_tex.height = 64
 	var fl := MeshInstance3D.new()
 	var q := QuadMesh.new()
-	q.size = Vector2(0.42, 0.42)
+	q.size = Vector2(0.30, 0.30)
 	fl.mesh = q
 	fl.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var m := StandardMaterial3D.new()
 	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	m.albedo_texture = _flash_tex
-	m.albedo_color = c.lerp(Color(1, 1, 1), 0.4)
+	m.albedo_color = c.lerp(Color(1, 1, 1), 0.2)
 	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
 	m.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
@@ -514,7 +530,7 @@ func _muzzle_flash(at: Vector3, c: Color) -> void:
 	fl.global_position = at
 	fl.rotation.z = randf() * TAU
 	var tw := create_tween()
-	tw.tween_property(m, "albedo_color:a", 0.0, 0.06)
+	tw.tween_property(m, "albedo_color:a", 0.0, 0.05)
 	tw.tween_callback(fl.queue_free)
 
 func _spark(_p: Vector3) -> void:

@@ -132,6 +132,27 @@ func run(main: Node) -> int:
 	_line("framing: head top y (pitch -8)", fr8.y, 0.44, 0.52, "H", "[spec 03 g]")
 	_line("framing: torso right edge x (pitch -8)", torso_edge(p), 0.0, 0.445, "W", "[spec 03 g]")
 	p.set_look(0.0, 0.0)
+	# --- recoil + bloom (round 3, spec MAIN 2e): [design] numbers until a footage count replaces them ---
+	await _reset(start)
+	p.set_look(0.0, 0.0)
+	await _phys(30)
+	var pit0: float = p.pitch
+	p.ammo = p.gun_mag; p._fire_cd = 0.0; p._reloading = false
+	p._try_fire()
+	var kick := rad_to_deg(p.pitch - pit0)
+	var up_t: float = p.RECOIL_UP_SABLE if p.hero_id == "sable" else p.RECOIL_UP_VESS
+	_line("recoil kick per shot (%s)" % p.hero_id, kick, up_t - 0.01, up_t + 0.01, "deg", "[design] Vess 0.35 +-0.15 yaw, Sable 1.4")
+	await _phys(30)
+	_line("recoil recovered after 0.5 s", rad_to_deg(p.pitch - pit0), -0.01, 0.01, "deg", "[design] recovers 8 deg/s (Vess), 6 (Sable)")
+	for i in 10:
+		p.ammo = p.gun_mag; p._fire_cd = 0.0; p._reloading = false
+		p._try_fire()
+		await _phys(1)
+	var bl: float = p.bloom_deg
+	_line("bloom after 10 quick shots (%s)" % p.hero_id, bl, 2.3 if p.hero_id != "sable" else 0.0, 2.5 if p.hero_id != "sable" else 0.3, "deg", "[design] Vess 0.8 -> 2.4 over 10 shots")
+	_line("crosshair gap from bloom", p.crosshair_gap_px, 0.0 if p.hero_id == "sable" else 17.0, 0.5 if p.hero_id == "sable" else 21.0, "px", "[design] 12 px per degree (HUD reads player.crosshair_gap_px)")
+	await _phys(int(0.4 * 60) + 2)
+	_line("bloom reset after 0.35 s without firing", p.bloom_deg, 0.0, 0.81, "deg", "[design] resets after 0.35 s")
 	print("[ruler] RESULT %d/%d pass" % [lines.size() - fails, lines.size()])
 	return 0 if fails == 0 else 1
 
