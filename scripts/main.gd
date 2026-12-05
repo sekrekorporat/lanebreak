@@ -768,8 +768,7 @@ func _demo_step(delta: float) -> void:
 	if qa_view == "objectives":
 		_qa_objectives()
 		return
-	if _follow_i < FOLLOW_CHECKS.size() and demo_t >= FOLLOW_CHECKS[_follow_i]:
-		_print_follow(FOLLOW_CHECKS[_follow_i]); _follow_i += 1
+	_follow_tick()
 	var p := player
 	if not p.alive:
 		p.want_fire = false; p.want_move = Vector3.ZERO
@@ -922,25 +921,65 @@ func _demo_step(delta: float) -> void:
 # round 4 MAIN 3 acceptance: at 6:00, 9:00 and 12:00 the demo hero stands within 20 m of the blue wave's front in its lane
 const FOLLOW_CHECKS := [360.0, 540.0, 720.0]
 var _follow_i := 0
-func _print_follow(t: float) -> void:
+# round 5 (LEAD 4 question, spec "Last"): when the lane is empty at the check second (both waves dead), use the nearest
+# second within +-20 s that has a grunt in the lane and say which second was used.
+var _follow_samples := {}     # whole second -> [hero z, alive, blue front z (99 = none), red front z (-99 = none)]
+var _follow_sec := -1
+var _follow_wait := -1.0      # check time waiting for a later second with a grunt
+func _follow_sample() -> Array:
 	var lx: float = Data.LANES[0]
-	var front := 99.0
+	var blue := 99.0; var red := -99.0
 	for c in get_tree().get_nodes_in_group("creep"):
-		if is_instance_valid(c) and c.alive and c.team == Data.BLUE and absf(c.global_position.x - lx) < 7.0:
-			front = minf(front, c.global_position.z)
-	var hz := player.global_position.z
-	if front > 98.0:
-		# between waves: the lane front where the minimap splits blue/red (leading red grunts)
-		var red := -99.0
-		for c in get_tree().get_nodes_in_group("creep"):
-			if is_instance_valid(c) and c.alive and c.team == Data.RED and absf(c.global_position.x - lx) < 7.0:
-				red = maxf(red, c.global_position.z)
-		if red < -98.0:
-			print("[follow] t=%d:%02d hero z=%.1f alive=%s, no grunt in the lane (between waves) n/a" % [int(t) / 60, int(t) % 60, hz, player.alive])
-		else:
-			print("[follow] t=%d:%02d hero z=%.1f alive=%s, no blue grunt in the lane, lane front (lead red grunt) z=%.1f, gap %.1f m %s (<= 20 m)" % [int(t) / 60, int(t) % 60, hz, player.alive, red, absf(hz - red), "PASS" if absf(hz - red) <= 20.0 else "FAIL"])
+		if is_instance_valid(c) and c.alive and absf(c.global_position.x - lx) < 7.0:
+			if c.team == Data.BLUE: blue = minf(blue, c.global_position.z)
+			elif c.team == Data.RED: red = maxf(red, c.global_position.z)
+	return [player.global_position.z, player.alive, blue, red]
+
+func _follow_has(smp: Array) -> bool:
+	return float(smp[2]) < 98.0 or float(smp[3]) > -98.0
+
+func _follow_tick() -> void:
+	var sec := int(demo_t)
+	if sec != _follow_sec:
+		_follow_sec = sec
+		for ft in FOLLOW_CHECKS:
+			if absf(float(sec) - ft) <= 20.0:
+				_follow_samples[sec] = _follow_sample()
+				break
+		if _follow_wait >= 0.0:
+			var t := _follow_wait
+			var back := -1
+			for b in range(int(t), int(t) - 21, -1):
+				if _follow_samples.has(b) and _follow_has(_follow_samples[b]): back = b; break
+			var db := (t - float(back)) if back >= 0 else 99.0
+			if _follow_samples.has(sec) and _follow_has(_follow_samples[sec]) and float(sec) - t < db:
+				_print_follow(t, sec); _follow_wait = -1.0
+			elif float(sec) - t >= db:
+				_print_follow(t, back); _follow_wait = -1.0
+			elif float(sec) - t >= 20.0:
+				_print_follow(t, -1); _follow_wait = -1.0
+	if _follow_i < FOLLOW_CHECKS.size() and demo_t >= FOLLOW_CHECKS[_follow_i]:
+		var t: float = FOLLOW_CHECKS[_follow_i]
+		_follow_i += 1
+		var now := _follow_sample()
+		_follow_samples[int(t)] = now
+		if _follow_has(now): _print_follow(t, int(t))
+		else: _follow_wait = t
+
+func _print_follow(t: float, used: int) -> void:
+	var tag := "%d:%02d" % [int(t) / 60, int(t) % 60]
+	if used < 0:
+		print("[follow] t=%s no grunt in the lane within +-20 s n/a" % tag)
+		return
+	var smp: Array = _follow_samples[used]
+	var hz: float = smp[0]
+	var note := "" if used == int(t) else " (lane empty at %s: used %d:%02d, the nearest second with a grunt)" % [tag, used / 60, used % 60]
+	if float(smp[2]) > 98.0:
+		var red: float = smp[3]
+		print("[follow] t=%s hero z=%.1f alive=%s, no blue grunt in the lane, lane front (lead red grunt) z=%.1f, gap %.1f m %s (<= 20 m)%s" % [tag, hz, smp[1], red, absf(hz - red), "PASS" if absf(hz - red) <= 20.0 else "FAIL", note])
 	else:
-		print("[follow] t=%d:%02d hero z=%.1f alive=%s, blue front z=%.1f, gap %.1f m %s (<= 20 m)" % [int(t) / 60, int(t) % 60, hz, player.alive, front, absf(hz - front), "PASS" if absf(hz - front) <= 20.0 else "FAIL"])
+		var front: float = smp[2]
+		print("[follow] t=%s hero z=%.1f alive=%s, blue front z=%.1f, gap %.1f m %s (<= 20 m)%s" % [tag, hz, smp[1], front, absf(hz - front), "PASS" if absf(hz - front) <= 20.0 else "FAIL", note])
 
 func _print_pace() -> void:
 	var parts := []
@@ -1191,6 +1230,9 @@ func _selftest_orbs(R: Array) -> void:
 	_check("a real shot secures a shard orb 10 m ahead (secured +%d, shards +%d)" % [secured - sec0, p.shards - sh0], secured == sec0 + 1 and p.shards - sh0 == Data.SHARD_LASTHIT, R)
 	if is_instance_valid(orb): orb.queue_free()
 	# a shot through a fire patch still hits the grunt behind it (orbs got collide_with_areas; nothing else may block)
+	# (round 5: towers hit at once now, so they hold fire during this test; else a Bulwark kills the test grunt first)
+	var hold_towers: Array = towers.values() + [keystones[Data.BLUE], keystones[Data.RED]]
+	for tw in hold_towers: tw._atk_t = 999.0
 	var g := Creep.new()
 	g.setup(Data.RED, false, Vector3(0, 0, 1), p.global_position.x)
 	add_child(g)
@@ -1219,6 +1261,7 @@ func _selftest_orbs(R: Array) -> void:
 	p.gun_spread = spread
 	if is_instance_valid(g): g.queue_free()
 	if is_instance_valid(fp): fp.queue_free()
+	for tw in hold_towers: if is_instance_valid(tw): tw._atk_t = 0.0
 
 func _selftest_result(R: Array) -> void:
 	await get_tree().process_frame
@@ -1237,7 +1280,31 @@ func _run_ruler() -> void:
 	var r: Node = load("res://tools/feel_ruler.gd").new()
 	add_child(r)
 	var code: int = await r.run(self)
+	# round 5 (MAIN, QA 4 feel note 2): tower beam to damage, after the feel ruler so its seeded numbers do not move
+	var bdt: float = await _beam_probe()
+	print("[ruler] %s tower beam to damage %.2f s  [0.00, 0.10]  (QA 4: 0.40-0.66 s with the old 30 m/s bolt)" % ["PASS" if bdt >= 0.0 and bdt <= 0.10 else "FAIL", bdt])
 	get_tree().quit(code)
+
+# a blue grunt (made unkillable) 8 m in front of the red left Colossus: physics frames from the beam to the damage
+func _beam_probe() -> float:
+	var tw: Tower = towers["%d:Colossus:0" % Data.RED]
+	var g := Creep.new()
+	g.setup(Data.BLUE, false, Vector3(0, 0, -1), tw.global_position.x)
+	add_child(g)
+	g.global_position = tw.global_position + Vector3(0, 0, 8)
+	g.max_hp = 99999.0; g.hp = 99999.0
+	tw.beam_frame = -1
+	tw._atk_t = 0.0
+	var hp0: float = g.hp
+	var f_beam := -1; var f_dmg := -1
+	for f in 120:
+		await get_tree().physics_frame
+		if f_beam < 0 and tw.beam_frame >= 0: f_beam = tw.beam_frame
+		if f_dmg < 0 and g.hp < hp0: f_dmg = Engine.get_physics_frames() - 1   # physics_frame fires before this frame's step
+		if f_beam >= 0 and f_dmg >= 0: break
+	g.queue_free()
+	if f_beam < 0 or f_dmg < 0: return -1.0
+	return float(f_dmg - f_beam) / float(Engine.physics_ticks_per_second)
 
 func _run_selftest() -> void:
 	_start_match()
@@ -1341,6 +1408,18 @@ func _run_selftest() -> void:
 	var beam_on: bool = bt._beam.visible
 	for i in 18: await get_tree().physics_frame
 	_check("objective beam shows on attack and is gone 0.3 s later", beam_on and not bt._beam.visible, R)
+	# round 5: tower damage lands with the beam (QA 4 feel note 2) and a Bulwark holds at 10 % before 3:30 (feel note 1)
+	var bdt: float = await _beam_probe()
+	_check("tower beam to damage %.2f s (<= 0.10)" % bdt, bdt >= 0.0 and bdt <= 0.10, R)
+	var ebw: Tower = towers["%d:Bulwark:1" % Data.RED]
+	var mt0 := match_time
+	var ehp0 := ebw.hp
+	match_time = 100.0
+	ebw.hp = ebw.max_hp * 0.49
+	ebw.take_damage(ebw.max_hp * 2.0, Data.BLUE, false, ebw.global_position)
+	var held: bool = ebw.alive and is_equal_approx(ebw.hp, ebw.max_hp * Tower.EARLY_FLOOR)
+	_check("before 3:30 a Bulwark holds at 10 %% (hp %.0f after a 3000 hit at 1:40)" % ebw.hp, held, R)
+	ebw.hp = ehp0; match_time = mt0
 	# keystone
 	var pr: Tower = keystones[Data.RED]
 	_check("enemy Keystone locked while both Colossi stand", keystone_locked(Data.RED), R)

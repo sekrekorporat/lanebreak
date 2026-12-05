@@ -18,6 +18,8 @@ var atk_dmg := 55.0
 var atk_cd := 1.1
 var _atk_t := 0.0
 var guard_radius := 15.0
+const EARLY_UNTIL := 210.0      # s of match time (3:30)
+const EARLY_FLOOR := 0.10
 var _shield_mesh: MeshInstance3D
 var _eye: MeshInstance3D
 var _bar: OverheadBar
@@ -391,6 +393,7 @@ func _protected_from_hero() -> bool:
 	return true
 
 var _t := 0.0
+var beam_frame := -1
 
 func _physics_process(delta: float) -> void:
 	if not alive:
@@ -406,11 +409,12 @@ func _physics_process(delta: float) -> void:
 		var tgt = _find_target()
 		if tgt:
 			_atk_t = atk_cd
-			var proj = preload("res://scripts/projectile.gd").new()
-			get_tree().current_scene.add_child(proj)
-			var muzzle := global_position + Vector3(0, _height() * 0.7, 0)
-			proj.setup(muzzle, (tgt.global_position + Vector3(0,0.8,0) - muzzle).normalized(), team, atk_dmg, 30.0, Data.team_color(team), false)
+			# round 5 (QA 4 feel note 2: the beam showed at once, the 30 m/s bolt landed 0.40-0.66 s later): the beam IS
+			# the shot, so the damage lands on the frame the beam is drawn (selftest + ruler "tower beam to damage")
 			_fire_beam(tgt.global_position + Vector3(0, 0.8, 0))
+			beam_frame = Engine.get_physics_frames()
+			if tgt.has_method("take_damage"):
+				tgt.take_damage(atk_dmg, team, false, tgt.global_position + Vector3(0, 0.8, 0))
 			Audio.play_at("tower_shot", global_position, -8.0)
 
 func _find_target():
@@ -443,6 +447,12 @@ func take_damage(amount: float, from_team: int, crit := false, hit_pos := Vector
 		Juice.damage_number(global_position + Vector3(0,4,0), 0, Color(0.6,0.8,1.0))
 		return
 	hp -= amount
+	# round 5 (QA 4 feel note 1: one hero + its wave took a Bulwark at 1:58; reference 4:40-5:50): before 3:30 of match
+	# time a Bulwark holds at 10 % (early protection); after that it falls normally
+	if kind == "Bulwark" and hp < max_hp * EARLY_FLOOR:
+		var mn = get_node_or_null("/root/Main")
+		if mn and float(mn.get("match_time")) < EARLY_UNTIL:
+			hp = max_hp * EARLY_FLOOR
 	if _bar:
 		_bar.set_ratio(hp / max_hp)
 	Juice.damage_number(global_position + Vector3(0,4,0), amount, Color(1,0.9,0.5), crit)
