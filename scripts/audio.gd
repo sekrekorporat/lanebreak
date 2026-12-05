@@ -305,7 +305,7 @@ func _stream_for(name: String) -> AudioStream:
 
 func step() -> void:
 	if _steps.is_empty(): return
-	var p := _pool[_idx]
+	var p: AudioStreamPlayer = _pool[_idx]   # typed differently on purpose: iter_02/sound_capture.sh patches only play()
 	_idx = (_idx + 1) % _pool.size()
 	p.stream = _steps[randi() % _steps.size()]
 	p.volume_db = -24.0
