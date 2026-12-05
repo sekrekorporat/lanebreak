@@ -60,7 +60,8 @@ func _ready() -> void:
 	var k := Data.hero(hero_id)
 	model = CharModel.new()
 	add_child(model)
-	model.build(k.color.lerp(Data.team_color(team), 0.35), k.accent, Data.team_color(team), 1.0, true, 0.75 if hero_id == "sable" else 0.5)
+	# round 3: clothed CC0 body + code-built gun (char_model.gd build_hero); team mark on the shoulders
+	model.build_hero(hero_id, Data.team_color(team), Color("#4FB3FF") if team == Data.BLUE else Color("#FF6658"))
 	_build_bar()
 
 func _build_bar() -> void:
@@ -139,6 +140,8 @@ func _physics_process(delta: float) -> void:
 	else: velocity.y = max(velocity.y, 0)
 	move_and_slide()
 	if model:
+		model.aim_target = _aim_at if _aim_at != Vector3.ZERO else global_position - global_basis.z * 15.0 + Vector3(0, 1.3, 0)
+		model.aim_on = true
 		model.locomotion(Vector2(velocity.x, velocity.z).length(), is_on_floor(), false, speed + 1.0, firing)
 
 # where to stand in the lane: just behind our front grunts, never deep under a shielded objective
@@ -159,10 +162,14 @@ func _push_point() -> Vector3:
 				z = stand
 	return Vector3(lane_x, 0, z)
 
+var _aim_at := Vector3.ZERO
+
 func look_at_flat(p: Vector3) -> void:
 	var f := p - global_position; f.y = 0
 	if f.length() > 0.05:
 		rotation.y = atan2(-f.x, -f.z)    # model faces -Z
+		# where the gun points (char_model aim): the target's chest, or 15 m straight ahead when just walking
+		_aim_at = (p + Vector3(0, 1.2, 0)) if f.length() > 4.0 else (global_position + f.normalized() * 15.0 + Vector3(0, 1.3, 0))
 
 func _find_target():
 	var best = null

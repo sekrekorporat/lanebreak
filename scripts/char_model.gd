@@ -156,3 +156,289 @@ static func _find_mesh(n: Node) -> MeshInstance3D:
 		var r := _find_mesh(c)
 		if r: return r
 	return null
+
+# ======================================================================================================
+# Round 3 (MAIN 1): clothed heroes + a real gun held forward.
+# Bodies: Quaternius "Universal Base Characters" (Superhero_Male/Female_FullBody) + "Modular Character
+# Outfits – Fantasy" (Ranger pieces) + hair, all CC0, in assets/models/chars/ (CREDITS.md). They share the
+# Universal Animation Library skeleton, so their skinned meshes are re-parented onto this rig's Skeleton3D
+# (same approach as our own UNFIRED rig.gd). The gun is built in code from 10-12 parts.
+# Real game: clothed heroes with a strong hat/coat silhouette, the gun arm on the crosshair in every lane
+# frame (IGN_FhJDzbVRSgE @ 1:50, 2:40; MikaelS_HP8-yBieQK8 @ 8:30).
+# ======================================================================================================
+const QDIR := "res://assets/models/chars/"
+const LOOKS := {
+	"vess": {"female": false, "coat": Color("#B4421E"), "dark": Color("#2A2320"), "accent": Color("#FF8A2A"),
+		"hood": true, "hair": "", "hair_col": Color(0.12, 0.08, 0.06)},
+	"sable": {"female": true, "coat": Color("#2F5D8C"), "dark": Color("#1B2233"), "accent": Color("#6FE0FF"),
+		"hood": false, "hair": "Hair_Long", "hair_col": Color(0.86, 0.88, 0.92)},
+}
+const UPPER := ["spine_02", "spine_03", "neck_01", "clavicle_l", "upperarm_l", "lowerarm_l", "hand_l",
+	"clavicle_r", "upperarm_r", "lowerarm_r", "hand_r"]
+const GUNMETAL := Color("#2B2E33")
+
+var hero_look := ""
+var aim_target := Vector3.ZERO    # world point the gun points at (set by player.gd / bot_hero.gd every frame)
+var aim_on := true                # upper body in the aim pose (false: out-of-combat sprint lowers the gun)
+var aim_pitch := 0.0              # camera pitch (rad); the spine follows x0.6 through the Up/Down aim clips
+var aim_w := 1.0
+var _aim_mod: SkeletonModifier3D
+var _aim_bones: Array = []        # bone indices of UPPER (+ right-hand fingers)
+var _aim_rot := {}                # "N"/"U"/"D" -> Array[Quaternion] per _aim_bones
+var _gun_len := 0.45
+var _hand_r := -1
+var _hand_l := -1
+var gun_holder: Node3D            # world-placed each frame by the aim modifier
+
+class AimMod extends SkeletonModifier3D:
+	var cm: Node
+	func _process_modification_with_delta(delta: float) -> void:
+		if cm: cm._apply_aim(delta)
+
+func build_hero(id: String, team_col: Color, mark_col: Color) -> void:
+	hero_look = id
+	var L: Dictionary = LOOKS.get(id, LOOKS["vess"])
+	build(L.coat, L.dark, team_col, 1.0, false)
+	if skel == null: return
+	if mesh: mesh.visible = false
+	_q_body(L.female, L.hair, L.hair_col)
+	var pre := "Female_Ranger_" if L.female else "Male_Ranger_"
+	var parts := ["Body", "Legs", "Feet", "Arms_Bracer", "Acc_Pauldron", "Belt"]
+	if L.hood: parts.append("Head_Hood")
+	_q_outfit("%soutfits/%s.gltf" % [QDIR, pre.trim_suffix("_")], parts, L)
+	# team mark: a glowing band on the right shoulder (ally #4FB3FF / enemy #FF6658); the overhead bar also carries it
+	var band := MeshInstance3D.new(); var bm := BoxMesh.new(); bm.size = Vector3(0.20, 0.035, 0.16)
+	band.mesh = bm
+	var mm := StandardMaterial3D.new(); mm.albedo_color = mark_col; mm.emission_enabled = true; mm.emission = mark_col
+	mm.emission_energy_multiplier = 1.1
+	band.material_override = mm
+	_attach_rest("upperarm_r", band, Vector3(-0.03, 0.11, 0.0), Vector3(0, 0, 20))
+	var band2 := band.duplicate(); _attach_rest("upperarm_l", band2, Vector3(0.03, 0.11, 0.0), Vector3(0, 0, -20))
+	_build_gun(id, L)
+	_setup_aim()
+
+# --- bodies -------------------------------------------------------------------------------------------
+func _q_load(path: String) -> Node:
+	if not ResourceLoader.exists(path): return null
+	var ps: PackedScene = load(path)
+	return ps.instantiate() if ps else null
+
+func _q_body(female: bool, hair: String, hair_col: Color) -> void:
+	var q := _q_load(QDIR + ("base/Superhero_Female_FullBody.gltf" if female else "base/Superhero_Male_FullBody.gltf"))
+	if q == null: return
+	var head_bind := Transform3D.IDENTITY
+	var meshes := q.find_children("*", "MeshInstance3D", true, false)
+	for m in meshes:
+		var sk: Skin = (m as MeshInstance3D).skin
+		if sk:
+			for i in sk.get_bind_count():
+				if sk.get_bind_name(i) == "Head": head_bind = sk.get_bind_pose(i)
+	for m0 in meshes:
+		var m := m0 as MeshInstance3D
+		var xf := _local_xf(m, q)
+		m.get_parent().remove_child(m); m.owner = null
+		_tint_surfaces(m, Color(1, 1, 1), hair_col)
+		if m.skin:
+			skel.add_child(m); m.transform = Transform3D.IDENTITY; m.skeleton = NodePath("..")
+		else:
+			_head_attach(m, head_bind * xf)
+	q.free()
+	if hair != "":
+		var hq := _q_load(QDIR + "hair/%s.gltf" % hair)
+		if hq:
+			for m0 in hq.find_children("*", "MeshInstance3D", true, false):
+				var m := m0 as MeshInstance3D
+				var xf2 := _local_xf(m, hq)
+				m.get_parent().remove_child(m); m.owner = null
+				_tint_surfaces(m, hair_col, hair_col)
+				if m.skin:
+					skel.add_child(m); m.transform = Transform3D.IDENTITY; m.skeleton = NodePath("..")
+				else:
+					_head_attach(m, head_bind * xf2)
+			hq.free()
+
+func _q_outfit(path: String, parts: Array, L: Dictionary) -> void:
+	var q := _q_load(path)
+	if q == null: return
+	var none := StandardMaterial3D.new()
+	none.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA; none.albedo_color = Color(0, 0, 0, 0)
+	for m0 in q.find_children("*", "MeshInstance3D", true, false):
+		var m := m0 as MeshInstance3D
+		var nm := String(m.name)
+		var hit := ""
+		for pt in parts:
+			if nm.ends_with(pt) or nm.contains("_" + pt): hit = pt
+		if hit == "" or m.skin == null: continue
+		m.get_parent().remove_child(m); m.owner = null
+		var tint: Color = L.coat
+		if hit in ["Legs", "Feet", "Arms_Bracer", "Belt"]: tint = L.dark
+		if hit == "Acc_Pauldron": tint = L.dark.lerp(L.coat, 0.35)
+		if hit == "Head_Hood": tint = L.coat.darkened(0.15)
+		for si in m.mesh.get_surface_count():
+			var src := m.get_active_material(si)
+			var sn := String(src.resource_name) if src else ""
+			if sn.contains("Regular"):
+				m.set_surface_override_material(si, none); continue   # bare-skin parts: the base body shows
+			if src is BaseMaterial3D:
+				var d := (src as BaseMaterial3D).duplicate() as BaseMaterial3D
+				d.albedo_color = tint.lightened(0.25)
+				d.rim_enabled = true; d.rim = 0.3; d.rim_tint = 0.6
+				d.grow = true; d.grow_amount = 0.02 if hit != "Head_Hood" else 0.03   # outfits fit a slimmer base than the hero body
+				m.set_surface_override_material(si, d)
+		skel.add_child(m); m.transform = Transform3D.IDENTITY; m.skeleton = NodePath("..")
+	q.free()
+
+func _local_xf(m: Node, root: Node) -> Transform3D:
+	var xf := Transform3D.IDENTITY
+	var n: Node = m
+	while n != null and n != root:
+		if n is Node3D: xf = (n as Node3D).transform * xf
+		n = n.get_parent()
+	return xf
+
+func _head_attach(m: MeshInstance3D, xf: Transform3D) -> void:
+	var ba := BoneAttachment3D.new(); ba.bone_name = "Head"
+	skel.add_child(ba)
+	ba.add_child(m)
+	m.transform = xf
+
+func _tint_surfaces(m: MeshInstance3D, tint: Color, hair_col: Color) -> void:
+	for si in m.mesh.get_surface_count():
+		var src := m.get_active_material(si)
+		if not (src is BaseMaterial3D): continue
+		var d := (src as BaseMaterial3D).duplicate() as BaseMaterial3D
+		var sn := String(src.resource_name)
+		if sn.contains("Hair"): d.albedo_color = hair_col
+		elif not sn.contains("Eye"): d.albedo_color = tint
+		m.set_surface_override_material(si, d)
+
+# Attach `node` to a bone with an offset given at the bone's REST pose in rig space.
+func _attach_rest(bone: String, node: Node3D, off := Vector3.ZERO, rot_deg := Vector3.ZERO) -> void:
+	var bi := skel.find_bone(bone)
+	if bi < 0: return
+	var ba := BoneAttachment3D.new(); ba.bone_name = bone
+	skel.add_child(ba)
+	var rest := skel.get_bone_global_rest(bi)
+	var want := Transform3D(Basis.from_euler(rot_deg * PI / 180.0), rest.origin + off)
+	var holder := Node3D.new(); holder.transform = rest.affine_inverse() * want
+	ba.add_child(holder); holder.add_child(node)
+
+# --- the gun (code-built, >= 8 parts; barrel along -Z, grip at the origin) ------------------------------
+func _gpart(parent: Node3D, mesh: Mesh, mat: Material, pos: Vector3, rot := Vector3.ZERO) -> MeshInstance3D:
+	var mi := MeshInstance3D.new(); mi.mesh = mesh; mi.material_override = mat
+	mi.position = pos; mi.rotation_degrees = rot
+	parent.add_child(mi)
+	return mi
+
+func _box(x: float, y: float, z: float) -> BoxMesh:
+	var b := BoxMesh.new(); b.size = Vector3(x, y, z); return b
+
+func _cyl(r: float, h: float, seg := 12) -> CylinderMesh:
+	var c := CylinderMesh.new(); c.top_radius = r; c.bottom_radius = r; c.height = h; c.radial_segments = seg; return c
+
+func _build_gun(id: String, L: Dictionary) -> void:
+	gun_holder = Node3D.new(); gun_holder.name = "Gun"
+	add_child(gun_holder)
+	gun = Node3D.new(); gun_holder.add_child(gun)
+	var metal := StandardMaterial3D.new(); metal.albedo_color = GUNMETAL; metal.metallic = 0.55; metal.roughness = 0.42
+	var dark := StandardMaterial3D.new(); dark.albedo_color = GUNMETAL.darkened(0.45); dark.metallic = 0.3; dark.roughness = 0.6
+	var wood := StandardMaterial3D.new(); wood.albedo_color = L.dark.lerp(L.coat, 0.4); wood.roughness = 0.7
+	var acc := StandardMaterial3D.new(); acc.albedo_color = L.accent.darkened(0.2); acc.emission_enabled = true
+	acc.emission = L.accent; acc.emission_energy_multiplier = 1.1
+	if id == "sable":
+		_gun_len = 0.95   # "Tempest Longrifle": long barrel, scope, full stock
+		_gpart(gun, _box(0.055, 0.085, 0.34), metal, Vector3(0, 0.03, -0.10))              # receiver
+		_gpart(gun, _cyl(0.016, 0.46), metal, Vector3(0, 0.045, -0.50), Vector3(90, 0, 0))  # barrel
+		_gpart(gun, _box(0.05, 0.05, 0.24), wood, Vector3(0, 0.02, -0.36))                 # handguard
+		_gpart(gun, _cyl(0.024, 0.06), dark, Vector3(0, 0.045, -0.74), Vector3(90, 0, 0))   # muzzle brake
+		_gpart(gun, _cyl(0.022, 0.20), dark, Vector3(0, 0.11, -0.12), Vector3(90, 0, 0))    # scope tube
+		_gpart(gun, _cyl(0.03, 0.03), acc, Vector3(0, 0.11, -0.23), Vector3(90, 0, 0))      # scope lens ring (accent)
+		_gpart(gun, _box(0.04, 0.10, 0.05), dark, Vector3(0, -0.04, 0.0), Vector3(-15, 0, 0))   # grip
+		_gpart(gun, _box(0.035, 0.09, 0.05), metal, Vector3(0, -0.05, -0.12))              # magazine
+		_gpart(gun, _box(0.05, 0.09, 0.22), wood, Vector3(0, 0.0, 0.16))                   # stock
+		_gpart(gun, _box(0.058, 0.012, 0.30), acc, Vector3(0.0, 0.078, -0.10))              # accent strip
+		_gpart(gun, _box(0.03, 0.025, 0.02), dark, Vector3(0, 0.07, -0.60))                # front sight
+	else:
+		_gun_len = 0.45   # "Cinder Repeater": compact, drum magazine, short barrel
+		_gpart(gun, _box(0.06, 0.09, 0.22), metal, Vector3(0, 0.035, -0.06))                # body
+		_gpart(gun, _cyl(0.017, 0.18), metal, Vector3(0, 0.05, -0.25), Vector3(90, 0, 0))   # barrel
+		_gpart(gun, _cyl(0.026, 0.12, 10), dark, Vector3(0, 0.05, -0.22), Vector3(90, 0, 0))  # barrel shroud
+		_gpart(gun, _cyl(0.025, 0.04), dark, Vector3(0, 0.05, -0.355), Vector3(90, 0, 0))   # muzzle
+		_gpart(gun, _cyl(0.05, 0.045, 14), dark, Vector3(0, -0.035, -0.10), Vector3(0, 0, 90))  # drum magazine
+		_gpart(gun, _box(0.04, 0.10, 0.05), dark, Vector3(0, -0.04, 0.03), Vector3(-18, 0, 0))   # grip
+		_gpart(gun, _box(0.045, 0.06, 0.10), wood, Vector3(0, 0.03, 0.10))                  # short stock
+		_gpart(gun, _box(0.022, 0.03, 0.05), dark, Vector3(0, 0.095, -0.02))                # rear sight
+		_gpart(gun, _box(0.062, 0.014, 0.18), acc, Vector3(0, 0.083, -0.06))                # ember strip (accent)
+		_gpart(gun, _box(0.01, 0.03, 0.05), dark, Vector3(0, -0.005, -0.01))                # trigger guard
+	muzzle_tip = Node3D.new()
+	muzzle_tip.position = Vector3(0, 0.05, -(0.38 if id != "sable" else 0.78))
+	gun.add_child(muzzle_tip)
+
+# --- upper-body aim ---------------------------------------------------------------------------------
+func _setup_aim() -> void:
+	_hand_r = skel.find_bone("hand_r"); _hand_l = skel.find_bone("hand_l")
+	var names: Array = UPPER.duplicate()
+	for i in skel.get_bone_count():
+		var bn := skel.get_bone_name(i)
+		if bn.ends_with("_r") and skel.get_bone_parent(i) >= 0 and (bn.begins_with("index") or bn.begins_with("middle") or bn.begins_with("ring") or bn.begins_with("pinky") or bn.begins_with("thumb")):
+			names.append(bn)
+	for bn in names:
+		var bi := skel.find_bone(bn)
+		if bi >= 0: _aim_bones.append(bi)
+	for key in ["N", "U", "D"]:
+		var clip := _resolve({"N": "Pistol_Aim_Neutral", "U": "Pistol_Aim_Up", "D": "Pistol_Aim_Down"}[key])
+		var rots: Array = []
+		var a: Animation = anim.get_animation(clip) if clip != "" else null
+		for bi in _aim_bones:
+			var q := skel.get_bone_rest(bi).basis.get_rotation_quaternion()
+			if a:
+				var bn := skel.get_bone_name(bi)
+				for t in a.get_track_count():
+					if a.track_get_type(t) == Animation.TYPE_ROTATION_3D and String(a.track_get_path(t)).ends_with(":" + bn):
+						q = a.rotation_track_interpolate(t, 0.0)
+						break
+			rots.append(q)
+		_aim_rot[key] = rots
+	_aim_mod = AimMod.new()
+	_aim_mod.cm = self
+	skel.add_child(_aim_mod)
+
+func aim_dir_ok() -> float:
+	# degrees between the muzzle's forward and the direction to the aim target (selftest "gun follows aim")
+	if gun == null or muzzle_tip == null: return 180.0
+	var f := -gun.global_basis.z
+	return rad_to_deg(f.angle_to((aim_target - muzzle_tip.global_position).normalized()))
+
+func _apply_aim(delta: float) -> void:
+	if skel == null or _aim_bones.is_empty(): return
+	aim_w = move_toward(aim_w, 1.0 if aim_on else 0.0, delta * 6.0)
+	var w := aim_w
+	if w > 0.001:
+		# camera pitch x0.6 on the spine/arms through the Up/Down aim clips (they are about +-45 deg)
+		var k := clampf(aim_pitch * 0.6 / 0.75, -1.0, 1.0)
+		var other: Array = _aim_rot["U"] if k > 0.0 else _aim_rot["D"]
+		var base: Array = _aim_rot["N"]
+		for j in _aim_bones.size():
+			var bi: int = _aim_bones[j]
+			var tq: Quaternion = (base[j] as Quaternion).slerp(other[j], absf(k))
+			skel.set_bone_pose_rotation(bi, skel.get_bone_pose_rotation(bi).slerp(tq, w))
+	# place the gun in the right hand; while aiming, point it at the aim point (clamped to 35 deg off the body forward)
+	if gun_holder and _hand_r >= 0:
+		var hand: Transform3D = skel.global_transform * skel.get_bone_global_pose(_hand_r)
+		var grip := hand.origin + hand.basis.y.normalized() * 0.07
+		var follow := Transform3D(hand.basis.orthonormalized() * Basis.from_euler(Vector3(PI * 0.5, 0, 0)), grip)
+		if w > 0.5 and aim_target != Vector3.ZERO:
+			var fwd := -global_basis.z
+			var want := (aim_target - grip)
+			if want.length() > 0.3:
+				want = want.normalized()
+				var ang := fwd.angle_to(want)
+				var lim := deg_to_rad(35.0) + absf(aim_pitch)
+				if ang > lim:
+					want = fwd.slerp(want, lim / ang).normalized()
+				var up := Vector3.UP if absf(want.dot(Vector3.UP)) < 0.98 else Vector3.FORWARD
+				gun_holder.global_transform = Transform3D(Basis.looking_at(want, up), grip)
+			else:
+				gun_holder.global_transform = follow
+		else:
+			gun_holder.global_transform = follow

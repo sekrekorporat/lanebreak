@@ -154,7 +154,8 @@ func _build_visual() -> void:
 	var k := Data.hero(hero_id)
 	model = CharModel.new()
 	add_child(model)
-	model.build(k.color, k.accent, Data.team_color(team), 1.0, true, 0.75 if hero_id == "sable" else 0.5)
+	# round 3: clothed CC0 body + code-built gun held forward (char_model.gd build_hero)
+	model.build_hero(hero_id, Data.team_color(team), Color("#4FB3FF") if team == Data.BLUE else Color("#FF6658"))
 	if muzzle == null:
 		muzzle = Marker3D.new()
 		muzzle.position = Vector3(0.35, 1.35, -0.8)
@@ -330,6 +331,9 @@ func _physics_process(delta: float) -> void:
 	cam.fov = lerp(cam.fov, tfov, delta * 8.0)
 	move_and_slide()
 	if model:
+		model.aim_pitch = pitch
+		model.aim_target = aim_point(60.0)
+		model.aim_on = alive and not sprinting     # out-of-combat sprint lowers the gun
 		model.locomotion(Vector2(velocity.x, velocity.z).length(), is_on_floor(), _sliding, move_speed + 0.8, _fire_cd > 0.0)
 
 	# --- firing / reload ---
