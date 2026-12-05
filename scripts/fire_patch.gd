@@ -5,6 +5,7 @@ var radius := 3.0
 var dps := 40.0
 var life := 2.0
 var team := 0
+var by_player := false   # spawned by the player: its damage numbers are shown
 var _tick := 0.0
 var _decal: MeshInstance3D
 var _light: OmniLight3D
@@ -60,4 +61,6 @@ func _physics_process(delta: float) -> void:
 		for u in get_tree().get_nodes_in_group("unit"):
 			if not is_instance_valid(u) or u.get("team") == team: continue
 			if u.has_method("take_damage") and global_position.distance_to(u.global_position) <= radius + 0.6:
+				Juice.by_player = by_player
 				u.take_damage(amt, team, false, u.global_position)
+				Juice.by_player = false

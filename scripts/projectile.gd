@@ -3,6 +3,7 @@ extends Node3D
 
 var vel := Vector3.ZERO
 var team := 0
+var by_player := false   # spawned by the player: its damage numbers are shown
 var gravity := 0.0
 var damage := 0.0
 var _life := 4.0
@@ -62,7 +63,9 @@ func _physics_process(delta: float) -> void:
 			global_position = to
 			return
 		if col and col.has_method("take_damage") and col.get("team") != team and damage > 0.0:
+			Juice.by_player = by_player
 			col.take_damage(damage, team, false, hit.position)
+			Juice.by_player = false
 		_impact(hit.position)
 		return
 	global_position = to

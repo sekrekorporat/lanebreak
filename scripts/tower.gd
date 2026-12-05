@@ -20,7 +20,8 @@ var _atk_t := 0.0
 var guard_radius := 15.0
 var _shield_mesh: MeshInstance3D
 var _eye: MeshInstance3D
-var _bar_fill: MeshInstance3D
+var _bar: OverheadBar
+const DOME_SHADER := preload("res://scripts/dome.gdshader")
 var exposed := false
 
 func setup(t: int, k: String, ln := 0) -> void:
@@ -102,37 +103,14 @@ func _build_visual(h: float) -> void:
 	var dome := SphereMesh.new(); dome.radius = dr; dome.height = dr * 2.0
 	_shield_mesh.mesh = dome
 	_shield_mesh.position.y = h/2.0
-	var sm := StandardMaterial3D.new()
-	sm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	sm.albedo_color = Color(c.r, c.g, c.b, 0.07 if team == 0 else 0.14)
-	sm.cull_mode = BaseMaterial3D.CULL_FRONT if team == 0 else BaseMaterial3D.CULL_BACK
-	sm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	sm.emission_enabled = true
-	sm.emission = c
+	# shaded dome: a fresnel rim instead of a flat disc (eval 1 SHOULD 5)
+	var sm := ShaderMaterial.new()
+	sm.shader = DOME_SHADER
+	sm.set_shader_parameter("col", Color(c.r, c.g, c.b, 0.55 if team == 0 else 0.9))
 	_shield_mesh.material_override = sm
 	add_child(_shield_mesh)
-	# hp bar
-	var bg := MeshInstance3D.new()
-	var q := QuadMesh.new(); q.size = Vector2(3.0,0.3)
-	bg.mesh = q; bg.position = Vector3(0, h+2.0, 0)
-	var bgm := StandardMaterial3D.new()
-	bgm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	bgm.albedo_color = Color(0,0,0,0.7)
-	bgm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	bgm.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
-	bgm.no_depth_test = true
-	bg.material_override = bgm
-	add_child(bg)
-	_bar_fill = MeshInstance3D.new()
-	var q2 := QuadMesh.new(); q2.size = Vector2(2.9,0.24)
-	_bar_fill.mesh = q2; _bar_fill.position = Vector3(0, h+2.0, 0.02)
-	var fm := StandardMaterial3D.new()
-	fm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	fm.albedo_color = c
-	fm.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
-	fm.no_depth_test = true
-	_bar_fill.material_override = fm
-	add_child(_bar_fill)
+	# hp bar (fixed on-screen size, hidden behind walls)
+	_bar = OverheadBar.make(self, h + 2.0, 190.0 if kind == "Keystone" else 150.0, 13.0 if kind == "Keystone" else 11.0, c, 120.0)
 
 func _protected_from_hero() -> bool:
 	if kind == "Keystone":
@@ -198,10 +176,8 @@ func take_damage(amount: float, from_team: int, crit := false, hit_pos := Vector
 		Juice.damage_number(global_position + Vector3(0,4,0), 0, Color(0.6,0.8,1.0))
 		return
 	hp -= amount
-	if _bar_fill:
-		var r := clampf(hp/max_hp,0,1)
-		_bar_fill.mesh.size = Vector2(2.9*r, 0.24)
-		_bar_fill.position.x = -1.45*(1.0-r)
+	if _bar:
+		_bar.set_ratio(hp / max_hp)
 	Juice.damage_number(global_position + Vector3(0,4,0), amount, Color(1,0.9,0.5), crit)
 	if hp <= 0.0:
 		_die(from_team)

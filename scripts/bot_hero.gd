@@ -23,7 +23,7 @@ var _ability_t := 3.0
 var _ult_t := 40.0
 var home := Vector3.ZERO
 var _respawn_t := 0.0
-var _bar_fill: MeshInstance3D
+var _bar: OverheadBar
 var model: CharModel
 var hero_name := ""
 var kills := 0
@@ -64,33 +64,11 @@ func _ready() -> void:
 	_build_bar()
 
 func _build_bar() -> void:
-	var bg := MeshInstance3D.new()
-	var q := QuadMesh.new(); q.size = Vector2(1.6,0.2)
-	bg.mesh = q; bg.position = Vector3(0,2.35,0)
-	var bgm := StandardMaterial3D.new()
-	bgm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	bgm.albedo_color = Color(0,0,0,0.75)
-	bgm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	bgm.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
-	bgm.no_depth_test = true
-	bg.material_override = bgm
-	add_child(bg)
-	_bar_fill = MeshInstance3D.new()
-	var q2 := QuadMesh.new(); q2.size = Vector2(1.54,0.15)
-	_bar_fill.mesh = q2; _bar_fill.position = Vector3(0,2.35,0.02)
-	var fm := StandardMaterial3D.new()
-	fm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	fm.albedo_color = Data.team_color(team)
-	fm.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
-	fm.no_depth_test = true
-	_bar_fill.material_override = fm
-	add_child(_bar_fill)
+	_bar = OverheadBar.make(self, 2.3, 96.0, 9.0, Data.team_color(team), 80.0)
 
 func _update_bar() -> void:
-	if _bar_fill:
-		var r := clampf(hp/max_hp,0,1)
-		_bar_fill.mesh.size = Vector2(1.54*r,0.15)
-		_bar_fill.position.x = -0.77*(1.0-r)
+	if _bar:
+		_bar.set_ratio(hp / max_hp)
 
 func _main():
 	return get_node_or_null("/root/Main")

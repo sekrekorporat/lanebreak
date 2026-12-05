@@ -22,7 +22,7 @@ var neutral := false
 var home := Vector3.ZERO
 var aggro = null
 var _model: CharModel
-var _bar_fill: MeshInstance3D
+var _bar: OverheadBar
 var _mesh: MeshInstance3D
 
 func setup(t: int, is_ranged: bool, dir: Vector3, lx := 0.0) -> void:
@@ -59,29 +59,7 @@ func _ready() -> void:
 	_build_bar()
 
 func _build_bar() -> void:
-	var bg := MeshInstance3D.new()
-	var q := QuadMesh.new(); q.size = Vector2(1.1, 0.14)
-	bg.mesh = q
-	bg.position = Vector3(0, 1.7, 0)
-	var bgm := StandardMaterial3D.new()
-	bgm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	bgm.albedo_color = Color(0,0,0,0.7)
-	bgm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	bgm.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
-	bgm.no_depth_test = true
-	bg.material_override = bgm
-	add_child(bg)
-	_bar_fill = MeshInstance3D.new()
-	var q2 := QuadMesh.new(); q2.size = Vector2(1.06, 0.1)
-	_bar_fill.mesh = q2
-	_bar_fill.position = Vector3(0, 1.7, 0.01)
-	var fm := StandardMaterial3D.new()
-	fm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	fm.albedo_color = Data.team_color(team)
-	fm.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
-	fm.no_depth_test = true
-	_bar_fill.material_override = fm
-	add_child(_bar_fill)
+	_bar = OverheadBar.make(self, 1.75, 56.0, 6.0, Data.team_color(team), 55.0)
 
 func _physics_process(delta: float) -> void:
 	if not alive:
@@ -178,10 +156,8 @@ func take_damage(amount: float, from_team: int, crit := false, hit_pos := Vector
 	if neutral and aggro == null:
 		aggro = _attacker_of(from_team, hit_pos)
 	Juice.damage_number(global_position + Vector3(0,1.9,0), amount, Color(1,0.85,0.5), crit)
-	if _bar_fill:
-		var r := clampf(hp/max_hp, 0, 1)
-		_bar_fill.mesh.size = Vector2(1.06*r, 0.1)
-		_bar_fill.position.x = -0.53*(1.0-r)
+	if _bar:
+		_bar.set_ratio(hp / max_hp)
 	if hp <= 0.0:
 		_die(from_team, crit)
 

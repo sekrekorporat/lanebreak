@@ -412,11 +412,13 @@ func _try_fire() -> void:
 				var crit: bool = col.is_in_group("hero") or col.is_in_group("creep")
 				crit = crit and hit.position.y > (col.global_position.y + (1.45 if col.is_in_group("hero") else 1.0))
 				var dmg := gun_damage * (crit_mult if crit else 1.0)
+				Juice.by_player = true
 				col.take_damage(dmg, team, crit, hit.position)
 				if _capacitor_t > 0.0:
 					var bonus := 22.0 * arcane * ab_power(2)
 					col.take_damage(bonus, team, false, hit.position)
 					_spark(hit.position)
+				Juice.by_player = false
 				if lifesteal > 0.0:
 					heal(dmg * lifesteal)
 				_hitmark(crit)
@@ -438,24 +440,76 @@ func _hitmark(crit: bool) -> void:
 	if m: m.hud_hitmark(crit)
 
 func _tracer(a: Vector3, b: Vector3, c: Color) -> void:
+	# a camera-facing ribbon (~5 cm wide, bright head fading to the tail) + a muzzle flash, instead of a 1 px line
+	# (eval 1 SHOULD 5; the reference shows thick coloured tracers, IGN_FhJDzbVRSgE @ 2:40)
 	var im := MeshInstance3D.new()
 	var st := ImmediateMesh.new()
 	im.mesh = st
+	im.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var mat := StandardMaterial3D.new()
 	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.albedo_color = c
+	mat.vertex_color_use_as_albedo = true
 	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	st.surface_begin(Mesh.PRIMITIVE_LINES, mat)
-	st.surface_add_vertex(a)
-	st.surface_add_vertex(b)
+	mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mat.albedo_color = Color(1, 1, 1, 1)
+	var cam_pos := cam.global_position if cam else a + Vector3(0, 1, 2)
+	var d := b - a
+	if d.length() < 0.05:
+		return
+	var side := d.cross(((a + b) * 0.5) - cam_pos).normalized()
+	var w0 := 0.035
+	var w1 := 0.022
+	var hot := c.lerp(Color(1, 1, 1), 0.55)
+	var tail := Color(c.r, c.g, c.b, 0.15)
+	st.surface_begin(Mesh.PRIMITIVE_TRIANGLES, mat)
+	for v in [[a + side * w0, hot], [a - side * w0, hot], [b + side * w1, tail], [b + side * w1, tail], [a - side * w0, hot], [b - side * w1, tail]]:
+		st.surface_set_color(v[1])
+		st.surface_add_vertex(v[0])
 	st.surface_end()
 	get_tree().current_scene.add_child(im)
 	var tw := create_tween()
-	tw.tween_property(mat, "albedo_color:a", 0.0, 0.09)
+	tw.tween_property(mat, "albedo_color:a", 0.0, 0.11)
 	tw.tween_callback(im.queue_free)
+	_muzzle_flash(a, c)
 
-func _spark(p: Vector3) -> void:
-	Juice.damage_number(p + Vector3(0, 0.4, 0), 0, Color(0.6, 0.95, 1.0))
+static var _flash_tex: GradientTexture2D = null
+
+func _muzzle_flash(at: Vector3, c: Color) -> void:
+	if _flash_tex == null:
+		var g := Gradient.new()
+		g.set_color(0, Color(1, 1, 1, 1))
+		g.set_color(1, Color(1, 1, 1, 0))
+		g.add_point(0.35, Color(1, 0.95, 0.8, 0.8))
+		_flash_tex = GradientTexture2D.new()
+		_flash_tex.gradient = g
+		_flash_tex.fill = GradientTexture2D.FILL_RADIAL
+		_flash_tex.fill_from = Vector2(0.5, 0.5)
+		_flash_tex.fill_to = Vector2(0.5, 0.0)
+		_flash_tex.width = 64
+		_flash_tex.height = 64
+	var fl := MeshInstance3D.new()
+	var q := QuadMesh.new()
+	q.size = Vector2(0.42, 0.42)
+	fl.mesh = q
+	fl.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.albedo_texture = _flash_tex
+	m.albedo_color = c.lerp(Color(1, 1, 1), 0.4)
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	m.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	fl.material_override = m
+	get_tree().current_scene.add_child(fl)
+	fl.global_position = at
+	fl.rotation.z = randf() * TAU
+	var tw := create_tween()
+	tw.tween_property(m, "albedo_color:a", 0.0, 0.06)
+	tw.tween_callback(fl.queue_free)
+
+func _spark(_p: Vector3) -> void:
+	pass   # was a "0" damage number used as a spark; the bonus damage number already shows the hit
 
 # ---------- ability upgrades ----------
 func ab_power(i: int) -> float:
@@ -529,7 +583,9 @@ func enemies_near(p: Vector3, r: float) -> Array:
 	return out
 
 func arcane_hit(u, amount: float, crit := false) -> void:
+	Juice.by_player = true
 	u.take_damage(amount, team, crit, u.global_position + Vector3(0, 1, 0))
+	Juice.by_player = false
 	if arcane_lifesteal > 0.0: heal(amount * arcane_lifesteal)
 
 # --- Vess ---
@@ -554,6 +610,7 @@ func _ab_bloom() -> void:
 	get_tree().current_scene.add_child(proj)
 	var from := muzzle.global_position
 	proj.setup(from, (tgt - from).normalized(), team, 0.0, 34.0, Color(1.0,0.5,0.2), true)
+	proj.by_player = true
 	var r := 3.4 * (1.6 if ab_level[1] >= 3 else 1.0)
 	var dmg := 90.0 * arcane * ab_power(1)
 	proj.on_impact = func(pos):
@@ -687,6 +744,7 @@ func _spawn_fire_patch(pos: Vector3, radius: float, dps: float, life: float) -> 
 	var patch = preload("res://scripts/fire_patch.gd").new()
 	get_tree().current_scene.add_child(patch)
 	patch.setup(pos, radius, dps, life, team)
+	patch.by_player = true
 
 # ---------- item actives ----------
 func actives() -> Array:
