@@ -133,13 +133,6 @@ func run(main: Node) -> int:
 	_line("framing: hero centre x (pitch -8)", fr8.x, 0.31, 0.37, "W", "[spec 03 g]")
 	_line("framing: head top y (pitch -8)", fr8.y, 0.44, 0.52, "H", "[spec 03 g]")
 	_line("framing: torso right edge x (pitch -8)", torso_edge(p), 0.0, 0.445, "W", "[spec 03 g]")
-	var rng_state: int = Data.rng.state   # round 4: the lines added below must not shift Data.rng for the later lines
-	p.set_look(0.0, deg_to_rad(8.0))
-	await _phys(30)
-	var fu8 := framing(p)
-	_line("framing: head top y (pitch +8)", fu8.y, 0.44, 0.52, "H", "[spec 04 SIDE A 1d] V5-V7 read 0.41-0.42 H in round 3")
-	_line("framing: hero centre x (pitch +8)", fu8.x, 0.31, 0.37, "W", "[spec 03 g]")
-	p.set_look(0.0, 0.0)
 	# --- recoil + bloom (round 3, spec MAIN 2e): [design] numbers until a footage count replaces them ---
 	await _reset(start)
 	p.set_look(0.0, 0.0)
@@ -161,6 +154,38 @@ func run(main: Node) -> int:
 	_line("crosshair gap from bloom", p.crosshair_gap_px, 0.0 if p.hero_id == "sable" else 17.0, 0.5 if p.hero_id == "sable" else 21.0, "px", "[design] 12 px per degree (HUD reads player.crosshair_gap_px)")
 	await _phys(int(0.4 * 60) + 2)
 	_line("bloom reset after 0.35 s without firing", p.bloom_deg, 0.0, 0.81, "deg", "[design] resets after 0.35 s")
+	# --- lone hero under an enemy Bulwark with two enemy heroes (round 3 MAIN 3, QA 2 feel note: ~5 s) ---
+	var eb = m.towers.get("%d:Bulwark:0" % Data.RED)
+	if is_instance_valid(eb):
+		var spot: Vector3 = eb.global_position + Vector3(-4.5, 0.3, 12.0)
+		await _reset(spot)
+		p.hp = p.max_hp
+		p.set_look(0.0, 0.0)
+		var foes := 0
+		for b in m.bots:
+			if is_instance_valid(b) and b.team == Data.RED and foes < 2:
+				b.global_position = spot + Vector3(-3.0 + foes * 6.0, 0, -8.0)
+				b.velocity = Vector3.ZERO
+				foes += 1
+		var t_die := -1.0
+		for i in 60 * 30:
+			await get_tree().physics_frame
+			p.want_move = Vector3.ZERO; p.want_fire = false
+			if not p.alive:
+				t_die = i / 60.0
+				break
+		_line("lone hero 12 m from an enemy Bulwark + %d enemy heroes: seconds to die" % foes, t_die, 3.0, 8.0, "s", "[design] QA 2 saw about 5 s; not retuned this round")
+	# --- round 4 lines, run AFTER the lone-hero line so the extra game time does not change the round-3 numbers above ---
+	if not p.alive: p.respawn(start)
+	await _reset(start)
+	p.set_look(0.0, 0.0)
+	await _phys(30)
+	p.set_look(0.0, deg_to_rad(8.0))
+	await _phys(30)
+	var fu8 := framing(p)
+	_line("framing: head top y (pitch +8)", fu8.y, 0.44, 0.52, "H", "[spec 04 SIDE A 1d] V5-V7 read 0.41-0.42 H in round 3")
+	_line("framing: hero centre x (pitch +8)", fu8.x, 0.31, 0.37, "W", "[spec 03 g]")
+	p.set_look(0.0, 0.0)
 	# --- round 4 (spec SIDE A 1c): shots you can see. 2 s of sustained fire at a grunt 20 m ahead, sampled at 30 fps:
 	# a tracer or a muzzle flash must exist in >= 80 % of the frames. Real game: a streak + flare on nearly every
 	# firing frame (IGN_FhJDzbVRSgE @ 2:40, 3:00).
@@ -190,28 +215,6 @@ func run(main: Node) -> int:
 	tgt.queue_free()
 	_line("tracer/flash on screen while firing at 20 m", 100.0 * seen / maxf(frames, 1), 80.0, 100.0, "%", "[frames] IGN_FhJDzbVRSgE @ 2:40/3:00: streak or flare in nearly every firing frame")
 	_line("tracer core width at 60 m (720p)", TR.px_at(60.0, p.fov_base), 3.0, 8.0, "px", "[frames] IGN @ 3:00 streak ~6 px at 1080p; spec >= 3 px at any range")
-	Data.rng.state = rng_state
-	# --- lone hero under an enemy Bulwark with two enemy heroes (round 3 MAIN 3, QA 2 feel note: ~5 s) ---
-	var eb = m.towers.get("%d:Bulwark:0" % Data.RED)
-	if is_instance_valid(eb):
-		var spot: Vector3 = eb.global_position + Vector3(-4.5, 0.3, 12.0)
-		await _reset(spot)
-		p.hp = p.max_hp
-		p.set_look(0.0, 0.0)
-		var foes := 0
-		for b in m.bots:
-			if is_instance_valid(b) and b.team == Data.RED and foes < 2:
-				b.global_position = spot + Vector3(-3.0 + foes * 6.0, 0, -8.0)
-				b.velocity = Vector3.ZERO
-				foes += 1
-		var t_die := -1.0
-		for i in 60 * 30:
-			await get_tree().physics_frame
-			p.want_move = Vector3.ZERO; p.want_fire = false
-			if not p.alive:
-				t_die = i / 60.0
-				break
-		_line("lone hero 12 m from an enemy Bulwark + %d enemy heroes: seconds to die" % foes, t_die, 3.0, 8.0, "s", "[design] QA 2 saw about 5 s; not retuned this round")
 	print("[ruler] RESULT %d/%d pass" % [lines.size() - fails, lines.size()])
 	return 0 if fails == 0 else 1
 
