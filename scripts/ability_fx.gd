@@ -443,9 +443,12 @@ static func _trail_dot(root: Node, pos: Vector3, c: Color) -> void:
 static func _ashward(root: Node, caster: Node3D, c: Color) -> void:
 	var dur := 4.0
 	var chest := Vector3(0, 1.05, 0)
-	var shell := _part(root, "ashward", _sphere(1.0), _mat(c.lerp(Color(0.6, 0.85, 1.0), 0.35), 2.2, 3), caster.global_position + chest, [0.05, dur - 0.5, 0.45])
-	shell.follow = caster; shell.offset = chest
-	shell.s0 = Vector3.ONE * 0.7; shell.s1 = Vector3(1.25, 1.35, 1.25); shell.s_time = 0.2
+	# shell hugs the body (0.62 x 1.05 m): the old 1.25 m bubble, seen from the over-shoulder camera 1.7 m back, filled
+	# ~90 % of the frame with a white fresnel wash (fixed view V4 t=18, lum 199). Real game: a self-shield reads as a
+	# tight tinted outline on the hero, not a room-sized bubble.
+	var shell := _part(root, "ashward", _sphere(1.0), _mat(c.lerp(Color(0.6, 0.85, 1.0), 0.35), 1.2, 3), caster.global_position + chest, [0.05, dur - 0.5, 0.45])
+	shell.follow = caster; shell.offset = chest; shell.a_max = 0.6
+	shell.s0 = Vector3(0.45, 0.8, 0.45); shell.s1 = Vector3(0.62, 1.05, 0.62); shell.s_time = 0.2
 	# ash swirl: 8 cards orbiting the caster at 1.0 m (was 1.8 m: crossed the camera), heights 0.3-2.4 m, ember-grey
 	var pivot := _part(root, "ashward", _plane(Vector2(2, 2)), _mat(c, 1.6, 1), caster.global_position + Vector3(0, 0.08, 0), [0.05, dur - 0.5, 0.45])
 	pivot.follow = caster; pivot.offset = Vector3(0, 0.08, 0); pivot.spin = 2.4
