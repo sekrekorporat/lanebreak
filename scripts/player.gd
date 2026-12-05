@@ -101,9 +101,18 @@ var items_owned: Array = []
 var yaw := 0.0
 var pitch := -0.06
 const CAM_PIVOT_Y := 1.62
-const CAM_SHOULDER := 0.50      # round 3 (spec MAIN 2g): torso edge >= 70 px left of the crosshair, hero centre 0.31-0.37 W (was 0.38)
+# round 4 (spec SIDE A 1d): the hero was ~1.25x the reference size (hood top to belt ~300 px at 720p vs ~235 px,
+# IGN_FhJDzbVRSgE @ 2:40) and cut at the waist; the camera now stands 1.62 m back (was 1.30) so hood-to-belt is
+# 230-250 px and the frame shows down to the upper thigh; the shoulder offset grows 0.50 -> 0.55 to keep the hero
+# centre at 0.31-0.37 W.
+const CAM_SHOULDER := 0.55      # round 3: 0.50 (torso edge >= 70 px left of the crosshair, hero centre 0.31-0.37 W)
 const CAM_UP := 0.08            # round 3: rendered head top (Head bone after the aim pose) 0.47 H; 0.20 put the hood at 0.55 H in look render 2 (round 2: 0.12)
-var cam_dist := 1.30              # round 2 (was 2.45): head top ~0.44 H, bottom edge cuts the hips, hero centre ~0.37 W
+const CAM_UP_PER_RAD := 0.0     # extra camera height per radian of upward pitch (round 4 1d: head top stays 0.44-0.52 H at +8 deg)
+const CAM_MIN_HEAD := 1.0       # round 4 (QA 2/3 S2): near walls the camera keeps >= 1.0 m from the head ...
+const CAM_FADE_HEAD := 1.2      # ... and the hero fades to 30 % when the camera is closer than 1.2 m
+var cam_dist := 1.62              # round 4 (was 1.30; round 2 was 2.45)
+var _faded := false
+var _fade_meshes: Array = []
 var fov_base := 62.0              # vertical FOV (≈ 90° horizontal at 16:9)
 var _cam_low := 0.0
 
@@ -189,7 +198,7 @@ func _build_camera() -> void:
 	cam_pitch = Node3D.new()
 	cam_yaw.add_child(cam_pitch)
 	cam = Camera3D.new()
-	cam.position = Vector3(CAM_SHOULDER, CAM_UP, cam_dist)  # over the right shoulder, behind (local +Z = back)
+	cam.position = cam_offset()  # over the right shoulder, behind (local +Z = back)
 	cam.fov = fov_base
 	cam.near = 0.08
 	cam.current = true
@@ -394,18 +403,40 @@ func _physics_process(delta: float) -> void:
 			if Input.is_action_just_pressed("item_%d" % (k+1)):
 				use_active(k)
 
+func cam_offset() -> Vector3:
+	return Vector3(CAM_SHOULDER, CAM_UP + CAM_UP_PER_RAD * maxf(pitch, 0.0), cam_dist)
+
 func _resolve_cam_collision() -> void:
 	var from := cam_pitch.global_position
-	var desired := cam_pitch.to_global(Vector3(CAM_SHOULDER, CAM_UP, cam_dist))
+	var off := cam_offset()
+	var desired := cam_pitch.to_global(off)
 	var sp := get_world_3d().direct_space_state
 	var q := PhysicsRayQueryParameters3D.create(from, desired, WORLD)
 	var hit := sp.intersect_ray(q)
 	if hit:
 		var d := from.distance_to(hit.position) - 0.25
-		var t := clampf(d / from.distance_to(desired), 0.2, 1.0)
-		cam.position = Vector3(CAM_SHOULDER * t, CAM_UP, cam_dist * t)
+		# round 4 (QA 2/3 S2): never closer than CAM_MIN_HEAD to the head (round 3 allowed 0.2 x = 0.33 m: the
+		# camera sat on the hood); a wall nearer than that is seen from inside (its back faces are culled)
+		var t_min := clampf(CAM_MIN_HEAD / off.length(), 0.2, 1.0)
+		var t := clampf(d / from.distance_to(desired), t_min, 1.0)
+		cam.position = Vector3(off.x * t, off.y, off.z * t)
 	else:
-		cam.position = Vector3(CAM_SHOULDER, CAM_UP, cam_dist)
+		cam.position = off
+	_set_hero_fade(cam.global_position.distance_to(from) < CAM_FADE_HEAD)
+
+# hero at 30 % when the camera is very close (per-instance transparency works for every material incl. shaders)
+func _set_hero_fade(on: bool) -> void:
+	if on == _faded or model == null:
+		return
+	_faded = on
+	if _fade_meshes.is_empty() or not is_instance_valid(_fade_meshes[0]):
+		_fade_meshes = model.find_children("*", "GeometryInstance3D", true, false)
+	for g in _fade_meshes:
+		if is_instance_valid(g):
+			(g as GeometryInstance3D).transparency = 0.7 if on else 0.0
+
+func hero_faded() -> bool:
+	return _faded
 
 func start_reload() -> void:
 	if _reloading or ammo == gun_mag:

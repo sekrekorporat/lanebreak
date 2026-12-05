@@ -213,7 +213,10 @@ func build_hero(id: String, team_col: Color, mark_col: Color) -> void:
 	build(L.coat, L.dark, team_col, 1.0, false)
 	if skel == null: return
 	if mesh: mesh.visible = false
-	under_col = (L.dark as Color).lightened(0.08)
+	# round 4 (spec SIDE A 1a): the base body pokes through the coat at the shoulder blades (the ~120x85 px salmon
+	# patch on V2/V4/V5/V7, confirmed by tinting it green in a one-frame probe). Below the neck it is now exactly
+	# the coat's flat colour, so where it pokes through it reads as coat (bare arms become coat sleeves).
+	under_col = coat_flat(L.coat)
 	_q_body(L.female, L.hair, L.hair_col)
 	var pre := "Female_Ranger_" if L.female else "Male_Ranger_"
 	var parts := ["Body", "Legs", "Feet", "Arms_Bracer", "Acc_Pauldron", "Belt"]
@@ -291,8 +294,8 @@ void vertex() { my = VERTEX.y; }
 void fragment() {
 	vec3 c = has_tex ? texture(tex, UV).rgb : vec3(0.8, 0.65, 0.55);
 	float k = smoothstep(neck_y - 0.03, neck_y + 0.03, my);
-	ALBEDO = mix(under.rgb * (0.75 + 0.25 * c), c, k);
-	ROUGHNESS = mix(0.9, 0.6, k);
+	ALBEDO = mix(under.rgb, c, k);
+	ROUGHNESS = mix(0.75, 0.6, k);
 }
 """
 var under_col := Color(0.12, 0.11, 0.1)

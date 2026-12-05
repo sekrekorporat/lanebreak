@@ -124,7 +124,8 @@ func run(main: Node) -> int:
 	# torso right edge >= 70 px left of the crosshair at 1280 = <= 0.445 W), level and at pitch -8 deg
 	_line("framing: hero centre x (level)", fr.x, 0.31, 0.37, "W", "[frames] IGN/MikaelS/Mast grid, spec 03 g")
 	_line("framing: head top y (level)", fr.y, 0.44, 0.52, "H", "[frames] IGN/MikaelS/Mast grid, spec 03 g")
-	_line("framing: hip y (bottom edge cuts hips)", fr.z, 0.95, 1.08, "H", "[frames] IGN/MikaelS/Mast grid")
+	_line("framing: hip y (frame shows to the upper thigh)", fr.z, 0.84, 0.95, "H", "[frames] IGN @ 2:40: visible to mid-thigh (round 4 1d; round 3 band 0.95-1.08 cut the hips)")
+	_line("framing: hood top to belt (level, 720p)", belt_px(p), 230.0, 250.0, "px", "[frames] IGN @ 2:40 ~235 px (spec 04 SIDE A 1d)")
 	_line("framing: torso right edge x (level)", torso_edge(p), 0.0, 0.445, "W", "[spec 03 g] >= 70 px left of the crosshair at 1280")
 	p.set_look(0.0, deg_to_rad(-8.0))
 	await _phys(30)
@@ -132,6 +133,12 @@ func run(main: Node) -> int:
 	_line("framing: hero centre x (pitch -8)", fr8.x, 0.31, 0.37, "W", "[spec 03 g]")
 	_line("framing: head top y (pitch -8)", fr8.y, 0.44, 0.52, "H", "[spec 03 g]")
 	_line("framing: torso right edge x (pitch -8)", torso_edge(p), 0.0, 0.445, "W", "[spec 03 g]")
+	var rng_state: int = Data.rng.state   # round 4: the lines added below must not shift Data.rng for the later lines
+	p.set_look(0.0, deg_to_rad(8.0))
+	await _phys(30)
+	var fu8 := framing(p)
+	_line("framing: head top y (pitch +8)", fu8.y, 0.44, 0.52, "H", "[spec 04 SIDE A 1d] V5-V7 read 0.41-0.42 H in round 3")
+	_line("framing: hero centre x (pitch +8)", fu8.x, 0.31, 0.37, "W", "[spec 03 g]")
 	p.set_look(0.0, 0.0)
 	# --- recoil + bloom (round 3, spec MAIN 2e): [design] numbers until a footage count replaces them ---
 	await _reset(start)
@@ -183,6 +190,7 @@ func run(main: Node) -> int:
 	tgt.queue_free()
 	_line("tracer/flash on screen while firing at 20 m", 100.0 * seen / maxf(frames, 1), 80.0, 100.0, "%", "[frames] IGN_FhJDzbVRSgE @ 2:40/3:00: streak or flare in nearly every firing frame")
 	_line("tracer core width at 60 m (720p)", TR.px_at(60.0, p.fov_base), 3.0, 8.0, "px", "[frames] IGN @ 3:00 streak ~6 px at 1080p; spec >= 3 px at any range")
+	Data.rng.state = rng_state
 	# --- lone hero under an enemy Bulwark with two enemy heroes (round 3 MAIN 3, QA 2 feel note: ~5 s) ---
 	var eb = m.towers.get("%d:Bulwark:0" % Data.RED)
 	if is_instance_valid(eb):
@@ -206,6 +214,18 @@ func run(main: Node) -> int:
 		_line("lone hero 12 m from an enemy Bulwark + %d enemy heroes: seconds to die" % foes, t_die, 3.0, 8.0, "s", "[design] QA 2 saw about 5 s; not retuned this round")
 	print("[ruler] RESULT %d/%d pass" % [lines.size() - fails, lines.size()])
 	return 0 if fails == 0 else 1
+
+# hood top (rendered head top) to the belt (0.63 of the model height above the feet), px of a 720-line frame
+func belt_px(pl: Node) -> float:
+	var cam: Camera3D = pl.cam
+	var inv := cam.global_transform.affine_inverse()
+	var tv := tan(deg_to_rad(cam.fov) * 0.5)
+	var ht: Vector3 = pl.model.head_top_w
+	var gp: Vector3 = pl.global_position
+	var belt := Vector3(gp.x, gp.y + (ht.y - gp.y) * 0.63, gp.z)
+	var a: Vector3 = inv * ht
+	var b: Vector3 = inv * belt
+	return ((a.y / -a.z) - (b.y / -b.z)) / (2.0 * tv) * 720.0
 
 # screen x (16:9 fraction) of the torso's right edge: chest height, 0.24 m right of the body centre
 func torso_edge(pl: Node) -> float:
