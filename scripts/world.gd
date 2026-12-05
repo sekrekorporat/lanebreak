@@ -1,0 +1,407 @@
+extends Node3D
+class_name World
+# LANEBREAK — the street dressing (round 4 MAIN 1): building fronts with doors, shop windows, window rows, ledges and
+# cornices; sign boards with our own invented shop names; wall lamps; overhead cables with half-coloured pennants;
+# sidewalks, lane centre strips and lane marks; paved jungle camps; cover props (crates, barrels, carts).
+# Real game: every lane frame shows building fronts with rows of windows, doors and ledges, sign boards, wall lamps,
+# kerbs and road marks and overhead lines, with calm grey walls so team colours stand out (IGN_FhJDzbVRSgE @ 0:50,
+# 1:50, 2:40, 3:00). We copy how that READS, not its 1930s city, sign texts or art: ours is an old stone town.
+#
+# Everything here is visual only: no collision is added or moved (the collision boxes stay in main.gd), so the fixed
+# views and the demo stay comparable round to round. Repeated parts are MultiMeshes (one per part type) on render
+# layer 2, which the lamp lights skip, so a lamp never adds a light pass to a map-sized MultiMesh.
+
+const TEX := "res://assets/textures/"
+const DETAIL_LAYER := 2          # VisualInstance3D.layers bit 2 (value 2)
+const SEED := 20261205
+
+# palette (spec 4, 1b): calm grey stone; warmth comes from light, lamps and signs
+const C_PLASTER := Color8(0xB4, 0xB0, 0xA8)
+const C_ROUGH := Color8(0x98, 0x95, 0x90)
+const C_BLOCK := Color8(0x8F, 0x8A, 0x84)
+const C_BAND := Color8(0x5E, 0x5A, 0x55)
+const C_ROOF := Color8(0x4A, 0x4E, 0x57)
+const C_COBBLE := Color8(0x7C, 0x78, 0x73)
+const C_WALK := Color8(0xA6, 0xA2, 0x9A)
+const C_WOOD := Color8(0x3B, 0x2A, 0x1E)
+const C_CRATE := Color8(0x6B, 0x4A, 0x2E)
+const C_GLASS := Color8(0x1E, 0x2A, 0x38)
+const C_LIT_SHOP := Color8(0xFF, 0xC4, 0x7A)
+const C_LIT_UP := Color8(0xFF, 0xD9, 0xA0)
+const C_IRON := Color8(0x22, 0x25, 0x2B)
+const C_LANTERN := Color8(0xFF, 0xC0, 0x7A)
+const C_SIGN := Color8(0x1C, 0x1F, 0x26)
+const C_SIGN_TEXT := Color8(0xE9, 0xDF, 0xC8)
+const C_CABLE := Color8(0x1A, 0x1A, 0x1A)
+const C_BLUE := Color8(0x4F, 0xB3, 0xFF)
+const C_RED := Color8(0xFF, 0x66, 0x58)
+
+# our own invented shop names (none appears in the reference footage)
+const SHOP_NAMES := ["EMBER & SONS", "THE GILDED ANVIL", "SHARDWRIGHT", "LANTERN ROW", "COVENANT ARMS",
+	"SLATE & SALT", "OLD KILN BAKERY", "THE IRON KETTLE", "WICK & TALLOW", "COPPERGATE", "THE CROOKED NAIL",
+	"BELLMAKER", "MOSSWORTH TEA", "THE TWO RAVENS", "HEARTHSTONE INN", "QUILL & SEAL", "ASHWELL APOTHECARY",
+	"THE BRASS OWL", "GREYWATER FISH", "TINKER'S YARD", "STONEBRIDGE BANK", "THE AMBER CUP", "MARROW & CO.",
+	"NORTHWICK BOOKS", "THE PATIENT LAMP", "FLINT & FEATHER", "OAKHOLLOW", "THE SALT CELLAR"]
+
+var rng := RandomNumberGenerator.new()   # heights + wall pick: same sequence (and so same heights) as round 3's demo
+var draws := 0                           # draws taken from rng (main.gd re-syncs the global RNG in --demo)
+var deco := RandomNumberGenerator.new()  # look-only choices (lit windows, names): never touches gameplay
+var safe_gfx := false
+var buildings: Array = []                # [{pos, size}] footprints (for the face-visibility test)
+var _parts := {}                         # part name -> Array[Transform3D]
+var _part_mesh := {}                     # part name -> Mesh
+var _part_mat := {}                      # part name -> Material
+var _wall_mats: Array = []
+var _roof_mat: Material
+var _band_mat: Material
+var _sign_i := 0
+var stats := {}                          # counts for the selftest / dev.md
+var lights := 0
+
+func setup(gfx_safe: bool) -> void:
+	safe_gfx = gfx_safe
+	rng.seed = SEED
+	deco.seed = SEED + 7
+	_wall_mats = [mat("worn_plaster_wall", C_PLASTER, 0.22), mat("rustic_stone_wall", C_ROUGH, 0.25), mat("medieval_blocks_02", C_BLOCK, 0.25)]
+	_roof_mat = mat("roof_slates_02", C_ROOF, 0.35)
+	_band_mat = mat("medieval_blocks_02", C_BAND, 0.3)
+	var unit := BoxMesh.new(); unit.size = Vector3.ONE
+	var glass := StandardMaterial3D.new(); glass.albedo_color = C_GLASS; glass.roughness = 0.2; glass.metallic = 0.35
+	var lit_up := StandardMaterial3D.new(); lit_up.albedo_color = C_LIT_UP.darkened(0.55); lit_up.emission_enabled = true; lit_up.emission = C_LIT_UP; lit_up.emission_energy_multiplier = 0.5
+	var lit_shop := StandardMaterial3D.new(); lit_shop.albedo_color = C_LIT_SHOP.darkened(0.5); lit_shop.emission_enabled = true; lit_shop.emission = C_LIT_SHOP; lit_shop.emission_energy_multiplier = 0.6
+	var frame := mat("medieval_blocks_02", Color8(0x7A, 0x76, 0x70), 0.5)
+	var wood := StandardMaterial3D.new(); wood.albedo_color = C_WOOD; wood.roughness = 0.8
+	var iron := StandardMaterial3D.new(); iron.albedo_color = C_IRON; iron.roughness = 0.55; iron.metallic = 0.6
+	var lantern := StandardMaterial3D.new(); lantern.albedo_color = C_LANTERN.darkened(0.3); lantern.emission_enabled = true; lantern.emission = C_LANTERN; lantern.emission_energy_multiplier = 2.0
+	var board := StandardMaterial3D.new(); board.albedo_color = C_SIGN; board.roughness = 0.7
+	var cable := StandardMaterial3D.new(); cable.albedo_color = C_CABLE; cable.roughness = 0.6
+	var pen_b := StandardMaterial3D.new(); pen_b.albedo_color = C_BLUE.darkened(0.2); pen_b.emission_enabled = true; pen_b.emission = C_BLUE; pen_b.emission_energy_multiplier = 0.35; pen_b.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var pen_r := StandardMaterial3D.new(); pen_r.albedo_color = C_RED.darkened(0.2); pen_r.emission_enabled = true; pen_r.emission = C_RED; pen_r.emission_energy_multiplier = 0.35; pen_r.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var crate := StandardMaterial3D.new(); crate.albedo_color = C_CRATE; crate.roughness = 0.85
+	var band := StandardMaterial3D.new(); band.albedo_color = Color8(0x2E, 0x30, 0x34); band.roughness = 0.5; band.metallic = 0.5
+	var barrel := StandardMaterial3D.new(); barrel.albedo_color = Color8(0x5A, 0x40, 0x2A); barrel.roughness = 0.8
+	var tarp := StandardMaterial3D.new(); tarp.albedo_color = Color8(0x5C, 0x5A, 0x48); tarp.roughness = 0.95
+	var walk := mat("cobblestone_05", C_WALK, 0.45)
+	var strip := mat("cobblestone_05", Color8(0x5F, 0x5C, 0x58), 0.3)
+	var mark_b := StandardMaterial3D.new(); mark_b.albedo_color = Color.from_hsv(C_BLUE.h, C_BLUE.s * 0.25, 0.72); mark_b.roughness = 0.9
+	var mark_r := StandardMaterial3D.new(); mark_r.albedo_color = Color.from_hsv(C_RED.h, C_RED.s * 0.25, 0.72); mark_r.roughness = 0.9
+	var cyl := CylinderMesh.new(); cyl.top_radius = 0.5; cyl.bottom_radius = 0.5; cyl.height = 1.0; cyl.radial_segments = 12; cyl.rings = 1
+	var pen := PrismMesh.new(); pen.size = Vector3(0.36, 0.5, 0.02)   # a hanging triangle (scaled y negative = points down)
+	for p in [["frame", unit, frame], ["glass", unit, glass], ["lit_up", unit, lit_up], ["lit_shop", unit, lit_shop],
+			["ledge", unit, frame], ["band", unit, _band_mat], ["door", unit, wood], ["surround", unit, mat("medieval_blocks_02", Color8(0x6A, 0x66, 0x60), 0.4)],
+			["board", unit, board], ["iron", unit, iron], ["lantern", unit, lantern], ["cable", unit, cable],
+			["pen_b", pen, pen_b], ["pen_r", pen, pen_r], ["crate", unit, crate], ["crate_band", unit, band],
+			["barrel", cyl, barrel], ["tarp", unit, tarp], ["walk", unit, walk], ["strip", unit, strip],
+			["mark_b", unit, mark_b], ["mark_r", unit, mark_r], ["cart_wood", unit, wood], ["wheel", cyl, wood]]:
+		_part_mesh[p[0]] = p[1]
+		_part_mat[p[0]] = p[2]
+		_parts[p[0]] = []
+
+func mat(tex: String, tint := Color(1, 1, 1), uv := 0.25, rough := 0.9) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_color = tint
+	m.roughness = rough
+	var base := TEX + tex + "/"
+	if ResourceLoader.exists(base + "albedo.jpg"):
+		m.albedo_texture = load(base + "albedo.jpg")
+		if ResourceLoader.exists(base + "normal.jpg") and not safe_gfx:
+			m.normal_enabled = true
+			m.normal_texture = load(base + "normal.jpg")
+		m.uv1_triplanar = true
+		m.uv1_world_triplanar = true
+		m.uv1_scale = Vector3(uv, uv, uv)
+		m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	return m
+
+func _add(part: String, pos: Vector3, size: Vector3, basis := Basis.IDENTITY) -> void:
+	_parts[part].append(Transform3D(basis * Basis.from_scale(size), pos))
+
+# ---------------- buildings ----------------
+# Draw order of `rng` is the same as round 3's _building(): height, wall pick, window emission. So every match (not only
+# --demo) gets the map round 3's demo had: the same heights and the same collision boxes.
+func next_height(lo: float, hi: float) -> float:
+	draws += 1
+	return rng.randf_range(lo, hi)
+
+func building(parent: Node3D, pos: Vector3, hgt: float, footprint := Vector3(8, 0, 10)) -> void:
+	var wall_i := rng.randi() % _wall_mats.size(); draws += 1
+	rng.randf_range(0.2, 0.8); draws += 1          # round 3's window-strip emission draw (kept for the sequence)
+	var sz := Vector3(footprint.x, hgt, footprint.z)
+	var sb := StaticBody3D.new()
+	sb.collision_layer = 1
+	var cs := CollisionShape3D.new()
+	var bs := BoxShape3D.new(); bs.size = sz
+	cs.shape = bs; cs.position.y = hgt / 2
+	sb.add_child(cs)
+	var m := MeshInstance3D.new()
+	var bm := BoxMesh.new(); bm.size = sz
+	m.mesh = bm; m.position.y = hgt / 2
+	m.material_override = _wall_mats[wall_i]
+	sb.add_child(m)
+	var roof := MeshInstance3D.new()
+	var pm := PrismMesh.new(); pm.size = Vector3(sz.x + 0.6, 2.2, sz.z + 0.6)
+	roof.mesh = pm; roof.position.y = hgt + 1.1
+	roof.material_override = _roof_mat
+	sb.add_child(roof)
+	sb.position = pos
+	parent.add_child(sb)
+	buildings.append({"pos": pos, "size": sz})
+
+func _inside_building(p: Vector3, skip: int) -> bool:
+	for i in buildings.size():
+		if i == skip: continue
+		var b: Dictionary = buildings[i]
+		var bp: Vector3 = b.pos
+		var s: Vector3 = b.size
+		if absf(p.x - bp.x) < s.x * 0.5 and absf(p.z - bp.z) < s.z * 0.5:
+			return true
+	return false
+
+# After all buildings are placed: dress every visible face. Fronts (faces onto a lane, a base plaza or a jungle street
+# along x) get the ground floor (door + shop windows + a sign); every visible face gets window rows, ledges, a cornice.
+func dress_buildings(parent: Node3D) -> void:
+	var walls := 0
+	for bi in buildings.size():
+		var b: Dictionary = buildings[bi]
+		var pos: Vector3 = b.pos
+		var sz: Vector3 = b.size
+		# dark ground-floor band (3.2 m), 2 cm proud of the wall on every side
+		_add("band", pos + Vector3(0, 1.6, 0), Vector3(sz.x + 0.04, 3.2, sz.z + 0.04))
+		for n in [Vector3.RIGHT, Vector3.LEFT, Vector3.BACK, Vector3.FORWARD]:
+			var half: float = (sz.x if n.x != 0 else sz.z) * 0.5
+			var width: float = sz.z if n.x != 0 else sz.x
+			var c: Vector3 = pos + n * half
+			var out1: Vector3 = c + n * 1.0
+			var out2: Vector3 = c + n * 2.6
+			if _inside_building(out1, bi) or _inside_building(out2, bi): continue
+			if absf(out1.x) > 41.0 or absf(out1.z) > 67.0: continue
+			if (absf(pos.x) > 20.0 and n.x * pos.x > 0.0) or (absf(pos.z) > 55.0 and n.z * pos.z > 0.0): continue   # faces the map edge
+			var t: Vector3 = Vector3.UP.cross(n)       # along the face (right-handed basis with n)
+			var front := false
+			if absf(pos.z) > 55.0:
+				front = n.z != 0 and signf(n.z) == -signf(pos.z)
+			else:
+				front = n.x != 0
+			walls += 1
+			_dress_face(parent, c, n, t, width, sz.y, front)
+	stats["faces"] = walls
+
+func _dress_face(parent: Node3D, c: Vector3, n: Vector3, t: Vector3, width: float, hgt: float, front: bool) -> void:
+	var rot := Basis(t, Vector3.UP, n)              # local x along the face, z out of it
+	# ground floor (fronts only): one door + shop windows, a sign over a shop window, a sidewalk
+	if front:
+		var slots := maxi(1, int(floor((width - 0.4) / 3.2)))
+		var door_i := slots / 2
+		var sign_done := false
+		for i in slots:
+			var off: float = -width * 0.5 + (float(i) + 0.5) * width / float(slots)
+			var p: Vector3 = c + t * off
+			if i == door_i:
+				_add("surround", p + Vector3(0, 1.22, 0) + n * 0.07, Vector3(1.45, 2.45, 0.14), rot)
+				_add("door", p + Vector3(0, 1.1, 0) + n * 0.155, Vector3(1.1, 2.2, 0.03), rot)
+			else:
+				_add("frame", p + Vector3(0, 1.4, 0) + n * 0.03, Vector3(2.56, 1.76, 0.06), rot)
+				_add("lit_shop" if deco.randf() < 0.5 else "glass", p + Vector3(0, 1.4, 0) + n * 0.065, Vector3(2.4, 1.6, 0.01), rot)
+				stats["windows"] = stats.get("windows", 0) + 1
+				if not sign_done and _wants_sign(c):
+					_sign(parent, p + Vector3(0, 3.4, 0) + n * 0.36, rot)   # 0.36 m out: in front of the ledge
+					sign_done = true
+		_add("walk", c + n * 0.8 + Vector3(0, 0.025, 0), Vector3(width + 0.4, 0.05, 1.6), rot)
+	# upper floors every 3.0 m: windows 1.0 x 1.5 m every 2.6 m, frames 0.06 m proud, ledge under each row, 35 % lit
+	var cols := maxi(1, int(floor((width - 0.8) / 2.6)))
+	var k := 0
+	while true:
+		var wy := 3.2 + 3.0 * k + 1.55
+		if wy + 0.75 > hgt - 0.7: break
+		_add("ledge", c + Vector3(0, wy - 0.95, 0) + n * 0.15, Vector3(width + 0.1, 0.35, 0.30), rot)
+		for i in cols:
+			var off: float = (float(i) - float(cols - 1) * 0.5) * 2.6
+			var p: Vector3 = c + t * off + Vector3(0, wy, 0)
+			_add("frame", p + n * 0.03, Vector3(1.16, 1.66, 0.06), rot)
+			_add("lit_up" if deco.randf() < 0.35 else "glass", p + n * 0.065, Vector3(1.0, 1.5, 0.01), rot)
+			stats["windows"] = stats.get("windows", 0) + 1
+		k += 1
+	# cornice at the eaves
+	_add("ledge", c + Vector3(0, hgt - 0.2, 0) + n * 0.2, Vector3(width + 0.4, 0.4, 0.4), rot)
+
+# signs on fronts that face a lane (centre within 10.5 m) and on every other base-plaza front
+var _plaza_fronts := 0
+func _wants_sign(c: Vector3) -> bool:
+	if absf(c.z) > 55.0:
+		_plaza_fronts += 1
+		return _plaza_fronts % 2 == 1
+	for lx in Data.LANES:
+		if absf(c.x - float(lx)) <= 10.5: return true
+	return false
+
+func _sign(parent: Node3D, at: Vector3, rot: Basis) -> void:
+	var name_txt: String = SHOP_NAMES[_sign_i % SHOP_NAMES.size()]
+	_sign_i += 1
+	var w := maxf(2.4, 0.2 * name_txt.length() + 0.5)
+	_add("board", at, Vector3(w, 0.7, 0.08), rot)
+	var l := Label3D.new()
+	l.text = name_txt
+	l.font_size = 72
+	l.outline_size = 10
+	l.pixel_size = 0.0052
+	l.modulate = C_SIGN_TEXT
+	l.outline_modulate = Color(0.05, 0.05, 0.06, 0.9)
+	l.shaded = false
+	l.double_sided = false
+	l.layers = DETAIL_LAYER
+	l.transform = Transform3D(rot, at + rot.z * 0.05)
+	l.name = "Sign"
+	l.add_to_group("sign")
+	parent.add_child(l)
+	stats["signs"] = stats.get("signs", 0) + 1
+
+# ---------------- lamps, cables, ground ----------------
+# Wall lamps every 14 m on both sides of each lane (outer side on the house fronts, inner side on iron posts), lanterns
+# glow; only `max_lights` of them carry an OmniLight (no shadows, range 7 m) and those skip the detail layer.
+func street(parent: Node3D, lanes: Array, half_w: float, max_lights := 12) -> void:
+	var lamp_i := 0
+	for li in lanes.size():
+		var lx: float = lanes[li]
+		var out_dir := signf(lx)                       # outer side (house fronts at x = +-23)
+		for side in [out_dir, -out_dir]:
+			var z := -49.0
+			var j := 0
+			while z <= 49.5:
+				var outer: bool = side == out_dir
+				var base_x: float = 23.0 * out_dir if outer else lx + float(side) * (half_w + 1.4)
+				var toward: float = -float(side)       # the arm points into the lane
+				var mount := Vector3(base_x, 0, z)
+				if not outer:
+					_add("iron", mount + Vector3(0, 2.1, 0), Vector3(0.14, 4.2, 0.14))
+				var arm_y := 4.2 if outer else 4.1
+				_add("iron", mount + Vector3(toward * 0.4, arm_y, 0), Vector3(0.8, 0.07, 0.07))
+				var lamp_pos := mount + Vector3(toward * 0.75, arm_y - 0.32, 0)
+				_add("iron", lamp_pos + Vector3(0, 0.22, 0), Vector3(0.32, 0.06, 0.32))
+				_add("lantern", lamp_pos, Vector3(0.24, 0.36, 0.24))
+				var want_light := (j % 2 == 0) if outer else (j == 2 or j == 5)
+				if want_light and lights < max_lights:
+					var ol := OmniLight3D.new()
+					ol.light_color = C_LANTERN
+					ol.omni_range = 7.0
+					ol.light_energy = 0.8
+					ol.shadow_enabled = false
+					ol.light_cull_mask = 1                 # walls + ground only, never the map-wide detail MultiMeshes
+					ol.position = lamp_pos + Vector3(toward * 0.1, -0.1, 0)
+					ol.name = "Lamp"
+					parent.add_child(ol)
+					lights += 1
+				stats["lamps"] = stats.get("lamps", 0) + 1
+				lamp_i += 1
+				z += 14.0
+				j += 1
+		# two overhead cables 6 m up, sagging between anchors every 16 m; a pennant every 8 m in the half's colour
+		for cx in [lx - 1.6, lx + 1.6]:
+			var z0 := -56.0
+			while z0 < 56.0:
+				var z1: float = minf(z0 + 16.0, 56.0)
+				var segs := 4
+				for s in segs:
+					var za: float = lerpf(z0, z1, float(s) / segs)
+					var zb: float = lerpf(z0, z1, float(s + 1) / segs)
+					var ya := 6.0 - 0.45 * sin(PI * float(s) / segs)
+					var yb := 6.0 - 0.45 * sin(PI * float(s + 1) / segs)
+					_strut("cable", Vector3(cx, ya, za), Vector3(cx, yb, zb), 0.04)
+				z0 = z1
+			var zp := -52.0
+			while zp <= 52.0:
+				if absf(zp) > 1.0:
+					var yy := 6.0 - 0.45 * sin(PI * fposmod(zp + 56.0, 16.0) / 16.0)
+					# PrismMesh points up: flip it so the pennant hangs down from the cable
+					_add("pen_b" if zp > 0.0 else "pen_r", Vector3(cx, yy - 0.27, zp), Vector3(1, -1, 1), Basis(Vector3.UP, PI * 0.5))
+					stats["pennants"] = stats.get("pennants", 0) + 1
+				zp += 8.0
+		# ground: darker centre strip + worn lane marks every 12 m in the half's team colour at 25 % saturation
+		_add("strip", Vector3(lx, 0.035, 0), Vector3(2.6, 0.01, 108.0))
+		var zm := -48.0
+		while zm <= 48.0:
+			if absf(zm) > 2.0:
+				_add("mark_b" if zm > 0.0 else "mark_r", Vector3(lx, 0.042, zm), Vector3(0.3, 0.01, 2.0))
+			zm += 12.0
+
+func _strut(part: String, a: Vector3, b: Vector3, thick: float) -> void:
+	var up := (b - a)
+	var l := up.length()
+	if l < 0.01: return
+	up /= l
+	var ref := Vector3.RIGHT if absf(up.dot(Vector3.RIGHT)) < 0.95 else Vector3.FORWARD
+	var x := up.cross(ref).normalized()
+	var z := x.cross(up).normalized()
+	_parts[part].append(Transform3D(Basis(x * thick, up * l, z * thick), (a + b) * 0.5))
+
+# jungle camp: a paved round with a low kerb (was a stone ring)
+func camp(parent: Node3D, at: Vector3) -> void:
+	var pave := MeshInstance3D.new()
+	var cm := CylinderMesh.new(); cm.top_radius = 4.1; cm.bottom_radius = 4.1; cm.height = 0.05; cm.radial_segments = 24
+	pave.mesh = cm
+	pave.material_override = mat("cobblestone_05", Color8(0x8A, 0x86, 0x7E), 0.45)
+	pave.position = at + Vector3(0, 0.03, 0)
+	parent.add_child(pave)
+	var kerb := MeshInstance3D.new()
+	var tm := TorusMesh.new(); tm.inner_radius = 4.05; tm.outer_radius = 4.4; tm.rings = 32; tm.ring_segments = 6
+	kerb.mesh = tm
+	kerb.scale = Vector3(1, 0.5, 1)
+	kerb.material_override = mat("medieval_blocks_02", Color8(0x80, 0x7C, 0x76), 0.5)
+	kerb.position = at + Vector3(0, 0.06, 0)
+	parent.add_child(kerb)
+
+# cover prop on a 2.2 x 1.4 x 2.2 m collision box (the box itself is made in main.gd): crates, barrels + tarp, cart
+func cover_prop(at: Vector3, i: int) -> void:
+	var kind := i % 3
+	var yaw := Basis(Vector3.UP, deg_to_rad(float((i * 37) % 20) - 10.0))
+	if kind == 0:   # crate stack: 4 below, 2 on top, iron bands
+		for cx in [-0.53, 0.53]:
+			for cz in [-0.53, 0.53]:
+				var p := at + yaw * Vector3(cx, 0.35, cz)
+				_add("crate", p, Vector3(1.02, 0.68, 1.02), yaw)
+				_add("crate_band", p, Vector3(1.05, 0.07, 1.05), yaw)
+		for cz in [-0.53, 0.53]:
+			var p := at + yaw * Vector3(-0.2, 1.05, cz)
+			_add("crate", p, Vector3(1.02, 0.68, 1.02), yaw)
+			_add("crate_band", p, Vector3(1.05, 0.07, 1.05), yaw)
+		stats["props"] = stats.get("props", 0) + 1
+	elif kind == 1: # three barrels under a tarp, plus a crate
+		for bp in [Vector3(-0.5, 0, -0.5), Vector3(0.52, 0, -0.42), Vector3(-0.1, 0, 0.55)]:
+			_add("barrel", at + yaw * (bp + Vector3(0, 0.62, 0)), Vector3(0.9, 1.24, 0.9), yaw)
+			_add("crate_band", at + yaw * (bp + Vector3(0, 0.95, 0)), Vector3(0.93, 0.06, 0.93), yaw)
+		_add("tarp", at + yaw * Vector3(0, 1.28, 0), Vector3(2.15, 0.08, 1.9), yaw * Basis(Vector3.FORWARD, 0.06))
+		_add("crate", at + yaw * Vector3(0.62, 0.34, 0.62), Vector3(0.8, 0.68, 0.8), yaw)
+		stats["props"] = stats.get("props", 0) + 1
+	else:           # market cart: bed, boards, two wheels, shafts, a crate load
+		_add("cart_wood", at + yaw * Vector3(0, 0.75, 0), Vector3(2.0, 0.14, 1.35), yaw)
+		for sz in [-0.62, 0.62]:
+			_add("cart_wood", at + yaw * Vector3(0, 1.0, sz), Vector3(2.0, 0.4, 0.08), yaw)
+		for wz in [-0.75, 0.75]:
+			_add("wheel", at + yaw * Vector3(0.1, 0.55, wz), Vector3(1.1, 0.1, 1.1), yaw * Basis(Vector3.RIGHT, PI * 0.5))
+		for sz in [-0.4, 0.4]:
+			_add("cart_wood", at + yaw * Vector3(-1.35, 0.55, sz), Vector3(1.1, 0.08, 0.08), yaw * Basis(Vector3.FORWARD, -0.35))
+		_add("crate", at + yaw * Vector3(0.35, 1.18, 0.05), Vector3(0.85, 0.7, 0.85), yaw)
+		_add("tarp", at + yaw * Vector3(-0.5, 0.95, 0), Vector3(0.8, 0.3, 1.0), yaw)
+		stats["props"] = stats.get("props", 0) + 1
+
+# one MultiMeshInstance per part type
+func finish(parent: Node3D) -> void:
+	var mm_count := 0
+	for part in _parts.keys():
+		var xs: Array = _parts[part]
+		if xs.is_empty(): continue
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.mesh = _part_mesh[part]
+		mm.instance_count = xs.size()
+		for i in xs.size():
+			mm.set_instance_transform(i, xs[i])
+		var mi := MultiMeshInstance3D.new()
+		mi.multimesh = mm
+		mi.material_override = _part_mat[part]
+		mi.layers = DETAIL_LAYER
+		mi.name = "MM_" + part
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF if part in ["glass", "lit_up", "lit_shop", "cable", "pen_b", "pen_r", "walk", "strip", "mark_b", "mark_r", "door", "board"] else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+		parent.add_child(mi)
+		stats["mm_" + part] = xs.size()
+		mm_count += 1
+	stats["multimeshes"] = mm_count

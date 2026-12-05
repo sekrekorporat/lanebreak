@@ -59,54 +59,168 @@ func locked() -> bool:
 	var main = get_node_or_null("/root/Main")
 	return main != null and main.has_method("keystone_locked") and main.keystone_locked(team)
 
-func _build_visual(h: float) -> void:
-	var base := MeshInstance3D.new()
-	var w := 5.0 if kind == "Keystone" else 2.6
-	var bm: Mesh
-	if kind == "Keystone":
-		var cm := CylinderMesh.new(); cm.top_radius = 1.6; cm.bottom_radius = 3.0; cm.height = h; cm.radial_segments = 8
-		bm = cm
-	else:
-		var b2 := BoxMesh.new(); b2.size = Vector3(w, h, w); bm = b2
-	base.mesh = bm
-	base.position.y = h/2.0
+# ---------------- look (round 4 MAIN 2: objectives are landmarks, not a box with a ball) ----------------
+# Real game: the first lane objective is a figure about two hero heights tall with a burning head that fires a beam
+# (IGN_FhJDzbVRSgE @ 3:00); the second a huge machine filling a third of the screen (@ 6:10); both show damage. Ours are
+# our own designs in stone + bronze + a team-coloured shard crystal: a sentinel pylon (Bulwark), a stone giant
+# (Colossus) and a floating keystone under an arch (Keystone). Collision box, hp, range and damage are unchanged.
+var parts := 0                 # visual parts (selftest: >= 8)
+var _crystal_mat: StandardMaterial3D
+var _seam_mats: Array = []     # Keystone seams / crack lines (emission set per frame)
+var _cracks: Array = []        # shown below 50 % hp
+var _rings: Array = []
+var _crystal_base_y := 0.0
+var _beam: MeshInstance3D
+var _beam_t := 0.0
+const BEAM_TIME := 0.15
+const WINDUP := 0.25
+static var _mats := {}
+
+static func _stone(kind_key: String) -> StandardMaterial3D:
+	if _mats.has(kind_key): return _mats[kind_key]
 	var m := StandardMaterial3D.new()
-	var c := Data.team_color(team)
-	m.albedo_color = Color(0.55,0.55,0.6)
-	m.metallic = 0.3; m.roughness = 0.6
-	var tex = load("res://assets/textures/medieval_blocks_02/albedo.jpg") if ResourceLoader.exists("res://assets/textures/medieval_blocks_02/albedo.jpg") else null
-	if tex:
-		m.albedo_texture = tex
+	var tex_path := "res://assets/textures/medieval_blocks_02/albedo.jpg"
+	if kind_key == "stone_dark":
+		m.albedo_color = Color8(0x6E, 0x6B, 0x67)
+	elif kind_key == "stone_light":
+		m.albedo_color = Color8(0xA8, 0xA4, 0x9C)
+		tex_path = "res://assets/textures/rustic_stone_wall/albedo.jpg"
+	else:
+		m.albedo_color = Color8(0x8F, 0x8A, 0x84)
+	m.roughness = 0.85
+	if ResourceLoader.exists(tex_path):
+		m.albedo_texture = load(tex_path)
 		m.uv1_triplanar = true
-		m.uv1_scale = Vector3(0.5, 0.5, 0.5)
+		m.uv1_scale = Vector3(0.45, 0.45, 0.45)
+		m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	_mats[kind_key] = m
+	return m
+
+static func _bronze() -> StandardMaterial3D:
+	if _mats.has("bronze"): return _mats["bronze"]
+	var m := StandardMaterial3D.new()
+	m.albedo_color = Color8(0x8A, 0x6A, 0x3A)
+	m.metallic = 0.8
+	m.roughness = 0.4
+	_mats["bronze"] = m
+	return m
+
+static func _cloth(team_id: int) -> StandardMaterial3D:
+	var key := "cloth%d" % team_id
+	if _mats.has(key): return _mats[key]
+	var m := StandardMaterial3D.new()
+	var c := Data.team_color(team_id)
+	m.albedo_color = c.darkened(0.25)
+	m.roughness = 0.95
 	m.emission_enabled = true
-	m.emission = c * 0.25
-	base.material_override = m
-	add_child(base)
-	# the "eye" weak-point at top
-	_eye = MeshInstance3D.new()
-	var er := 1.6 if kind == "Keystone" else 0.9
-	var sph := SphereMesh.new(); sph.radius = er; sph.height = er * 2.0
-	_eye.mesh = sph
-	_eye.position.y = h + 0.6
-	# round 3 (MAIN 3): lit + rim like the domes, not an unshaded emissive ball (read as a pure-white blob)
-	var em := StandardMaterial3D.new()
-	em.albedo_color = c.darkened(0.15)
-	em.roughness = 0.3
-	em.metallic = 0.25
-	em.rim_enabled = true; em.rim = 0.7; em.rim_tint = 0.3
-	em.emission_enabled = true
-	em.emission = c.darkened(0.2)
-	em.emission_energy_multiplier = 0.6
-	_eye.material_override = em
-	add_child(_eye)
-	# shield dome
+	m.emission = c
+	m.emission_energy_multiplier = 0.25
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_mats[key] = m
+	return m
+
+func _glow_mat(energy: float) -> StandardMaterial3D:
+	var c := Data.team_color(team)
+	var m := StandardMaterial3D.new()
+	m.albedo_color = c.lightened(0.1)
+	m.roughness = 0.25
+	m.metallic = 0.2
+	m.rim_enabled = true; m.rim = 0.6; m.rim_tint = 0.4
+	m.emission_enabled = true
+	m.emission = c
+	m.emission_energy_multiplier = energy
+	return m
+
+func _box(size: Vector3, pos: Vector3, mat: Material, parent: Node3D = null) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	var bm := BoxMesh.new(); bm.size = size
+	mi.mesh = bm
+	mi.material_override = mat
+	mi.position = pos
+	(parent if parent else self).add_child(mi)
+	parts += 1
+	return mi
+
+# a box from a to b (local space), thick x thick in cross-section
+func _strut(a: Vector3, b: Vector3, thick: Vector2, mat: Material) -> MeshInstance3D:
+	var mi := _box(Vector3(thick.x, a.distance_to(b), thick.y), (a + b) * 0.5, mat)
+	var up := (b - a).normalized()
+	var ref := Vector3.FORWARD if absf(up.dot(Vector3.FORWARD)) < 0.95 else Vector3.RIGHT
+	var x := up.cross(ref).normalized()
+	var z := x.cross(up).normalized()
+	mi.basis = Basis(x, up, z)
+	return mi
+
+# faceted crystal: two 6-sided cones, 1.1 m tall by default
+func _make_crystal(center: Vector3, tall: float, radius: float) -> MeshInstance3D:
+	var root := MeshInstance3D.new()
+	var up := CylinderMesh.new(); up.top_radius = 0.0; up.bottom_radius = radius; up.height = tall * 0.55; up.radial_segments = 6; up.rings = 1
+	root.mesh = up
+	_crystal_mat = _glow_mat(1.2)
+	root.material_override = _crystal_mat
+	root.position = center
+	add_child(root)
+	parts += 1
+	var lo := MeshInstance3D.new()
+	var lm := CylinderMesh.new(); lm.top_radius = radius; lm.bottom_radius = 0.0; lm.height = tall * 0.45; lm.radial_segments = 6; lm.rings = 1
+	lo.mesh = lm
+	lo.material_override = _crystal_mat
+	lo.position = Vector3(0, -tall * 0.5, 0)
+	root.add_child(lo)
+	# the upper cone's origin is its centre: shift so the seam sits at `center`
+	root.mesh = up
+	lo.position = Vector3(0, -(tall * 0.55 + tall * 0.45) * 0.5, 0)
+	parts += 1
+	return root
+
+func _make_cracks(pts: Array) -> void:
+	# pts: [[a, b], ...] in local space; thin glowing lines shown below 50 % hp
+	var m := _glow_mat(1.6)
+	_seam_mats.append(m)
+	for ab in pts:
+		var c := _strut(ab[0], ab[1], Vector2(0.06, 0.03), m)
+		c.visible = false
+		_cracks.append(c)
+
+func _build_visual(h: float) -> void:
+	_beam = MeshInstance3D.new()
+	_beam.name = "Beam"
+	var cm := CylinderMesh.new(); cm.top_radius = 0.04; cm.bottom_radius = 0.04; cm.height = 1.0; cm.radial_segments = 6; cm.rings = 1
+	_beam.mesh = cm
+	var bmat := StandardMaterial3D.new()
+	bmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	var tc := Data.team_color(team)
+	bmat.albedo_color = tc.lightened(0.45)
+	bmat.emission_enabled = true
+	bmat.emission = tc
+	bmat.emission_energy_multiplier = 3.0
+	_beam.material_override = bmat
+	var halo := MeshInstance3D.new()
+	var hm := CylinderMesh.new(); hm.top_radius = 0.13; hm.bottom_radius = 0.13; hm.height = 1.0; hm.radial_segments = 8; hm.rings = 1
+	halo.mesh = hm
+	var hmat := StandardMaterial3D.new()
+	hmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	hmat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	hmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	hmat.albedo_color = Color(tc.r, tc.g, tc.b, 0.45)
+	halo.material_override = hmat
+	_beam.add_child(halo)
+	_beam.top_level = true
+	_beam.visible = false
+	add_child(_beam)
+	if kind == "Keystone":
+		_build_keystone(h)
+	elif kind == "Colossus":
+		_build_colossus(h)
+	else:
+		_build_bulwark(h)
+	# shield dome, fitted to the new model
+	var c := Data.team_color(team)
 	_shield_mesh = MeshInstance3D.new()
-	var dr := 6.0 if kind == "Keystone" else 2.8
+	var dr := 6.4 if kind == "Keystone" else (4.0 if kind == "Colossus" else 3.4)
 	var dome := SphereMesh.new(); dome.radius = dr; dome.height = dr * 2.0
 	_shield_mesh.mesh = dome
-	_shield_mesh.position.y = h/2.0
-	# shaded dome: a fresnel rim instead of a flat disc (eval 1 SHOULD 5)
+	_shield_mesh.position.y = (5.2 if kind == "Keystone" else (3.6 if kind == "Colossus" else 2.9))
 	var sm := ShaderMaterial.new()
 	sm.shader = DOME_SHADER
 	sm.set_shader_parameter("col", Color(c.r, c.g, c.b, 0.55 if team == 0 else 0.9))
@@ -114,6 +228,154 @@ func _build_visual(h: float) -> void:
 	add_child(_shield_mesh)
 	# hp bar (fixed on-screen size, hidden behind walls)
 	_bar = OverheadBar.make(self, h + 2.0, 150.0 if kind == "Keystone" else 112.0, 11.0 if kind == "Keystone" else 9.0, c, 70.0)   # round 2 shots: 150 px bars stacked at range
+
+# Bulwark (5 m): three stepped stone tiers, four bronze corner braces, a cloth banner on the lane side, and above it a
+# faceted crystal (the old "eye": same place) turning inside two slow stone rings.
+func _build_bulwark(h: float) -> void:
+	var stone := _stone("stone")
+	var dark := _stone("stone_dark")
+	var br := _bronze()
+	_box(Vector3(2.6, 1.0, 2.6), Vector3(0, 0.5, 0), dark)
+	_box(Vector3(2.0, 2.4, 2.0), Vector3(0, 2.2, 0), stone)
+	_box(Vector3(1.4, 1.0, 1.4), Vector3(0, 3.9, 0), stone)
+	_box(Vector3(2.15, 0.14, 2.15), Vector3(0, 3.42, 0), br)            # bronze band on tier 2
+	_box(Vector3(1.6, 0.12, 1.6), Vector3(0, 4.46, 0), br)              # cap plate
+	for sx in [-1.0, 1.0]:
+		for sz in [-1.0, 1.0]:
+			_strut(Vector3(1.2 * sx, 1.0, 1.2 * sz), Vector3(0.8 * sx, 3.4, 0.8 * sz), Vector2(0.2, 0.2), br)
+	# banner on the lane side (Bulwarks stand 4.5 m on the +x side of their lane)
+	var side := -1.0
+	_box(Vector3(0.06, 0.06, 1.1), Vector3(side * 1.06, 3.25, 0), br)
+	var ban := _box(Vector3(0.04, 2.0, 0.9), Vector3(side * 1.05, 2.2, 0), _cloth(team))
+	ban.name = "Banner"
+	# crystal + rings
+	_crystal_base_y = h + 0.6
+	_eye = _make_crystal(Vector3(0, _crystal_base_y, 0), 1.1, 0.42)
+	_eye.name = "Crystal"
+	for i in 2:
+		var ring := MeshInstance3D.new()
+		var tm := TorusMesh.new(); tm.inner_radius = 0.72; tm.outer_radius = 0.86; tm.rings = 18; tm.ring_segments = 6
+		ring.mesh = tm
+		ring.material_override = stone
+		ring.position = Vector3(0, _crystal_base_y, 0)
+		ring.rotation_degrees = Vector3(70.0 if i == 0 else -70.0, 0, 0)
+		add_child(ring)
+		_rings.append(ring)
+		parts += 1
+	_make_cracks([[Vector3(1.01, 1.3, -0.4), Vector3(1.01, 2.6, 0.2)], [Vector3(-0.3, 1.5, 1.01), Vector3(0.4, 3.1, 1.01)], [Vector3(0.2, 1.2, -1.01), Vector3(-0.5, 2.8, -1.01)]])
+
+# Colossus (7 m): a standing armoured stone giant with a great sword planted in front, bronze pauldrons and belt, a
+# helm with a lit visor and a chest crystal in the team colour. Faces the enemy base.
+func _build_colossus(h: float) -> void:
+	var stone := _stone("stone")
+	var dark := _stone("stone_dark")
+	var light := _stone("stone_light")
+	var br := _bronze()
+	var f := -1.0 if team == Data.BLUE else 1.0      # forward = towards the enemy base (blue base is at +z)
+	_box(Vector3(2.4, 0.5, 2.0), Vector3(0, 0.25, 0), dark)                         # plinth
+	_box(Vector3(0.8, 2.6, 0.9), Vector3(-0.55, 1.8, 0), stone)                      # legs
+	_box(Vector3(0.8, 2.6, 0.9), Vector3(0.55, 1.8, 0), stone)
+	_box(Vector3(0.95, 0.35, 1.15), Vector3(-0.55, 0.68, 0.1 * f), br)               # boots
+	_box(Vector3(0.95, 0.35, 1.15), Vector3(0.55, 0.68, 0.1 * f), br)
+	_box(Vector3(2.0, 0.55, 1.15), Vector3(0, 3.3, 0), br)                           # belt
+	_box(Vector3(2.4, 2.1, 1.3), Vector3(0, 4.6, 0), light)                          # torso
+	_box(Vector3(1.6, 0.9, 0.2), Vector3(0, 4.2, 0.7 * f), stone)                    # breastplate
+	for sx in [-1.0, 1.0]:
+		_box(Vector3(1.05, 0.55, 1.35), Vector3(1.5 * sx, 5.55, 0), br)             # pauldrons
+		_strut(Vector3(1.55 * sx, 5.3, 0), Vector3(0.32 * sx, 3.75, 0.95 * f), Vector2(0.55, 0.6), stone)   # arms down to the hilt
+	_box(Vector3(0.8, 0.85, 0.85), Vector3(0, 6.15, 0), stone)                       # head
+	_box(Vector3(0.92, 0.35, 0.95), Vector3(0, 6.55, 0), br)                         # helm
+	_box(Vector3(0.14, 0.45, 1.0), Vector3(0, 6.9, 0), br)                           # crest
+	var visor := _box(Vector3(0.6, 0.09, 0.05), Vector3(0, 6.2, 0.44 * f), _glow_mat(2.0))
+	visor.name = "Visor"
+	_seam_mats.append(visor.material_override)
+	# great sword planted in front
+	_box(Vector3(0.16, 3.2, 0.55), Vector3(0, 1.85, 1.25 * f), _stone("stone_light"))
+	_box(Vector3(1.3, 0.2, 0.3), Vector3(0, 3.5, 1.25 * f), br)
+	_box(Vector3(0.14, 0.6, 0.14), Vector3(0, 3.85, 1.15 * f), br)
+	_crystal_base_y = 4.75
+	_eye = _make_crystal(Vector3(0, _crystal_base_y, 0.72 * f), 0.7, 0.3)
+	_eye.name = "Crystal"
+	_make_cracks([[Vector3(-0.8, 3.9, 0.66 * f), Vector3(-0.2, 5.4, 0.66 * f)], [Vector3(1.21, 3.8, -0.3), Vector3(1.21, 5.3, 0.4)], [Vector3(-0.55, 1.0, 0.46 * f), Vector3(-0.4, 2.8, 0.46 * f)]])
+
+# Keystone (10 m): two stone piers and a round arch, a floating wedge stone in the middle with glowing seams in the team
+# colour: dim while locked, bright and pulsing at 1 Hz (game time) once it can be hurt.
+func _build_keystone(h: float) -> void:
+	var stone := _stone("stone")
+	var dark := _stone("stone_dark")
+	var br := _bronze()
+	_box(Vector3(6.6, 0.6, 3.2), Vector3(0, 0.3, 0), dark)
+	for sx in [-1.0, 1.0]:
+		_box(Vector3(1.3, 6.4, 1.8), Vector3(2.45 * sx, 3.8, 0), stone)
+		_box(Vector3(1.55, 0.3, 2.05), Vector3(2.45 * sx, 7.1, 0), br)
+	# arch: 7 voussoirs on a half circle (radius 2.45 to the stone centre, springing at 7.25 m)
+	var cy := 7.25
+	for i in 7:
+		var a0 := PI * float(i) / 7.0
+		var a1 := PI * float(i + 1) / 7.0
+		var p0 := Vector3(cos(a0) * 2.45, cy + sin(a0) * 2.45, 0)
+		var p1 := Vector3(cos(a1) * 2.45, cy + sin(a1) * 2.45, 0)
+		_strut(p0, p1, Vector2(1.25, 1.8), stone)
+	# floating wedge (wider at the top), seams glow in the team colour
+	_crystal_base_y = 4.6
+	var wedge := MeshInstance3D.new()
+	var wm := CylinderMesh.new(); wm.top_radius = 1.15; wm.bottom_radius = 0.62; wm.height = 3.0; wm.radial_segments = 4; wm.rings = 1
+	wedge.mesh = wm
+	wedge.material_override = _stone("stone_light")
+	wedge.position = Vector3(0, _crystal_base_y, 0)
+	wedge.rotation_degrees = Vector3(0, 45, 0)
+	wedge.name = "Crystal"
+	add_child(wedge)
+	parts += 1
+	_eye = wedge
+	_crystal_mat = _glow_mat(0.2)
+	_seam_mats.append(_crystal_mat)
+	for y in [-0.9, 0.0, 0.9]:
+		var w: float = 0.62 + (1.15 - 0.62) * (float(y) + 1.5) / 3.0
+		var s := _box(Vector3(w * 1.44, 0.07, w * 1.44), Vector3(0, y, 0), _crystal_mat, wedge)
+		s.rotation_degrees = Vector3(0, 0, 0)
+	# inner edge of the arch glows too
+	for i in 7:
+		var a := PI * (float(i) + 0.5) / 7.0
+		_box(Vector3(0.12, 0.12, 1.84), Vector3(cos(a) * 1.8, cy + sin(a) * 1.8, 0), _crystal_mat)
+	_make_cracks([[Vector3(-2.0, 1.5, 0.91), Vector3(-2.6, 4.0, 0.91)], [Vector3(2.2, 2.0, 0.91), Vector3(2.8, 5.2, 0.91)], [Vector3(-2.3, 2.5, -0.91), Vector3(-2.0, 5.5, -0.91)]])
+
+# visual update, game time (called from _physics_process)
+func _animate(delta: float) -> void:
+	if _eye:
+		_eye.rotation.y += deg_to_rad(20.0) * delta
+		_eye.position.y = _crystal_base_y + 0.15 * sin(_t * 1.6)
+	for i in _rings.size():
+		_rings[i].rotation.y += deg_to_rad(12.0 if i == 0 else -9.0) * delta
+	var hurt := hp < max_hp * 0.5
+	for c in _cracks:
+		c.visible = hurt
+	var base := 1.2
+	if kind == "Keystone":
+		base = 0.2 if locked() else 1.5 * (0.75 + 0.25 * sin(_t * TAU * 1.0))
+	if hurt:
+		base *= 0.55 + 0.45 * float(int(_t * 9.0) % 3 != 0)          # flicker below 50 % hp
+	if _atk_t > 0.0 and _atk_t <= WINDUP:
+		base *= 3.0                                                      # 0.25 s wind-up before the next shot
+	if _crystal_mat:
+		_crystal_mat.emission_energy_multiplier = base
+	if _beam_t > 0.0:
+		_beam_t -= delta
+		if _beam_t <= 0.0:
+			_beam.visible = false
+
+func _fire_beam(to: Vector3) -> void:
+	var from := _eye.global_position if _eye else global_position + Vector3(0, _height(), 0)
+	var d := from.distance_to(to)
+	if d < 0.1: return
+	_beam.global_position = (from + to) * 0.5
+	var up := (to - from) / d
+	var ref := Vector3.FORWARD if absf(up.dot(Vector3.FORWARD)) < 0.95 else Vector3.RIGHT
+	var x := up.cross(ref).normalized()
+	var z := x.cross(up).normalized()
+	_beam.global_basis = Basis(x, up * d, z)
+	_beam.visible = true
+	_beam_t = BEAM_TIME
 
 func _protected_from_hero() -> bool:
 	if kind == "Keystone":
@@ -137,11 +399,9 @@ func _physics_process(delta: float) -> void:
 	exposed = hp < max_hp * 0.5
 	if _shield_mesh:
 		_shield_mesh.visible = team != Data.BLUE and _protected_from_hero()   # only enemy shields matter to the player; ally domes blocked the camera
-	if _eye:
-		var pulse := 0.6 + 0.4*sin(_t*5.0)
-		_eye.scale = Vector3.ONE * (1.0 + (0.3 if exposed else 0.0) * pulse)
 	if _atk_t > 0.0:
 		_atk_t -= delta
+	_animate(delta)
 	if _atk_t <= 0.0:
 		var tgt = _find_target()
 		if tgt:
@@ -150,6 +410,7 @@ func _physics_process(delta: float) -> void:
 			get_tree().current_scene.add_child(proj)
 			var muzzle := global_position + Vector3(0, _height() * 0.7, 0)
 			proj.setup(muzzle, (tgt.global_position + Vector3(0,0.8,0) - muzzle).normalized(), team, atk_dmg, 30.0, Data.team_color(team), false)
+			_fire_beam(tgt.global_position + Vector3(0, 0.8, 0))
 			Audio.play_at("tower_shot", global_position, -8.0)
 
 func _find_target():
@@ -196,4 +457,31 @@ func _die(from_team: int) -> void:
 	var main = get_node_or_null("/root/Main")
 	if main and main.has_method("on_tower_down"):
 		main.on_tower_down(self, from_team)
+	_leave_rubble()
 	queue_free()
+
+# a destroyed objective leaves a rubble pile (5 stone blocks, no collision) for the rest of the match. Its own RNG,
+# seeded by the spot, so it never draws from the gameplay RNG.
+func _leave_rubble() -> void:
+	var scene := get_tree().current_scene if get_tree() else null
+	if scene == null: return
+	var r := Node3D.new()
+	r.name = "Rubble_%s_%d" % [kind, team]
+	r.add_to_group("rubble")
+	var g := RandomNumberGenerator.new()
+	g.seed = hash(Vector3i(roundi(global_position.x), 0, roundi(global_position.z)))
+	var stone := _stone("stone_dark")
+	var n := 6 if kind == "Keystone" else 5
+	var spread := 3.2 if kind == "Keystone" else 1.8
+	for i in n:
+		var mi := MeshInstance3D.new()
+		var bm := BoxMesh.new()
+		var s := g.randf_range(0.6, 1.3) * (1.4 if kind == "Keystone" else 1.0)
+		bm.size = Vector3(s, s * g.randf_range(0.5, 0.9), s * g.randf_range(0.7, 1.1))
+		mi.mesh = bm
+		mi.material_override = stone
+		mi.position = Vector3(g.randf_range(-spread, spread), bm.size.y * 0.4, g.randf_range(-spread, spread))
+		mi.rotation = Vector3(g.randf_range(-0.3, 0.3), g.randf_range(0, TAU), g.randf_range(-0.3, 0.3))
+		r.add_child(mi)
+	scene.add_child(r)
+	r.global_position = global_position

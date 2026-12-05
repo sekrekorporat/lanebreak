@@ -23,6 +23,7 @@ var towers := {}          # "team:kind:lane" -> Tower
 var keystones := {}         # team -> Tower
 var _camp_respawn := {}   # camp index -> seconds left
 var picked_hero := "vess"
+var world: World
 
 var demo := false
 var selftest := false
@@ -57,6 +58,9 @@ func _ready() -> void:
 	if demo:
 		seed(20261205)   # same map + same fights every demo run, so the fixed views compare round to round
 		Data.rng.seed = 20261205   # gameplay draws (round 3: the merged 3D audio pool skips sounds by wall-clock timing)
+	if "--ruler" in args:
+		seed(20261205)   # round 4: the ruler's "lone hero ... seconds to die" read 5.28 / 5.60 s in two runs of v1.3
+		Data.rng.seed = 20261205   # (bot aim error is a Data.rng draw): seeded, the line repeats
 	selftest = "--selftest" in args
 	safe_gfx = "--safegfx" in args   # the demo/fixed views use the shipping graphics (eval 1 SHOULD 3a); --safegfx opts out
 	for a in args:
@@ -109,6 +113,7 @@ func _mat(tex: String, tint := Color(1, 1, 1), uv := 0.25, rough := 0.9) -> Stan
 		m.uv1_triplanar = true
 		m.uv1_world_triplanar = true
 		m.uv1_scale = Vector3(uv, uv, uv)
+		m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 	return m
 
 func _build_world() -> void:
@@ -164,23 +169,29 @@ func _build_world() -> void:
 	fill.light_energy = 0.35
 	add_child(fill)
 
-	# ground (plaster-ish plaza) + two cobbled lanes + base plazas
-	_slab(Vector3(0, -1, 0), Vector3(84, 2, 136), _mat("cobblestone_floor_08", Color(0.7, 0.68, 0.64), 0.12), true)
+	# round 4 MAIN 1: the street (world.gd): calm grey stone, building fronts, signs, lamps, cables, props
+	world = World.new()
+	world.name = "World"
+	add_child(world)
+	world.setup(safe_gfx)
+	# ground (paved plaza) + two cobbled lanes + base plazas
+	_slab(Vector3(0, -1, 0), Vector3(84, 2, 136), _mat("cobblestone_floor_08", Color8(0x9A, 0x96, 0x8F), 0.12), true)
 	for lx in Data.LANES:
-		_slab(Vector3(lx, 0.01, 0), Vector3(Data.LANE_HALF_WIDTH * 2 + 1, 0.04, 108), _mat("cobblestone_05", Color(0.95, 0.92, 0.86), 0.3), false)
+		_slab(Vector3(lx, 0.01, 0), Vector3(Data.LANE_HALF_WIDTH * 2 + 1, 0.04, 108), _mat("cobblestone_05", World.C_COBBLE, 0.3), false)
 	for t in [Data.BLUE, Data.RED]:
 		var bz := Data.base_z(t)
-		_slab(Vector3(0, 0.02, bz), Vector3(40, 0.06, 12), _mat("cobblestone_05", Color(0.95, 0.92, 0.86), 0.3), false)
+		_slab(Vector3(0, 0.02, bz), Vector3(40, 0.06, 12), _mat("cobblestone_05", World.C_COBBLE, 0.3), false)
 		_platform(Vector3(0, 0, Data.KEYSTONE_Z * (1 if t == Data.BLUE else -1)), Data.team_color(t))
-	# outer walls (blocks) and inner blocks between lanes (jungle streets)
+	# outer walls (blocks) and inner blocks between lanes (jungle streets). Heights come from world.rng (fixed seed,
+	# round 3's draw order), so every match has the map round 3's demo had.
 	for z in range(-48, 50, 12):
-		_building(Vector3(-27, 0, z), randf_range(7, 15))
-		_building(Vector3(27, 0, z), randf_range(7, 15))
+		world.building(self, Vector3(-27, 0, z), world.next_height(7, 15))
+		world.building(self, Vector3(27, 0, z), world.next_height(7, 15))
 	# map edge: a row of houses behind each base + invisible walls (eval 1: the shipping view at t=40 showed an empty
 	# plain past the base, and the autopilot could walk off the map)
 	for x in range(-36, 40, 12):
-		_building(Vector3(x, 0, 63.5), randf_range(9, 16), Vector3(11, 0, 8))
-		_building(Vector3(x, 0, -63.5), randf_range(9, 16), Vector3(11, 0, 8))
+		world.building(self, Vector3(x, 0, 63.5), world.next_height(9, 16), Vector3(11, 0, 8))
+		world.building(self, Vector3(x, 0, -63.5), world.next_height(9, 16), Vector3(11, 0, 8))
 	for edge in [[Vector3(0, 8, 68.5), Vector3(90, 16, 1)], [Vector3(0, 8, -68.5), Vector3(90, 16, 1)], [Vector3(42.5, 8, 0), Vector3(1, 16, 140)], [Vector3(-42.5, 8, 0), Vector3(1, 16, 140)]]:
 		var eb := StaticBody3D.new()
 		eb.collision_layer = 1
@@ -191,24 +202,28 @@ func _build_world() -> void:
 		eb.position = edge[0]
 		add_child(eb)
 	for z in [-38, -26, 26, 38]:
-		_building(Vector3(-4, 0, z), randf_range(6, 11), Vector3(7, 0, 8))
-		_building(Vector3(5, 0, z), randf_range(6, 11), Vector3(6, 0, 8))
+		world.building(self, Vector3(-4, 0, z), world.next_height(6, 11), Vector3(7, 0, 8))
+		world.building(self, Vector3(5, 0, z), world.next_height(6, 11), Vector3(6, 0, 8))
 	for z in [-18, 18]:
-		_building(Vector3(0, 0, z), randf_range(5, 8), Vector3(10, 0, 5))
-	# cover in lanes
+		world.building(self, Vector3(0, 0, z), world.next_height(5, 8), Vector3(10, 0, 5))
+	if demo:
+		# round 3 drew these from the global RNG; keep the global sequence where it was (VFX + camera shake draw from it)
+		seed(20261205)
+		for i in world.draws: randi()
+	world.dress_buildings(world)
+	world.street(world, Data.LANES, Data.LANE_HALF_WIDTH)
+	# cover in lanes: same 2.2 x 1.4 x 2.2 m collision boxes, dressed as crates / barrels / carts
+	var ci := 0
 	for lx in Data.LANES:
 		var side := 1
 		for z in [-30, -14, -4, 4, 14, 30]:
-			_cover(Vector3(lx + 3.2 * side, 0, z))
+			_cover(Vector3(lx + 3.2 * side, 0, z), ci)
 			side = -side
-	# jungle camp rings
+			ci += 1
+	# jungle camps: paved rounds with a low kerb
 	for c in Data.JUNGLE_CAMPS:
-		var ring := MeshInstance3D.new()
-		var cm := CylinderMesh.new(); cm.top_radius = 4.0; cm.bottom_radius = 4.2; cm.height = 0.08
-		ring.mesh = cm
-		ring.material_override = _mat("rustic_stone_wall", Color(0.8, 0.75, 0.6), 0.4)
-		ring.position = c + Vector3(0, 0.04, 0)
-		add_child(ring)
+		world.camp(world, c)
+	world.finish(world)
 
 	# objectives: Bulwark + Colossus per team per lane, Keystone per base
 	for t in [Data.BLUE, Data.RED]:
@@ -279,56 +294,19 @@ func _platform(pos: Vector3, c: Color) -> void:
 	m.material_override = mat
 	add_child(m)
 
-var _wall_mats: Array = []
-var _roof_mat: Material
-
-func _building(pos: Vector3, hgt: float, footprint := Vector3(8, 0, 10)) -> void:
-	if _wall_mats.is_empty():
-		_wall_mats = [_mat("worn_plaster_wall", Color(0.95, 0.9, 0.82), 0.22), _mat("rustic_stone_wall", Color(0.9, 0.88, 0.85), 0.25), _mat("medieval_blocks_02", Color(0.85, 0.82, 0.78), 0.25)]
-		_roof_mat = _mat("roof_slates_02", Color(0.75, 0.7, 0.72), 0.35)
-	var sz := Vector3(footprint.x, hgt, footprint.z)
-	var sb := StaticBody3D.new()
-	sb.collision_layer = 1
-	var cs := CollisionShape3D.new()
-	var bs := BoxShape3D.new(); bs.size = sz
-	cs.shape = bs; cs.position.y = hgt / 2
-	sb.add_child(cs)
-	var m := MeshInstance3D.new()
-	var bm := BoxMesh.new(); bm.size = sz
-	m.mesh = bm; m.position.y = hgt / 2
-	m.material_override = _wall_mats[randi() % _wall_mats.size()]
-	sb.add_child(m)
-	# pitched roof
-	var roof := MeshInstance3D.new()
-	var pm := PrismMesh.new(); pm.size = Vector3(sz.x + 0.6, 2.2, sz.z + 0.6)
-	roof.mesh = pm; roof.position.y = hgt + 1.1
-	roof.material_override = _roof_mat
-	sb.add_child(roof)
-	# a lit window strip
-	var win := MeshInstance3D.new()
-	var wq := BoxMesh.new(); wq.size = Vector3(sz.x * 0.6, 0.6, sz.z + 0.05)
-	win.mesh = wq; win.position.y = hgt * 0.62
-	var wm := StandardMaterial3D.new(); wm.albedo_color = Color(0.1, 0.08, 0.05)
-	wm.emission_enabled = true; wm.emission = Color(1.0, 0.75, 0.4); wm.emission_energy_multiplier = randf_range(0.2, 0.8)
-	win.material_override = wm
-	sb.add_child(win)
-	sb.position = pos
-	add_child(sb)
-
-func _cover(pos: Vector3) -> void:
+# cover: the collision box is unchanged since round 1 (2.2 x 1.4 x 2.2 m); the look is a prop from world.gd (round 4)
+func _cover(pos: Vector3, i := 0) -> void:
 	var sb := StaticBody3D.new()
 	sb.collision_layer = 1
 	var cs := CollisionShape3D.new()
 	var bs := BoxShape3D.new(); bs.size = Vector3(2.2, 1.4, 2.2)
 	cs.shape = bs; cs.position.y = 0.7
 	sb.add_child(cs)
-	var m := MeshInstance3D.new()
-	var bm := BoxMesh.new(); bm.size = Vector3(2.2, 1.4, 2.2)
-	m.mesh = bm; m.position.y = 0.7
-	m.material_override = _mat("medieval_blocks_02", Color(0.8, 0.78, 0.74), 0.5)
-	sb.add_child(m)
 	sb.position = pos
+	sb.name = "Cover"
+	sb.add_to_group("cover")
 	add_child(sb)
+	world.cover_prop(pos, i)
 
 func _make_tower(team: int, kind: String, lane: int, pos: Vector3) -> Tower:
 	var t := Tower.new()
