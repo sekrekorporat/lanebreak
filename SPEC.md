@@ -1,4 +1,4 @@
-# LANEBREAK — SPEC (v1.4)
+# LANEBREAK — SPEC (v1.5)
 
 Original third-person lane-pusher hero shooter, Godot 4.7 (gl_compatibility), offline 2v2 with bots.
 
@@ -9,6 +9,8 @@ Original third-person lane-pusher hero shooter, Godot 4.7 (gl_compatibility), of
   point under 50% hp.
 - Waves every 20 s per lane: 3 melee + 1 ranged grunt. Jungle: 2 neutral creatures per camp, respawn 45 s, 70-shard orbs.
 - Player respawn 6 s + 1.5 s per match minute. Hero kill = 280 shards.
+- v1.5: a tower's damage lands on the frame its beam is drawn (hitscan); a Bulwark cannot drop below 10 % hp before
+  3:30 of match time (`Tower.EARLY_UNTIL/EARLY_FLOOR`); grunt hp and damage × (1 + 0.06 per minute after 8:00).
 
 ## Heroes (scripts/player.gd; data in scripts/data.gd)
 - Vess (fire): Emberdash, Cinderbloom (burst + 2 s burn), Ashward (shield + speed), Pyreclaim (ult).
@@ -61,3 +63,17 @@ Shot/clip mode only renders frames near capture times (fast under xvfb).
   from primitives; crystal wind-up ×3 for 0.25 s, 0.15 s beam per shot, cracks + flicker below 50 %, rubble on death;
   hp / range / damage / collision unchanged. `--qa=objectives` shows ours from 14 m.
 - Economy: SHARD_START 800. `Data.VERSION` = "1.4".
+
+## Round 5 (v1.5) additions
+- Music v3 (`tools/music.py <out_dir> --ogg`): 140 BPM D minor, 64 bars (109.7 s), two stems, loop seam ≤ 0.2 dB;
+  fight −16.4 LUFS / TP −1.9 dBTP, calm −18.6 LUFS.
+- Bots (`scripts/bot_hero.gd`): shards from the player's events (`main._bot_creep_income`, kills, objectives),
+  `Data.BOT_BUILDS`, unlocks `Data.UNLOCK_AT`, full kit through `ability_fx.cast`, stamina dash (chase/escape/dodge
+  with `Data.rng`/travel), retreat < 30 % → base heal 10 %/s → back at 90 %, sideways step when blocked, siege an
+  open objective; log lines `[bots]` (5/10/15 min), `[stuck]`.
+- Demo: follow mode from 0:58 (after the fixed views): walks with its wave, shoots grunts, heroes and open
+  objectives, buys `Data.BOT_BUILDS`; `[follow]` uses the nearest second within ±20 s with a grunt.
+- Light: sun −26°, 0.95, #FFD3A8; ambient 0.45; sky #2E3A52/#8A8C94; fog 0.012 #6E7480; lit windows #FFB868.
+- World: lane fronts 13–19 m (same `world.rng` draws mapped), glass #1B2230 with mullions, ~25 % lit by position hash.
+- HUD: watermark from `Data.VERSION`, respawn countdown, objective plate 413×44 at 1280, toast plate, BLOCKED once
+  per target per second; `--hudcheck` prints the plate size, toast contrast and watermark.

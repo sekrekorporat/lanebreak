@@ -1,7 +1,25 @@
-# LANEBREAK — v1.4
+# LANEBREAK — v1.5
 
 An original third-person **lane-pusher / hero shooter** made in **Godot 4.7**. You play offline, alone with bots, in a 2v2 match on two lanes.
 The heroes, names, map, items, art direction and code are original. Third-party assets are CC0 only (see `CREDITS.md`).
+
+## New in v1.5
+- **A battle score.** New own music (`tools/music.py`, numpy synth, no samples): 140 BPM in D minor, taiko and
+  kit, a distorted bass ostinato, spiccato strings, brass stabs and a horn theme, risers into each section. Two
+  stems of the same 64-bar piece: a calmer one in the lane, the full one in a fight; the game crossfades them.
+- **Bots play like heroes.** Bot heroes earn shards like the player (last hits, kills, objectives, jungle), buy
+  items in a set build per hero (`Data.BOT_BUILDS`), unlock their abilities at 0 / 400 / 900 / 1800 shards earned
+  (same rule as the player) and cast all four with their effects; they dash to chase, escape and dodge, retreat
+  below 30 % hp to heal at base and come back, step around walls, and hit an open objective with their wave.
+  Grunt waves get 6 % stronger per minute after 8:00, so the late game moves and Colossi fall.
+- **Objectives.** A tower's beam is the shot (damage lands when the beam shows); before 3:30 a Bulwark holds at
+  10 % hp, so one hero and a wave cannot rush it.
+- **Evening.** Low warm sun, dusk sky and cooler fog; brighter lamps and warm lit windows; lane fronts are 4–6
+  floors tall; dark window glass with mullions, about a quarter of the windows lit.
+- **Abilities and HUD** (SIDE A + MAIN): every cast has a large readable effect and its own voice; abilities unlock
+  as you earn shards (a padlock and "unlocks at N" on the slot); the gun reloads by itself when empty; units between
+  the camera and your hero fade. "Respawn in N" while dead (no crosshair), smaller objective plate, toasts on a dark
+  plate, at most one "BLOCKED" per target per second, version watermark.
 
 ## New in v1.4
 - **A street you can read.** Every building has a front: a door, shop windows (half of them lit), rows of upper
