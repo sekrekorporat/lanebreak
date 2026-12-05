@@ -18,8 +18,19 @@ var atk_dmg := 55.0
 var atk_cd := 1.1
 var _atk_t := 0.0
 var guard_radius := 15.0
-const EARLY_UNTIL := 210.0      # s of match time (3:30)
-const EARLY_FLOOR := 0.10
+# round 6 MAIN 1a item 4 (replaces round 5's 10 % floor until 3:30, which made the first Bulwark fall by the clock):
+# grunts' damage to a Bulwark is x0.40 until 2:00 of match time, rising linearly to x1.0 at 5:00 (heroes untouched).
+# A Colossus takes COLOSSUS_GRUNT x grunt damage all match (QA 5 feel note 2: the first Colossus fell 1:46 after its
+# Bulwark; the band is >= 2:30 after it and not before 7:00). The Keystone's beam hits grunts for x0.5.
+const RAMP_FROM := 120.0
+const RAMP_TO := 300.0
+const RAMP_MIN := 0.40
+const COLOSSUS_GRUNT := 0.55
+const KEYSTONE_GRUNT_BEAM := 0.5
+var dmg_hero := 0.0             # damage taken from heroes (gun, abilities) — the [end] line's keystone_dmg split
+var dmg_grunt := 0.0            # damage taken from grunts
+var _grunt_hit := false
+var _half_told := false
 var _shield_mesh: MeshInstance3D
 var _eye: MeshInstance3D
 var _bar: OverheadBar
@@ -417,8 +428,14 @@ func _physics_process(delta: float) -> void:
 			_fire_beam(tgt.global_position + Vector3(0, 0.8, 0))
 			beam_frame = Engine.get_physics_frames()
 			if tgt.has_method("take_damage"):
-				tgt.take_damage(atk_dmg, team, false, tgt.global_position + Vector3(0, 0.8, 0))
+				tgt.take_damage(beam_damage_to(tgt), team, false, tgt.global_position + Vector3(0, 0.8, 0))
 			Audio.play_at("tower_shot", global_position, -8.0)
+
+# round 6 MAIN 1a item 1: the Keystone's beam hits grunts for x0.5 so waves reach it; heroes take the full 95
+func beam_damage_to(tgt) -> float:
+	if kind == "Keystone" and tgt != null and tgt.is_in_group("creep"):
+		return atk_dmg * KEYSTONE_GRUNT_BEAM
+	return atk_dmg
 
 func _find_target():
 	var best = null
@@ -435,27 +452,50 @@ func _find_target():
 			if d < bd: bd = d; best = u
 	return best
 
+func _match_time() -> float:
+	var mn = get_node_or_null("/root/Main")
+	return float(mn.get("match_time")) if mn else 0.0
+
+# grunt damage multiplier of this objective at the current match time (round 6 MAIN 1a item 4)
+func grunt_mult() -> float:
+	if kind == "Bulwark":
+		var k := clampf((_match_time() - RAMP_FROM) / (RAMP_TO - RAMP_FROM), 0.0, 1.0)
+		return lerpf(RAMP_MIN, 1.0, k)
+	if kind == "Colossus":
+		return COLOSSUS_GRUNT
+	return 1.0
+
+# a grunt's hit (melee, or a ranged grunt's shot: creep.gd applies it when it fires, its projectile is visual only)
+func grunt_damage(amount: float, from_team: int, hit_pos := Vector3.ZERO) -> void:
+	_grunt_hit = true
+	take_damage(amount, from_team, false, hit_pos if hit_pos != Vector3.ZERO else global_position)
+	_grunt_hit = false
+
 func take_damage(amount: float, from_team: int, crit := false, hit_pos := Vector3.ZERO) -> void:
 	if not alive or from_team == team:
 		return
 	# heroes are blocked while protected; creeps always damage
-	var from_creep := false
-	for u in get_tree().get_nodes_in_group("creep"):
-		if is_instance_valid(u) and u.get("team") == from_team and hit_pos.distance_to(u.global_position) < 3.0:
-			from_creep = true; break
+	var from_creep := _grunt_hit
+	if not from_creep:
+		for u in get_tree().get_nodes_in_group("creep"):
+			if is_instance_valid(u) and u.get("team") == from_team and hit_pos.distance_to(u.global_position) < 3.0:
+				from_creep = true; break
 	if locked():
 		Juice.damage_number(global_position + Vector3(0,6,0), 0, Color(0.6,0.8,1.0))
 		return
 	if _protected_from_hero() and not from_creep:
 		Juice.damage_number(global_position + Vector3(0,4,0), 0, Color(0.6,0.8,1.0))
 		return
+	if _grunt_hit:
+		amount *= grunt_mult()
+		dmg_grunt += minf(amount, maxf(hp, 0.0))
+	else:
+		dmg_hero += minf(amount, maxf(hp, 0.0))
 	hp -= amount
-	# round 5 (QA 4 feel note 1: one hero + its wave took a Bulwark at 1:58; reference 4:40-5:50): before 3:30 of match
-	# time a Bulwark holds at 10 % (early protection); after that it falls normally
-	if kind == "Bulwark" and hp < max_hp * EARLY_FLOOR:
-		var mn = get_node_or_null("/root/Main")
-		if mn and float(mn.get("match_time")) < EARLY_UNTIL:
-			hp = max_hp * EARLY_FLOOR
+	if kind == "Keystone" and not _half_told and hp < max_hp * 0.5 and hp > 0.0:
+		_half_told = true
+		var mk = get_node_or_null("/root/Main")
+		if mk and mk.has_method("on_keystone_half"): mk.on_keystone_half(self)
 	if _bar:
 		_bar.set_ratio(hp / max_hp)
 	Juice.damage_number(global_position + Vector3(0,4,0), amount, Color(1,0.9,0.5), crit)

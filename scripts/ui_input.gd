@@ -17,3 +17,5 @@ func _input(event: InputEvent) -> void:
 	elif event.is_action_pressed("shop"):
 		get_viewport().set_input_as_handled()
 		main.on_shop_key()
+	elif event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_R and main.has_method("on_restart_key"):
+		main.on_restart_key()   # round 6: "R — play again" on the result screen

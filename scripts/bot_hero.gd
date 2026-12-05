@@ -130,7 +130,12 @@ func add_shards(v: int) -> void:
 func ability_unlocked(i: int) -> bool:
 	return shards_earned >= Data.UNLOCK_AT[i]
 
+# round 6 MAIN 1b item 1: bots spend the start grant no earlier than 0:45 of match time (QA 5: a bot with an item at
+# 0:02 against a player with none)
+const FIRST_BUY_AT := 45.0
 func _try_buy() -> void:
+	var mm = _main()
+	if mm and float(mm.get("match_time")) < FIRST_BUY_AT: return
 	var order: Array = Data.BOT_BUILDS.get(hero_id, [])
 	for id in order:
 		if id in items_owned: continue
@@ -191,6 +196,31 @@ func _ready_ab(i: int) -> bool:
 # times in 15 min against the demo hero + a bot, spec band 1-10)
 const RETREAT_AT := 0.40
 
+# round 6 MAIN 1b item 1 [design]: damage a bot deals TO A HERO (gun and abilities) is x0.65 at 0:00, linear to x1.0 at
+# 4:00 (grunts and objectives take full damage, so the lane pace does not change). Real game: the easy bots of the
+# reference match never killed the player in the first two minutes.
+const RAMP_LOW := 0.65
+const RAMP_UNTIL := 240.0
+static func hero_dmg_factor(mt: float) -> float:
+	return lerpf(RAMP_LOW, 1.0, clampf(mt / RAMP_UNTIL, 0.0, 1.0))
+
+func _ramp() -> float:
+	var mm = _main()
+	return hero_dmg_factor(float(mm.get("match_time")) if mm else 999.0)
+
+# round 6 MAIN 1b item 2: [idle] = seconds a bot with > 60 % health stood within 6 m of its spawn for more than 3 s
+var idle_total := 0.0
+var _idle_run := 0.0
+func _idle_tick(delta: float) -> void:
+	if alive and not _retreating and hp > max_hp * 0.60 and global_position.distance_to(home) < 6.0:
+		_idle_run += delta
+	else:
+		if _idle_run > 3.0: idle_total += _idle_run
+		_idle_run = 0.0
+
+func idle_seconds() -> float:
+	return idle_total + (_idle_run if _idle_run > 3.0 else 0.0)
+
 func _physics_process(delta: float) -> void:
 	_gt += delta
 	if not alive:
@@ -220,6 +250,7 @@ func _physics_process(delta: float) -> void:
 		_retreating = true; retreats += 1
 	if _retreating and hp >= max_hp * 0.90:
 		_retreating = false
+	_idle_tick(delta)
 	var tgt = _find_target()
 	var dest := _push_point()
 	var firing := false
@@ -237,8 +268,9 @@ func _physics_process(delta: float) -> void:
 	elif tgt:
 		var d := global_position.distance_to(tgt.global_position)
 		var siege = _siege_target()
-		# with the wave at an open objective and no hero near, hit the objective (spec MAIN 2 item 6)
-		if siege and _hero_d > 18.0 and _grunts_near < 3:
+		# with the wave at an open objective and no hero near, hit the objective (spec MAIN 2 item 6); an open Keystone
+		# is hit unless an enemy hero is within 18 m (round 6 MAIN 1a item 2: bots finish the match)
+		if siege and _hero_d > 18.0 and (_grunts_near < 3 or siege.kind == "Keystone"):
 			tgt = siege; d = global_position.distance_to(siege.global_position)
 		look_at_flat(tgt.global_position)
 		if d <= atk_range:
@@ -391,6 +423,7 @@ func _enemies_near(p: Vector3, r: float) -> Array:
 
 func _hit(u, amount: float) -> void:
 	if is_instance_valid(u) and u.get("alive") != false:
+		if u.is_in_group("hero"): amount *= _ramp()   # round 6 MAIN 1b: newcomer ramp, heroes only
 		u.take_damage(amount, team, false, u.global_position + Vector3(0, 1, 0))
 
 func _patch(pos: Vector3, r: float, dps: float, life: float) -> void:
@@ -479,22 +512,45 @@ func _cast(i: int, tgt, to: Vector3) -> void:
 				_patch(global_position, 6.0, 0.0, 2.5)
 
 # where to stand in the lane: just behind our front grunts, never deep under a shielded objective
+# round 6 MAIN 1a item 2: at an unlocked Keystone stand 18 m from it with the wave (in gun range; heroes take beam fire
+# there, that is the risk); while the wave sieges an objective step to the side of it (+-2.5 m in x by a hash of the
+# name) instead of parking behind the front grunt (round 5 [stuck] at t=691.9). MAIN 1b item 2: with no own wave in
+# the lane, wait at the own lane's front objective instead of walking home to the spawn.
+func _side() -> float:
+	return 2.5 if (hash(hero_name + str(team)) & 1) == 0 else -2.5
+
 func _push_point() -> Vector3:
 	var fwd := -1.0 if team == Data.BLUE else 1.0      # BLUE pushes toward -Z
 	var front := home.z
+	var have_wave := false
 	for c in get_tree().get_nodes_in_group("creep"):
-		if is_instance_valid(c) and c.get("team") == team and absf(c.global_position.x - lane_x) < 8.0:
-			if (c.global_position.z - front) * fwd > 0.0:
+		if is_instance_valid(c) and c.get("team") == team and absf(c.global_position.x - lane_x) < 8.0 + (14.0 if absf(c.global_position.z) > 36.0 else 0.0):
+			if not have_wave or (c.global_position.z - front) * fwd > 0.0:
 				front = c.global_position.z
+				have_wave = true
+	var x := lane_x
 	var z := front - fwd * 3.0
 	var m = _main()
 	if m and m.has_method("front_objective"):
+		if not have_wave:
+			var own = m.front_objective(team, lane)
+			if own and is_instance_valid(own) and own.kind != "Keystone":
+				z = own.global_position.z + fwd * 3.0      # wait in front of the own objective, not at the spawn
 		var obj = m.front_objective(1 - team, lane)
 		if obj and is_instance_valid(obj):
+			if obj.kind == "Keystone" and not obj.locked():
+				var kp: Vector3 = obj.global_position
+				var kdir := Vector3(lane_x - kp.x, 0, -fwd * 16.0).normalized()
+				var stand_k := kp + kdir * 18.0
+				if have_wave and (front - stand_k.z) * fwd > -2.0:
+					return stand_k + Vector3(_side(), 0, 0)
+				if (z - stand_k.z) * fwd > 0.0: z = stand_k.z
+				return Vector3(lane_x if absf(z) < 36.0 else lerpf(lane_x, stand_k.x, 0.6), 0, z)
 			var stand: float = obj.global_position.z - fwd * (6.0 if not obj._protected_from_hero() else 20.0)
 			if (z - stand) * fwd > 0.0:
 				z = stand
-	return Vector3(lane_x, 0, z)
+				if have_wave and not obj._protected_from_hero(): x = lane_x + _side()
+	return Vector3(x, 0, z)
 
 var _aim_at := Vector3.ZERO
 
@@ -534,7 +590,9 @@ func _shoot(tgt) -> void:
 	var proj = preload("res://scripts/projectile.gd").new()
 	get_tree().current_scene.add_child(proj)
 	var col := Color(0.6, 0.95, 1.0) if hero_id == "sable" else Color(1.0, 0.75, 0.4)
-	proj.setup(muzzle, (aim-muzzle).normalized(), team, atk_dmg * (1.0 + gun_pct) + (12.0 * arcane if _capacitor_t > 0.0 else 0.0), 60.0 if hero_id == "sable" else 46.0, col, false)
+	var pdmg: float = atk_dmg * (1.0 + gun_pct) + (12.0 * arcane if _capacitor_t > 0.0 else 0.0)
+	if tgt.is_in_group("hero"): pdmg *= _ramp()   # round 6 MAIN 1b: newcomer ramp on shots aimed at a hero
+	proj.setup(muzzle, (aim-muzzle).normalized(), team, pdmg, 60.0 if hero_id == "sable" else 46.0, col, false)
 	# round 4 (spec SIDE A 1c): the player's streak in this hero's colour (visual only)
 	if hero_id == "sable": preload("res://scripts/tracer.gd").shoot(self, muzzle, aim, Color("#BFF3FF"), Color("#3FA9FF"))
 	else: preload("res://scripts/tracer.gd").shoot(self, muzzle, aim, Color("#FFB04A"), Color("#FF5A1E"))

@@ -166,16 +166,22 @@ func _find_target():
 
 func _attack(tgt) -> void:
 	_atk_t = atk_cd
+	# round 6 MAIN 1a: a grunt's hit on an objective goes through Tower.grunt_damage (armour ramp, Keystone damage split);
+	# a ranged grunt's shot at an objective lands when it fires, its projectile is then only the visual
+	var at_tower: bool = tgt is Tower
 	if ranged:
 		var proj = preload("res://scripts/projectile.gd").new()
 		get_tree().current_scene.add_child(proj)
 		var muzzle := global_position + Vector3(0,1.0,0)
-		proj.setup(muzzle, (tgt.global_position + Vector3(0,0.8,0) - muzzle).normalized(), team, atk_dmg, 24.0, Data.team_color(team).lightened(0.2), false)
+		if at_tower: tgt.grunt_damage(atk_dmg, team, tgt.global_position)
+		proj.setup(muzzle, (tgt.global_position + Vector3(0,0.8,0) - muzzle).normalized(), team, 0.0 if at_tower else atk_dmg, 24.0, Data.team_color(team).lightened(0.2), false)
 		# round 4 (spec SIDE A 1c): a 3 m streak at 60 % width in the team colour (visual only)
 		preload("res://scripts/tracer.gd").shoot(self, muzzle, tgt.global_position + Vector3(0,0.8,0), Data.team_color(team).lightened(0.4), Data.team_color(team), 3.0, 0.6)
 		Audio.play_at("creep_shot", global_position, -16.0)
 	else:
-		if tgt.has_method("take_damage"):
+		if at_tower:
+			tgt.grunt_damage(atk_dmg, team, tgt.global_position)
+		elif tgt.has_method("take_damage"):
 			tgt.take_damage(atk_dmg, team, false, tgt.global_position)
 		Audio.play_at("hit", global_position, -16.0, 0.8)
 		if _model: _model.one_shot("Punch_Jab" if not neutral else "Zombie_Scratch", 0.5)
