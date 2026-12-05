@@ -51,8 +51,14 @@ func _ready() -> void:
 	var c := Data.team_color(team)
 	_model = CharModel.new()
 	add_child(_model)
-	var sc := 1.05 if neutral else 0.72
-	_model.build(c.darkened(0.35) if not neutral else Color(0.45, 0.4, 0.3), c, c, sc, ranged, 0.4)
+	# round 3 (spec MAIN 1): grunts lose the heroes' colours (muted team blue/red) and stand 0.85x a hero
+	# (Real game: troopers are smaller than heroes and read by a duller team tint)
+	var gc := Color("#3E6FA8") if team == Data.BLUE else Color("#A8443E")
+	var sc := 1.05 if neutral else 0.85
+	if neutral:
+		_model.build(Color(0.45, 0.4, 0.3), c, c, sc, ranged, 0.4)
+	else:
+		_model.build(gc, gc.darkened(0.4), gc.lightened(0.15), sc, ranged, 0.4)
 	if neutral:
 		home = global_position
 		_model.style = "zombie"

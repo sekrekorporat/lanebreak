@@ -123,9 +123,13 @@ func one_shot(n: String, dur := 0.25) -> void:
 	anim.speed_scale = 1.0
 	_lock_t = dur
 
-func locomotion(horiz_speed: float, on_floor: bool, sliding := false, sprint_speed := 8.0, firing := false) -> void:
+func locomotion(horiz_speed: float, on_floor: bool, sliding := false, sprint_speed := 8.0, firing := false, dashing := false) -> void:
 	if style == "zombie":
 		play("Zombie_Walk_Fwd_Loop" if horiz_speed > 0.4 else "Zombie_Idle_Loop", 0.2, clampf(horiz_speed / 2.5, 0.8, 2.0))
+		return
+	if dashing:
+		# spec MAIN 1.4: the dash snaps into the sprint clip (arms pumping close to the body, gun lowered), no T-arms
+		play("Sprint_Loop", 0.05, 1.4)
 		return
 	if not on_floor:
 		play("Jump_Loop", 0.2)
@@ -188,6 +192,9 @@ var _aim_rot := {}                # "N"/"U"/"D" -> Array[Quaternion] per _aim_bo
 var _gun_len := 0.45
 var _hand_r := -1
 var _hand_l := -1
+var measure := false              # selftest: record the rendered (post-modifier) wrist distance each frame
+var wrist_axis := 0.0
+var low_ready := false            # dash / airborne sprint: gun lowered, arms tucked (spec MAIN 1.4)
 var gun_holder: Node3D            # world-placed each frame by the aim modifier
 
 class AimMod extends SkeletonModifier3D:
@@ -411,23 +418,34 @@ func aim_dir_ok() -> float:
 
 func _apply_aim(delta: float) -> void:
 	if skel == null or _aim_bones.is_empty(): return
-	aim_w = move_toward(aim_w, 1.0 if aim_on else 0.0, delta * 6.0)
+	# low_ready (dash, sprint-jump): the arms go to the gun-down aim pose (wrists ~0.3 m from the spine) instead of the
+	# clip's arms, which are spread wide in the UAL jump clip (0.72 m) and pump at 0.45-0.48 m in the sprint clip
+	var on := aim_on or low_ready
+	aim_w = move_toward(aim_w, 1.0 if on else 0.0, delta * (6.0 if on and not low_ready else 14.0))
 	var w := aim_w
 	if w > 0.001:
 		# camera pitch x0.6 on the spine/arms through the Up/Down aim clips (they are about +-45 deg)
-		var k := clampf(aim_pitch * 0.6 / 0.75, -1.0, 1.0)
+		var k := -1.0 if low_ready else clampf(aim_pitch * 0.6 / 0.75, -1.0, 1.0)
 		var other: Array = _aim_rot["U"] if k > 0.0 else _aim_rot["D"]
 		var base: Array = _aim_rot["N"]
 		for j in _aim_bones.size():
 			var bi: int = _aim_bones[j]
 			var tq: Quaternion = (base[j] as Quaternion).slerp(other[j], absf(k))
 			skel.set_bone_pose_rotation(bi, skel.get_bone_pose_rotation(bi).slerp(tq, w))
+	if measure:
+		var pa := skel.get_bone_global_pose(skel.find_bone("pelvis")).origin
+		var ax := (skel.get_bone_global_pose(skel.find_bone("neck_01")).origin - pa).normalized()
+		var wmax := 0.0
+		for bn in ["hand_l", "hand_r"]:
+			var d := skel.get_bone_global_pose(skel.find_bone(bn)).origin - pa
+			wmax = maxf(wmax, (d - ax * d.dot(ax)).length())
+		wrist_axis = wmax * skel.global_basis.get_scale().x
 	# place the gun in the right hand; while aiming, point it at the aim point (clamped to 35 deg off the body forward)
 	if gun_holder and _hand_r >= 0:
 		var hand: Transform3D = skel.global_transform * skel.get_bone_global_pose(_hand_r)
 		var grip := hand.origin + hand.basis.y.normalized() * 0.07
 		var follow := Transform3D(hand.basis.orthonormalized() * Basis.from_euler(Vector3(PI * 0.5, 0, 0)), grip)
-		if w > 0.5 and aim_target != Vector3.ZERO:
+		if w > 0.5 and aim_target != Vector3.ZERO and not low_ready:
 			var fwd := -global_basis.z
 			var want := (aim_target - grip)
 			if want.length() > 0.3:

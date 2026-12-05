@@ -336,7 +336,8 @@ func _physics_process(delta: float) -> void:
 		model.aim_pitch = pitch
 		model.aim_target = aim_point(60.0)
 		model.aim_on = alive and not sprinting     # out-of-combat sprint lowers the gun
-		model.locomotion(Vector2(velocity.x, velocity.z).length(), is_on_floor(), _sliding, move_speed + 0.8, _fire_cd > 0.0)
+		model.low_ready = alive and (_dash_t > 0.0 or (sprinting and not is_on_floor()))   # dash / sprint-jump: gun down, arms in
+		model.locomotion(Vector2(velocity.x, velocity.z).length(), is_on_floor(), _sliding, move_speed + 0.8, _fire_cd > 0.0, _dash_t > 0.0)
 
 	# --- firing / reload ---
 	if _reloading:

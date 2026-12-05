@@ -16,6 +16,13 @@ No footage, audio, art or assets from any commercial game are included.
 - **Universal Animation Library 2 [Standard]** by Quaternius — https://quaternius.com/packs/universalanimationlibrary2.html
   (https://quaternius.itch.io/universal-animation-library-2), licence **CC0 1.0**.
   Used: slide, knockback, zombie walk/idle/scratch (jungle creatures) → `assets/models/UAL2_Standard.glb`.
+- **Quaternius "Universal Base Characters"** (Superhero_Male/Female_FullBody bodies, Hair_Long) and
+  **"Modular Character Outfits – Fantasy"** (Male/Female Ranger pieces: body, legs, feet, bracers, pauldron, belt, hood),
+  by Quaternius — https://quaternius.itch.io, licence **CC0 1.0** (round 3). Files: `assets/models/chars/` (base/,
+  outfits/, hair/; textures 1024 px, copied from our own UNFIRED project). They share the Universal Animation Library
+  skeleton, so `scripts/char_model.gd` skins them onto the mannequin rig: Vess = male body + Ranger outfit + hood,
+  Sable = female body + Ranger outfit + long hair; re-tinted in code. Grunts stay the UAL mannequin.
+  The guns (Cinder Repeater, Tempest Longrifle) are built in code from boxes and cylinders (`char_model.gd`).
 - **Poly Haven** textures — https://polyhaven.com, licence **CC0 1.0**. Resized to 1K (albedo + normal), `assets/textures/`:
   - "Cobblestone 05" by Rob Tuytel — https://polyhaven.com/a/cobblestone_05
   - "Cobblestone Floor 08" by Rob Tuytel — https://polyhaven.com/a/cobblestone_floor_08

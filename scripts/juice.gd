@@ -16,7 +16,8 @@ func _process(delta: float) -> void:
 	if trauma > 0.0:
 		trauma = max(0.0, trauma - delta * 1.8)
 	if _hitstop_t > 0.0:
-		_hitstop_t -= delta
+		# round 3 fix: delta is already scaled by time_scale (0.02 here), so the 0.08 s ult hitstop used to last 4 s
+		_hitstop_t -= delta / maxf(Engine.time_scale, 0.001)
 		if _hitstop_t <= 0.0:
 			Engine.time_scale = 1.0
 

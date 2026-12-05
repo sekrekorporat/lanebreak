@@ -985,6 +985,43 @@ func _selftest_ui(R: Array) -> void:
 	_check("real input: Esc, click Resume -> back in play", has_rb and state == S.PLAY and not get_tree().paused and mouse_wanted == cap, R)
 	p.shards = 0
 
+# MAIN 1 (round 3): the gun points where the camera looks, and the dash pose keeps the wrists near the body
+func _gun_cam_angle(p) -> float:
+	var m = p.model
+	if m.gun == null: return 180.0
+	return rad_to_deg((-m.gun.global_basis.z).angle_to(-p.cam.global_basis.z))
+
+func _selftest_pose(R: Array) -> void:
+	var p := player
+	p.bot_mode = true
+	p.want_move = Vector3.ZERO; p.want_fire = false
+	var ang := {}
+	for pitch_deg in [0.0, 20.0, -20.0]:
+		p.set_look(p.yaw, deg_to_rad(pitch_deg))
+		for i in 30: await get_tree().physics_frame
+		ang["stand %+d" % int(pitch_deg)] = _gun_cam_angle(p)
+	p.set_look(p.yaw, 0.0)
+	p.want_move = -p.global_basis.z
+	for i in 30: await get_tree().physics_frame
+	ang["jog"] = _gun_cam_angle(p)
+	var worst := 0.0
+	var txt := []
+	for k in ang:
+		worst = maxf(worst, ang[k]); txt.append("%s %.1f" % [k, ang[k]])
+	_check("gun follows aim: muzzle vs camera forward %s deg (<= 12)" % ", ".join(txt), worst <= 12.0, R)
+	p.want_move = -p.global_basis.z
+	p.stamina = maxf(p.stamina, 1.0)
+	p.model.measure = true
+	p.want_dash = true
+	for i in 6: await get_tree().physics_frame
+	await get_tree().process_frame
+	var wd: float = p.model.wrist_axis     # the rendered pose (after the aim modifier), not the clip's
+	p.model.measure = false
+	_check("dash pose: wrists %.2f m from the torso axis at dash frame 6 (<= 0.45)" % wd, wd <= 0.45, R)
+	p.want_move = Vector3.ZERO
+	for i in 20: await get_tree().physics_frame
+	p.bot_mode = false
+
 func _selftest_orbs(R: Array) -> void:
 	var p := player
 	p.set_look(p.yaw, 0.0)
@@ -1108,6 +1145,7 @@ func _run_selftest() -> void:
 	# MAIN 0 (round 3): shop / pause / orbs through real input
 	await _selftest_ui(R)
 	await _selftest_orbs(R)
+	await _selftest_pose(R)
 	# keystone
 	var pr: Tower = keystones[Data.RED]
 	_check("enemy Keystone locked while both Colossi stand", keystone_locked(Data.RED), R)
