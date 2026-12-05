@@ -115,16 +115,24 @@ class Crosshair extends Control:
 		var c := Vector2.ZERO
 		draw_circle(c, 2.6, Color(1, 1, 1, 0.95))
 		draw_arc(c, 3.6, 0, TAU, 16, Color(0, 0, 0, 0.6), 1.2)
-		# ammo arc on the right (fills clockwise, bottom → top)
+		# MAIN 2e bloom: 4 short ticks whose gap widens by player.crosshair_gap_px (12 px per degree; 0 if absent)
+		var gv = p.get("crosshair_gap_px")
+		var gap: float = clampf(float(gv), 0.0, 60.0) if gv != null else 0.0
+		var r0 := 9.0 + gap
+		for d in [Vector2.UP, Vector2.DOWN, Vector2.LEFT, Vector2.RIGHT]:
+			draw_line(d * r0, d * (r0 + 6.0), Color(0, 0, 0, 0.55), 4.0)
+			draw_line(d * r0, d * (r0 + 6.0), Color(1, 1, 1, 0.85), 2.0)
+		# ammo arc on the right (fills clockwise, bottom → top); moves out with the bloom so the right tick never crosses it
+		var ar := maxf(30.0, r0 + 6.0 + 5.0)
 		var frac := clampf(float(p.ammo) / max(1, p.gun_mag), 0.0, 1.0)
 		var rp: float = p.reload_progress()
 		var a0 := deg_to_rad(60.0); var a1 := deg_to_rad(-60.0)
-		draw_arc(c, 30, a1, a0, 24, Color(0, 0, 0, 0.45), 5.0)
+		draw_arc(c, ar, a1, a0, 24, Color(0, 0, 0, 0.45), 5.0)
 		if rp >= 0.0:
-			draw_arc(c, 30, a0 - (a0 - a1) * rp, a0, 24, Color(1, 0.8, 0.4, 0.9), 3.0)
+			draw_arc(c, ar, a0 - (a0 - a1) * rp, a0, 24, Color(1, 0.8, 0.4, 0.9), 3.0)
 		else:
 			var col := Color(1, 1, 1, 0.85) if frac > 0.25 else Color(1, 0.45, 0.35, 0.95)
-			draw_arc(c, 30, a0 - (a0 - a1) * frac, a0, 24, col, 3.0)
+			draw_arc(c, ar, a0 - (a0 - a1) * frac, a0, 24, col, 3.0)
 		# hit marker
 		if hud._hitmark_t > 0.0:
 			var hc := Color("FF5A3C") if hud._hit_crit else Color(1, 1, 1)
