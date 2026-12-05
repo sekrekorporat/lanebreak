@@ -164,7 +164,13 @@ func _apply_items() -> void:
 		ms += e.get("move_speed_add", 0.0)
 		st += int(e.get("stamina_add", 0))
 	cdr = minf(cdr, 0.5)
-	var new_max := base_max_hp + hp_add
+	var inv_hp := 0.0
+	if Data.has_method("invest_bonus"):   # round 6 SIDE A 1 item 4: spending bonus per category, as the player
+		var sp: Dictionary = Data.spent_by_cat(items_owned)
+		gun_pct += Data.invest_bonus("Weapon", sp.Weapon)
+		arcane += Data.invest_bonus("Arcana", sp.Arcana)
+		inv_hp = Data.invest_bonus("Vigor", sp.Vigor)
+	var new_max := (base_max_hp + hp_add) * (1.0 + inv_hp)
 	if new_max > max_hp: hp += new_max - max_hp
 	max_hp = new_max
 	hp = minf(hp, max_hp)

@@ -651,6 +651,7 @@ func _end(win: bool, ks: Tower = null) -> void:
 		while _follow_i < FOLLOW_CHECKS.size():
 			print("[follow] %d:00 match over (ended %d:%02d)" % [int(FOLLOW_CHECKS[_follow_i]) / 60, int(match_time) / 60, int(match_time) % 60])
 			_follow_i += 1
+		demo_end = minf(demo_end, demo_t + 8.0)   # round 6: the end-of-match demo stops 8 s after the end (nothing happens after it)
 	# the end is an event: a 2.5 s slow camera pull toward the fallen Keystone, then the result layer
 	if ks and not selftest and is_instance_valid(player.cam):
 		var kp := ks.global_position + Vector3(0, 4.0, 0)
@@ -904,6 +905,7 @@ func _demo_step(delta: float) -> void:
 		player.take_damage(player.hp + 1000.0, Data.RED, false, player.global_position)
 	if qa_view == "shop" and not _qa_done and demo_t > 1.5:
 		_qa_done = true
+		if hud.has_method("qa_shop_setup"): hud.qa_shop_setup()   # round 6 SIDE A 1 item 5
 		hud.open_shop()
 	if _shot_mode:
 		# software GL under xvfb renders ~0.3 fps: only draw the few frames right before each shot
@@ -1637,7 +1639,7 @@ func _run_selftest() -> void:
 	_check("play_at 60 m from the listener is culled (inaudible)", not Audio.play_at("hit", p.cam.global_position + Vector3(60, 0, 0)), R)
 	_check("music + UI sounds keep playing while paused", Audio.music.process_mode == Node.PROCESS_MODE_ALWAYS and Audio._ui_pool[0].process_mode == Node.PROCESS_MODE_ALWAYS, R)
 	_check("buy active item + use it (Z)", p.buy_item(Data.item("v2")) and p.use_active(0), R)
-	_check("item cost tiers are 800/1600/3200", Data.ITEMS.all(func(it): return it.cost == [0, 800, 1600, 3200][it.tier]), R)
+	_check("item cost tiers are 800/1600/3200/6400", Data.ITEMS.all(func(it): return it.cost == [0, 800, 1600, 3200, 6400][it.tier]), R)
 	# ability points
 	p.add_shards(1000)
 	var ap0 := p.ap
@@ -1687,6 +1689,10 @@ func _run_selftest() -> void:
 	var fr5 = load("res://tools/feel_ruler.gd").new()
 	for c in await fr5.side05a(self): _check(c[0], c[1], R)
 	fr5.free()
+	# SIDE A (round 6): shop board with real input, 30 items, spending bonus, no upgrade while locked
+	var fr6 = load("res://tools/feel_ruler.gd").new()
+	for c in await fr6.side06a(self): _check(c[0], c[1], R)
+	fr6.free()
 	# round 4 MAIN 2: objective models, beam, rubble, unchanged numbers
 	var tw_ok := true
 	var tw_bad := []
@@ -1704,10 +1710,10 @@ func _run_selftest() -> void:
 			if ch is CollisionShape3D: cs = ch
 		var bx: Vector3 = (cs.shape as BoxShape3D).size if cs else Vector3.ZERO
 		if tw.kind == "Bulwark": nums_ok = nums_ok and tw.max_hp == 1500.0 and tw.atk_range == 18.0 and tw.atk_dmg == 48.0 and bx.is_equal_approx(Vector3(2.6, 5, 2.6))
-		else: nums_ok = nums_ok and tw.max_hp == 3400.0 and tw.atk_range == 20.0 and tw.atk_dmg == 70.0 and bx.is_equal_approx(Vector3(2.6, 7, 2.6))
+		else: nums_ok = nums_ok and tw.max_hp == 5000.0 and tw.atk_range == 20.0 and tw.atk_dmg == 70.0 and bx.is_equal_approx(Vector3(2.6, 7, 2.6))
 	var ksn: Tower = keystones[Data.BLUE]
 	nums_ok = nums_ok and ksn.max_hp == 6000.0 and ksn.atk_range == 22.0 and ksn.atk_dmg == 95.0
-	_check("objective hp / range / damage / hit box equal to v1.3", nums_ok, R)
+	_check("objective hp / range / damage / hit box equal to v1.3 (Colossus 5000 hp since v1.6)", nums_ok, R)
 	var bt: Tower = keystones[Data.RED]
 	bt._fire_beam(bt.global_position + Vector3(0, 1, 15))
 	var beam_on: bool = bt._beam.visible

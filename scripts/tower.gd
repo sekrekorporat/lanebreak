@@ -47,7 +47,7 @@ func setup(t: int, k: String, ln := 0) -> void:
 	if k == "Keystone":
 		max_hp = 6000.0; atk_dmg = 95.0; atk_range = 22.0; atk_cd = 0.9
 	elif k == "Colossus":
-		max_hp = 4200.0; atk_dmg = 70.0; atk_range = 20.0   # round 6 MAIN 1a: 3400 -> 4200 (first Colossus fell 3:01 after its Bulwark at 6:59)
+		max_hp = 5000.0; atk_dmg = 70.0; atk_range = 20.0   # round 6 MAIN 1a: 3400 -> 5000 (heroes do ~99 % of a Colossus; at 4200 the first fell at 6:40, band >= 7:00)
 	else:
 		max_hp = 1500.0; atk_dmg = 48.0; atk_range = 18.0
 	hp = max_hp
