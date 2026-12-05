@@ -1,7 +1,10 @@
 # HANDOFF (top = newest)
 
 ## Round 4 (BUILDER 4 MAIN = job 79f3 + SIDE BUILDER a = job 6df8, 5 Dec 2026) → v1.4
-- State: see /work/deadlock/loop/iter_04/dev.md (commit, release link, tests, shots, pace numbers).
+- State: **v1.4 = 5d2a650** (release https://github.com/sekrekorporat/lanebreak/releases/tag/v1.4, Linux + Windows,
+  built not launched); master 2af7ee4 = + env saturation 0.82. Selftest 48/48, ruler 29/29, hudcheck PASS,
+  `[pace]` first enemy Bulwark 5:22 PASS, `[follow]` 6:00 / 12:00 PASS (9:00 empty lane). Details:
+  /work/deadlock/loop/iter_04/dev.md.
 - Done (MAIN): mipmaps + anisotropic, grey-stone palette; `scripts/world.gd` = building fronts, own-name signs,
   lamps (12 lights), cables + half-coloured pennants, sidewalks, lane strips/marks, paved camps, cover props, all as
   24 MultiMeshes on render layer 2; heights from `world.rng` (same map every match); objective models in `tower.gd`
@@ -11,7 +14,8 @@
   * the `[demo]` log drifts from round 3's at t=54 s (fixed views unaffected, cause not found; dev.md);
   * lamps light only layer 1 (lane, walls, heroes), the fronts do not take lamp light (compatibility renderer cost);
   * no interiors, alleys, stalls or awnings yet; Colossus is boxes, not a sculpted figure;
-  * whatever the LEAD reads off the round-4 fixed views (signs size, window count, objective readability).
+  * sign text in V4/V7 is 8–10 px (spec 14 px); `--qa=objectives` Colossus frame half behind a wall;
+  * sat at env 0.82 is simulated (0.173–0.187 on V1/V2/V4), not yet rendered.
 
 ## Round 3 (BUILDER 3 MAIN = job 3842 + SIDE BUILDER a = job 3017, 5 Dec 2026) → v1.3
 - State: master 5058d23 builds, selftest 38/38, ruler 24/24, `--demo --hudcheck` PASS, release v1.3 (Linux +
