@@ -1,0 +1,19 @@
+# Godot 4
+.godot/
+*.import.log
+
+# Exports / build output
+/export/
+/builds/
+*.exe
+*.pck
+*.zip
+
+# Recording scratch
+*.avi
+clip_raw.mp4
+
+# Backups
+*.bak
+project.godot.ship
+scripts/*.bak

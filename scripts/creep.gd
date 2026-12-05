@@ -1,0 +1,172 @@
+extends CharacterBody3D
+class_name Creep
+# HEXLANE — lane trooper. Marches toward the enemy base, fights the nearest enemy, drops a Soul Orb.
+
+const WORLD := 1
+const UNIT := 2
+
+var team := 0
+var ranged := false
+var hp := 90.0
+var max_hp := 90.0
+var alive := true
+var speed := 4.6
+var atk_range := 2.3
+var atk_dmg := 18.0
+var atk_cd := 1.0
+var _atk_t := 0.0
+var lane_dir := Vector3.FORWARD
+var _bar_fill: MeshInstance3D
+var _mesh: MeshInstance3D
+
+func setup(t: int, is_ranged: bool, dir: Vector3) -> void:
+	team = t
+	ranged = is_ranged
+	lane_dir = dir.normalized()
+	if ranged:
+		max_hp = 70.0; hp = 70.0; atk_range = 9.0; atk_dmg = 14.0; atk_cd = 1.5; speed = 4.4
+	else:
+		max_hp = 100.0; hp = 100.0; atk_range = 2.3; atk_dmg = 20.0; atk_cd = 1.0; speed = 4.8
+
+func _ready() -> void:
+	add_to_group("unit")
+	add_to_group("creep")
+	collision_layer = UNIT
+	collision_mask = WORLD
+	var cs := CollisionShape3D.new()
+	var cap := CapsuleShape3D.new()
+	cap.radius = 0.4; cap.height = 1.3
+	cs.shape = cap; cs.position.y = 0.65
+	add_child(cs)
+	_mesh = MeshInstance3D.new()
+	if ranged:
+		var bm := BoxMesh.new(); bm.size = Vector3(0.7,1.3,0.7)
+		_mesh.mesh = bm
+	else:
+		var cm := CapsuleMesh.new(); cm.radius = 0.4; cm.height = 1.3
+		_mesh.mesh = cm
+	_mesh.position.y = 0.65
+	var m := StandardMaterial3D.new()
+	var c := Data.team_color(team)
+	m.albedo_color = c.darkened(0.15)
+	m.roughness = 0.7
+	m.emission_enabled = true
+	m.emission = c * 0.2
+	_mesh.material_override = m
+	add_child(_mesh)
+	_build_bar()
+
+func _build_bar() -> void:
+	var bg := MeshInstance3D.new()
+	var q := QuadMesh.new(); q.size = Vector2(1.1, 0.14)
+	bg.mesh = q
+	bg.position = Vector3(0, 1.7, 0)
+	var bgm := StandardMaterial3D.new()
+	bgm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	bgm.albedo_color = Color(0,0,0,0.7)
+	bgm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	bgm.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	bgm.no_depth_test = true
+	bg.material_override = bgm
+	add_child(bg)
+	_bar_fill = MeshInstance3D.new()
+	var q2 := QuadMesh.new(); q2.size = Vector2(1.06, 0.1)
+	_bar_fill.mesh = q2
+	_bar_fill.position = Vector3(0, 1.7, 0.01)
+	var fm := StandardMaterial3D.new()
+	fm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	fm.albedo_color = Data.team_color(team)
+	fm.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	fm.no_depth_test = true
+	_bar_fill.material_override = fm
+	add_child(_bar_fill)
+
+func _physics_process(delta: float) -> void:
+	if not alive:
+		return
+	if _atk_t > 0.0:
+		_atk_t -= delta
+	var tgt = _find_target()
+	var moving := true
+	if tgt and global_position.distance_to(tgt.global_position) <= atk_range + 0.4:
+		moving = false
+		look_at_flat(tgt.global_position)
+		if _atk_t <= 0.0:
+			_attack(tgt)
+	if moving:
+		var dir := lane_dir
+		# steer back toward lane center (x=0)
+		dir.x += clampf(-global_position.x * 0.06, -0.5, 0.5)
+		dir = dir.normalized()
+		if tgt:
+			dir = (tgt.global_position - global_position).normalized()
+			dir.y = 0
+		velocity.x = dir.x * speed
+		velocity.z = dir.z * speed
+	else:
+		velocity.x = move_toward(velocity.x, 0, 30*delta)
+		velocity.z = move_toward(velocity.z, 0, 30*delta)
+	if not is_on_floor():
+		velocity.y -= 24 * delta
+	else:
+		velocity.y = 0
+	move_and_slide()
+
+func look_at_flat(p: Vector3) -> void:
+	var f := p - global_position
+	f.y = 0
+	if f.length() > 0.05:
+		rotation.y = atan2(f.x, f.z)
+
+func _find_target():
+	var best = null
+	var bd := 12.0
+	for u in get_tree().get_nodes_in_group("unit"):
+		if not is_instance_valid(u) or u == self: continue
+		if u.get("team") == team: continue
+		if u.get("alive") == false: continue
+		var d := global_position.distance_to(u.global_position)
+		if d < bd:
+			bd = d; best = u
+	# towers also targetable
+	for tw in get_tree().get_nodes_in_group("tower"):
+		if not is_instance_valid(tw) or tw.get("team") == team or tw.get("alive") == false: continue
+		var d := global_position.distance_to(tw.global_position)
+		if d < bd:
+			bd = d; best = tw
+	return best
+
+func _attack(tgt) -> void:
+	_atk_t = atk_cd
+	if ranged:
+		var proj = preload("res://scripts/projectile.gd").new()
+		get_tree().current_scene.add_child(proj)
+		var muzzle := global_position + Vector3(0,1.0,0)
+		proj.setup(muzzle, (tgt.global_position + Vector3(0,0.8,0) - muzzle).normalized(), team, atk_dmg, 24.0, Data.team_color(team).lightened(0.2), false)
+		Audio.play("shoot", -20.0, 1.4)
+	else:
+		if tgt.has_method("take_damage"):
+			tgt.take_damage(atk_dmg, team, false, tgt.global_position)
+		Audio.play("hit", -18.0, 0.8)
+
+func take_damage(amount: float, from_team: int, crit := false, hit_pos := Vector3.ZERO) -> void:
+	if not alive or from_team == team:
+		return
+	hp -= amount
+	Juice.damage_number(global_position + Vector3(0,1.9,0), amount, Color(1,0.85,0.5), crit)
+	if _bar_fill:
+		var r := clampf(hp/max_hp, 0, 1)
+		_bar_fill.mesh.size = Vector2(1.06*r, 0.1)
+		_bar_fill.position.x = -0.53*(1.0-r)
+	if hp <= 0.0:
+		_die(from_team, crit)
+
+func _die(from_team: int, last_hit: bool) -> void:
+	alive = false
+	Audio.play("hit", -10.0, 0.6)
+	# enemy creeps dying for the player's team drop a collectable Soul Orb
+	if team == Data.RED:
+		var orb = preload("res://scripts/soul_orb.gd").new()
+		get_tree().current_scene.add_child(orb)
+		orb.global_position = global_position + Vector3(0, 1.0, 0)
+	queue_free()
