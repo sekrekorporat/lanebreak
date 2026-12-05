@@ -1,5 +1,28 @@
 # HANDOFF (top = newest)
 
+## Round 5 (BUILDER 5 MAIN = job 0d67 + SIDE BUILDER a = job b98c, 6 Dec 2026) → v1.5
+- State: **master cd31fd4** (merge of side/05a READY at minute 65). Selftest 55/55, ruler 37/37 (+ tower beam to
+  damage 0.00 s), `--demo --hudcheck` PASS, 900 s demo (two identical runs): `[pace]` first enemy Bulwark 3:33 PASS, 2 Colossi down, Hollow bot deaths
+  11/11 (band 1–10, miss), 1 `[stuck]` (miss), `[follow]` 12:00 FAIL. Release v1.5 (Linux + Windows x86_64, built not
+  launched on ARM) is made by the heavy-queue ticket `lb-build05` (/work/deadlock/loop/iter_05/final.sh: fixed views,
+  bench v1.4 vs v1.5, export, `gh release create v1.5`). Details + Decisions: /work/deadlock/loop/iter_05/dev.md.
+- Done (MAIN): music v3 (William msg 38120: 140 BPM D minor battle score, taiko/kit/saw-bass/brass, calm + fight
+  stems, `tools/music.py`); bots earn shards, buy `Data.BOT_BUILDS`, unlock their kit at 0/400/900/1800, dash
+  (chase/escape/dodge/travel), retreat at 40 % to the base heal, sideways step when pinned, `[bots]`/`[stuck]` logs,
+  late-wave scaling, hit open objectives; tower damage is hitscan with the beam; Bulwark holds at 10 % before 3:30;
+  demo follow mode from 0:58 (casts abilities 1–2 every 4 s, buys the bot build); evening light (sun −26°,
+  #FFD3A8, fog 0.012); lane fronts 13–19 m; dark glass with mullions, ~25 % lit; HUD: watermark v1.5, respawn
+  plate, smaller objective plate, toast plates, BLOCKED 1/s, locked-slot padlocks.
+- Done (SIDE A): `scripts/ability_fx.gd` (8 effects) + 8 own-synth ability voices, unlock rules, auto-reload,
+  camera-line fade, coloured projectiles, kill confirm, objective sounds, street ambience loop.
+- Next round should start with:
+  * MAIN 3b banners/bridges, 3d side faces, 3e blade signs were not done (time);
+  * Vess's back still 1.7–3.1k under-body px in the green probe (target ≤ 150);
+  * the Bulwark floor makes the first enemy Bulwark fall at 3:35 every demo (LEAD: keep the floor or tune damage?);
+  * bot retreat is 40 % (spec 30 %): LEAD to confirm; Hollow bots still die 11 times in 15 min;
+  * a bot parks 3 m behind its own grunt while that wave sieges an objective (`_push_point()`, `[stuck]` t=691.9);
+  * demo `[follow]` 12:00: hero back at z 7.6 after a base trip (32.9 m gap).
+
 ## Round 4 (BUILDER 4 MAIN = job 79f3 + SIDE BUILDER a = job 6df8, 5 Dec 2026) → v1.4
 - State: **v1.4 = 5d2a650** (release https://github.com/sekrekorporat/lanebreak/releases/tag/v1.4, Linux + Windows,
   built not launched); master 2af7ee4 = + env saturation 0.82. Selftest 48/48, ruler 29/29, hudcheck PASS,
