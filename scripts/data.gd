@@ -43,7 +43,49 @@ const MAP_HALF_Z := 78.0
 const WARDSTONE_X := 14.0
 const WARDSTONE_Z := 54.0
 const JUNGLE_X := [-15.0, 15.0]       # jungle strip centres (between the lanes)
-const JUNGLE_CAMPS := [Vector3(-15, 0, 9), Vector3(15, 0, 9), Vector3(-15, 0, -9), Vector3(15, 0, -9)]
+# round 9 MAIN 3 item 1 (replaces round 8's 4 JUNGLE_CAMPS): 14 dens, 7 per jungle strip, point-symmetric
+# ((x, z) -> (-x, -z)): small (tier 1) at |z| 25 / 38, large (tier 2) at |z| 12, elder (tier 3) at z 0. [design]
+# Centres 12-13 m apart, 15 m from both lane centre lines; the strip houses stand 6.5 m off the strip centre.
+const DENS := [
+	{"pos": Vector3(-15, 0, 38), "tier": 1}, {"pos": Vector3(-15, 0, 25), "tier": 1}, {"pos": Vector3(-15, 0, 12), "tier": 2},
+	{"pos": Vector3(-15, 0, 0), "tier": 3}, {"pos": Vector3(-15, 0, -12), "tier": 2}, {"pos": Vector3(-15, 0, -25), "tier": 1},
+	{"pos": Vector3(-15, 0, -38), "tier": 1},
+	{"pos": Vector3(15, 0, -38), "tier": 1}, {"pos": Vector3(15, 0, -25), "tier": 1}, {"pos": Vector3(15, 0, -12), "tier": 2},
+	{"pos": Vector3(15, 0, 0), "tier": 3}, {"pos": Vector3(15, 0, 12), "tier": 2}, {"pos": Vector3(15, 0, 25), "tier": 1},
+	{"pos": Vector3(15, 0, 38), "tier": 1},
+]
+const STRIP_HOUSE_DX := 6.5
+# round 9 MAIN 3 items 2-4: one quadrant's breakables (Playhouse, x < 0, z > 0); the others are its mirrors
+# (Lantern Row z -> -z, Sunken Court (x, z) -> (-x, -z), Hollow Lot x -> -x). Idol kinds: the near-side quadrants of
+# each team get the same two kinds (weapon + health on the Harbor side, arcane + move on the Orchard side). [design]
+const JUNGLE_Q := {
+	"crate": [Vector3(-18.5, 0, 6), Vector3(-11.5, 0, 6), Vector3(-11, 0, 31.5), Vector3(-19, 0, 32), Vector3(-12, 0, 44), Vector3(-18, 0, 44)],
+	"heavy": [Vector3(-22.5, 0, 18.5), Vector3(-15, 0, 31.8)],
+	"idol": [Vector3(-7.5, 0, 18.5), Vector3(-15, 0, 45.5)],
+	"heal": [Vector3(-15, 0, 6)],
+}
+const DISTRICTS := ["Playhouse", "Lantern Row", "Hollow Lot", "Sunken Court"]   # x<0 z>0, x<0 z<0, x>0 z>0, x>0 z<0
+func district_of(p: Vector3) -> int:
+	return (0 if p.z > 0.0 else 1) if p.x < 0.0 else (2 if p.z > 0.0 else 3)
+# every breakable: [kind, pos, idol kind]
+func BREAKABLES() -> Array:
+	var out: Array = []
+	var idk := {0: ["weapon", "health"], 1: ["arcane", "move"], 2: ["arcane", "move"], 3: ["weapon", "health"]}
+	for q in 4:
+		var mx := -1.0 if q >= 2 else 1.0                   # quadrants 2, 3: x > 0
+		var mz := -1.0 if q == 1 or q == 3 else 1.0          # quadrants 1, 3: z < 0
+		for k in ["crate", "heavy", "idol", "heal"]:
+			var i := 0
+			for p in JUNGLE_Q[k]:
+				out.append([k, Vector3(p.x * mx, 0, p.z * mz), idk[q][i] if k == "idol" else ""])
+				i += 1
+	return out
+# the minimap (hud.gd, SIDE A) still reads JUNGLE_CAMPS: the den centres (a creature's meta "camp" = its den index)
+var JUNGLE_CAMPS: Array = _den_centres()
+static func _den_centres() -> Array:
+	var out: Array = []
+	for d in DENS: out.append(d.pos)
+	return out
 
 func base_z(team:int) -> float:
 	return BLUE_BASE_Z if team == BLUE else RED_BASE_Z

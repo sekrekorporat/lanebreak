@@ -23,7 +23,6 @@ var secured := 0
 var creep_kills := 0
 var towers := {}          # "team:kind:lane" -> Tower
 var keystones := {}         # team -> Tower
-var _camp_respawn := {}   # camp index -> seconds left
 var picked_hero := "vess"
 var world: World
 var obj_events: Array = []   # [match_time, "Hollow Bulwark Left", team] (round 4 MAIN 3: the lane pace line)
@@ -252,12 +251,14 @@ func _build_world() -> void:
 		eb.position = edge[0]
 		add_child(eb)
 	# round 8: the two jungle strips (x = -15 / +15) each get round 7's mid-block buildings
+	# round 9 MAIN 3: the strip houses stand at the strip's edges (x = centre -+ 6.5, 4 m deep) so the dens in the middle
+	# get >= 4 m free; the cross houses are 3 m deep at |z| 18.5. Same count and draw order (same heights as round 8).
 	for jx in Data.JUNGLE_X:
 		for z in [-38, -26, 26, 38]:
-			world.building(self, Vector3(jx - 4, 0, z), world.next_height_to(6, 11, 13, 17), Vector3(7, 0, 8))   # 3b
-			world.building(self, Vector3(jx + 5, 0, z), world.next_height_to(6, 11, 13, 17), Vector3(6, 0, 8))
-		for z in [-18, 18]:
-			world.building(self, Vector3(jx, 0, z), world.next_height_to(5, 8, 12, 15), Vector3(10, 0, 5))
+			world.building(self, Vector3(jx - Data.STRIP_HOUSE_DX, 0, z), world.next_height_to(6, 11, 13, 17), Vector3(4, 0, 8))   # 3b
+			world.building(self, Vector3(jx + Data.STRIP_HOUSE_DX, 0, z), world.next_height_to(6, 11, 13, 17), Vector3(4, 0, 8))
+		for z in [-18.5, 18.5]:
+			world.building(self, Vector3(jx, 0, z), world.next_height_to(5, 8, 12, 15), Vector3(10, 0, 3))
 	if demo:
 		# round 3 drew these from the global RNG; keep the global sequence where it was (VFX + camera shake draw from it)
 		seed(20261205)
@@ -275,8 +276,8 @@ func _build_world() -> void:
 			side = -side
 			ci += 1
 	# jungle camps: paved rounds with a low kerb
-	for c in Data.JUNGLE_CAMPS:
-		world.camp(world, c)
+	for d in Data.DENS:
+		world.camp(world, d.pos)
 	world.finish(world)
 
 	# objectives: per team per lane Bulwark + Colossus + a Gatewarden pair; two Wardstones and the Keystone per base
@@ -305,8 +306,7 @@ func _build_world() -> void:
 	player.died.connect(_on_player_died)
 	player.ap_gained.connect(func(n): _toast("+%d Ability Point%s — Alt+1-4 or the shop to upgrade" % [n, "s" if n > 1 else ""]))
 	_spawn_bots()
-	for i in Data.JUNGLE_CAMPS.size():
-		_spawn_camp(i)
+	_spawn_jungle()
 
 # round 6 MAIN 2 item 1 (MUST 3): the hero was a black shape in the evening light (hero box 0.40-0.56 x the street,
 # real game 0.70-1.15: the hero is the brightest thing in the frame, lit from the camera side even in shade).
@@ -464,15 +464,28 @@ func _make_tower(team: int, kind: String, lane: int, pos: Vector3, idx := 0) -> 
 	t.global_position = pos
 	return t
 
-func _spawn_camp(i: int) -> void:
-	var c: Vector3 = Data.JUNGLE_CAMPS[i]
-	for k in 2:
-		var cr := Creep.new()
-		cr.setup(Data.NEUTRAL, false, Vector3.FORWARD)
-		cr.set_meta("camp", i)
-		add_child(cr)
-		cr.global_position = c + Vector3(-1.4 + k * 2.8, 0, 0)
-		cr.home = cr.global_position
+# ---------------- round 9 MAIN 3: jungle v2 (dens, crates, idols, heal pickups) ----------------
+var dens: Array = []         # Den nodes (den.gd), Data.DENS order
+var breakables: Array = []   # Breakable nodes (breakable.gd): kind crate / heavy / idol / heal
+# the one spawn path for new entities (NET-READY rule 3): add to the scene, place, register with NetIds
+func spawn_entity(node: Node, kind: String, pos: Vector3) -> Node:
+	add_child(node)
+	if node is Node3D: (node as Node3D).global_position = pos
+	NetIds.register(node, kind)
+	return node
+
+func _spawn_jungle() -> void:
+	Breakable.crates_broken = 0
+	for i in Data.DENS.size():
+		var d := Den.new()
+		d.setup(i, int(Data.DENS[i].tier))
+		spawn_entity(d, "den", Data.DENS[i].pos)
+		dens.append(d)
+	for b in Data.BREAKABLES():
+		var br := Breakable.new()
+		br.setup(b[0], b[2])
+		spawn_entity(br, "idol" if b[0] == "idol" else ("pickup" if b[0] == "heal" else "crate"), b[1])
+		breakables.append(br)
 
 # ---------------- queries used by bots / HUD / towers ----------------
 # ---------------- round 9 MAIN 1: per-tick caches (speed) ----------------
@@ -672,11 +685,6 @@ func _main_tick(delta: float) -> void:
 	if _bots_i < BOTS_REPORT.size() and match_time >= BOTS_REPORT[_bots_i]:
 		for b in bots: print(b.report_line(BOTS_REPORT[_bots_i]) + ", hero dmg x%.2f" % BotHero.hero_dmg_factor(match_time))
 		_bots_i += 1
-	for k in _camp_respawn.keys():
-		_camp_respawn[k] -= delta
-		if _camp_respawn[k] <= 0.0:
-			_camp_respawn.erase(k)
-			_spawn_camp(k)
 	_spawn_ward_tick(delta)
 	if match_time >= _push_next:
 		_push_next += 60.0
@@ -757,14 +765,6 @@ func award_shards(amount: int, lasthit: bool, pos: Vector3) -> void:
 
 func on_creep_died(c, _by: int) -> void:
 	_bot_creep_income(c)
-	if c.neutral and c.has_meta("camp"):
-		var i: int = c.get_meta("camp")
-		var alive_left := 0
-		for o in get_tree().get_nodes_in_group("creep"):
-			if o != c and is_instance_valid(o) and o.neutral and o.alive and o.has_meta("camp") and o.get_meta("camp") == i:
-				alive_left += 1
-		if alive_left == 0:
-			_camp_respawn[i] = 45.0
 
 # round 5 MAIN 2 item 1: bots earn from the same events as the player. A grunt that dies: the nearest bot of the
 # other side within 14 m secures its orb (SHARD_LASTHIT), the other bots of that side within 30 m get SHARD_PASSIVE.
@@ -777,7 +777,7 @@ func _bot_creep_income(c) -> void:
 		var d := pos.distance_to(b.global_position)
 		if d < bd: bd = d; best = b
 	if c.neutral:
-		if best: best.add_shards(Data.SHARD_JUNGLE)
+		if best: best.add_shards(int(Data.SHARD_JUNGLE * c.pay_mult))   # round 9: brute x2.5, elder x6
 		return
 	for b in bots:
 		if not b.alive or b.team == c.team: continue
@@ -1385,7 +1385,13 @@ func _demo_step(delta: float) -> void:
 	if qa_view == "objectives":
 		_qa_objectives()
 		return
-	if qa_view == "map" or qa_view == "base":
+	if qa_view == "den" and not _qa_done:   # round 9: the match clock jumps to 4:58 so the large den opens at t = 2
+		_qa_done = true
+		match_time = 298.0
+	if qa_view in ["d1", "d2", "d3", "d4"] and not _qa_done:   # round 9: districts at 3:00 (crates and idols up)
+		_qa_done = true
+		match_time = 179.0
+	if qa_view in ["map", "base", "den", "d1", "d2", "d3", "d4"]:
 		_qa_cam_view()
 		player.want_fire = false; player.want_move = Vector3.ZERO
 		return
@@ -1724,6 +1730,27 @@ func _qa_cam_view() -> void:
 				we.environment.ambient_light_energy *= 3.0   # round 9 MAIN 2 item 7: map frame luma 36 -> >= 70
 		for dl in find_children("*", "DirectionalLight3D", true, false):
 			(dl as DirectionalLight3D).shadow_enabled = false   # shadows of the tall fronts hid one team's marks
+		# round 9: the first render with ambient x3 measured luma 23 (the evening ambient is small): one straight-down
+		# light without shadows for this view only
+		var top := DirectionalLight3D.new()
+		top.name = "QAMapTop"; top.light_energy = 1.6; top.shadow_enabled = false
+		top.rotation_degrees = Vector3(-90, 0, 0)
+		add_child(top)
+	elif qa_view == "den":
+		# round 9 MAIN 3: 9 m from a large den (Playhouse side, z 12), at eye height of a hero, after it opened at 5:00
+		_qa_cam.fov = 70.0
+		var dp: Vector3 = Data.DENS[2].pos
+		_qa_cam.global_position = dp + Vector3(0, 2.6, -9.0)
+		_qa_cam.look_at(dp + Vector3(0, 0.6, 0), Vector3.UP)
+	elif qa_view.length() == 2 and qa_view.begins_with("d"):
+		# round 9 MAIN 3: one frame per district (d1 Playhouse, d2 Lantern Row, d3 Hollow Lot, d4 Sunken Court): from the
+		# strip's middle crossing toward the quadrant's dens, crates and idol
+		var q := clampi(int(qa_view.substr(1)) - 1, 0, 3)
+		var mx := -1.0 if q < 2 else 1.0
+		var mz := 1.0 if q == 0 or q == 2 else -1.0
+		_qa_cam.fov = 70.0
+		_qa_cam.global_position = Vector3(15.0 * mx, 3.2, 3.0 * mz)
+		_qa_cam.look_at(Vector3(15.0 * mx, 0.8, 22.0 * mz), Vector3.UP)
 	else:
 		_qa_cam.fov = 70.0
 		_qa_cam.global_position = Vector3(0, 11.0, Data.RED_BASE_Z + 24.0)
@@ -2432,6 +2459,156 @@ func _selftest_phase2(R: Array, pr: Tower) -> void:
 		f[0].process_mode = f[1]
 	await get_tree().physics_frame
 
+func _den_creatures() -> Array:
+	return get_tree().get_nodes_in_group("creep").filter(func(c): return is_instance_valid(c) and c.alive and c.den != null)
+
+func _selftest_jungle(R: Array, p) -> void:
+	var mt0 := match_time
+	# the bots wait at their spawn points (far from every den) so only the player wakes / leashes / breaks things here
+	var frozen: Array = []
+	for b in bots:
+		frozen.append([b, b.process_mode, b.global_position])
+		b.process_mode = Node.PROCESS_MODE_DISABLED
+		b.global_position = spawn_point(b.team, 1)
+	var pa0: bool = p.alive
+	# 14 dens, 8 / 4 / 2, every den has a mirror (-x, -z) of the same tier
+	var tiers := {1: 0, 2: 0, 3: 0}
+	var unpaired := 0
+	for d in dens:
+		tiers[d.tier] += 1
+		var ok := false
+		for e in dens:
+			if e != d and e.tier == d.tier and e.global_position.is_equal_approx(Vector3(-d.global_position.x, d.global_position.y, -d.global_position.z)): ok = true
+		if not ok: unpaired += 1
+	var mind := 1e9
+	for d in dens:
+		for e in dens:
+			if e != d: mind = minf(mind, d.global_position.distance_to(e.global_position))
+	_check("14 dens (small %d / large %d / elder %d), mirrored pairs (unpaired %d), centres >= 12 m apart (min %.1f m), NetIds.count(\"den\") %d" % [tiers[1], tiers[2], tiers[3], unpaired, mind, NetIds.count("den")], dens.size() == 14 and tiers[1] == 8 and tiers[2] == 4 and tiers[3] == 2 and unpaired == 0 and mind >= 12.0 and NetIds.count("den") == 14, R)
+	# opening times: 0 creatures at 119 s, 16 at 121 s, +12 at 301 s, +6 at 481 s
+	var counts: Array = []
+	for tt in [119.0, 121.0, 301.0, 481.0]:
+		match_time = tt
+		await get_tree().physics_frame
+		await get_tree().physics_frame
+		counts.append(_den_creatures().size())
+	_check("dens open on time: creatures at 119 / 121 / 301 / 481 s = %s (want 0 / 16 / 28 / 34)" % str(counts), counts == [0, 16, 28, 34], R)
+	# a clear -> the den comes back after 90 / 180 / 360 s (+- 1 s)
+	var resp: Array = []
+	var resp_ok := true
+	for tier in [1, 2, 3]:
+		var d = null
+		for e in dens:
+			if e.tier == tier and e.alive: d = e; break
+		if d == null: resp_ok = false; continue
+		for c in d.creatures:
+			if is_instance_valid(c) and c.alive: c.take_damage(1e6, Data.BLUE, false, c.global_position)
+		await get_tree().physics_frame
+		await get_tree().physics_frame
+		var tc := match_time
+		var left: float = d.respawn_left()
+		match_time = tc + Den.RESPAWN[tier] - 1.0
+		await get_tree().physics_frame
+		var early: bool = d.alive
+		match_time = tc + Den.RESPAWN[tier] + 1.0
+		await get_tree().physics_frame
+		await get_tree().physics_frame
+		resp.append("tier %d: %.0f s left, back at +%.0f s %s" % [tier, left, Den.RESPAWN[tier], d.alive and not early])
+		resp_ok = resp_ok and not early and d.alive and absf(left - Den.RESPAWN[tier]) <= 1.0
+		match_time = 481.0
+	_check("den respawn after a clear: %s" % "; ".join(resp), resp_ok, R)
+	# asleep until a hero comes within 14 m; leash at 20 m heals to full and puts them to sleep again
+	var sd = null
+	for e in dens:
+		if e.tier == 1 and e.alive and e.global_position.z > 0: sd = e; break
+	var leash_ok := false
+	var slept0 := false
+	var woke := false
+	if sd:
+		var pp0: Vector3 = p.global_position
+		var pm0: int = p.process_mode
+		p.process_mode = Node.PROCESS_MODE_DISABLED
+		slept0 = sd.creatures.all(func(c): return c.asleep)
+		p.global_position = sd.global_position + Vector3(0, 0, -10)
+		for k in 20: await get_tree().physics_frame
+		woke = sd.awake and sd.creatures.all(func(c): return not c.asleep)
+		var c0 = sd.creatures[0]
+		c0.hp = c0.max_hp * 0.5
+		p.global_position = sd.global_position + Vector3(0, 0, -30)
+		for k in 240:
+			await get_tree().physics_frame
+			if c0.asleep and is_equal_approx(c0.hp, c0.max_hp): break
+		leash_ok = not sd.awake and c0.asleep and is_equal_approx(c0.hp, c0.max_hp)
+		p.global_position = pp0
+		p.process_mode = pm0
+	_check("den creatures asleep at the start (%s), wake when a hero is within 14 m (%s), leash at 20 m heals to full and sleeps again (%s)" % [slept0, woke, leash_ok], slept0 and woke and leash_ok, R)
+	# breakables at 181 s
+	match_time = 181.0
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	var kinds := {"crate": 0, "heavy": 0, "idol": 0, "heal": 0}
+	var up := 0
+	for b in breakables:
+		if is_instance_valid(b) and b.respawns:
+			kinds[b.kind] += 1
+			if b.alive: up += 1
+	_check("jungle at 181 s: %d crates, %d heavy crates, %d idols, %d heal spots (want 24 / 8 / 8 / 4), %d of them up; NetIds crates+heavy %d idols %d (player alive at the start %s)" % [kinds.crate, kinds.heavy, kinds.idol, kinds.heal, up, NetIds.count("crate"), NetIds.count("idol"), pa0], kinds.crate == 24 and kinds.heavy == 8 and kinds.idol == 8 and kinds.heal == 4 and up >= 40, R)
+	# a crate breaks when a hero slides through it (and pays 12-18 shards)
+	var cr = null
+	for b in breakables:
+		if b.kind == "crate" and b.alive: cr = b; break
+	var pm1: int = p.process_mode
+	p.process_mode = Node.PROCESS_MODE_DISABLED
+	var pp1: Vector3 = p.global_position
+	var sh0: int = p.shards
+	p.global_position = cr.global_position + Vector3(0.3, 0, 0)
+	p._sliding = true
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	var slid: bool = not cr.alive
+	var paid: int = p.shards - sh0
+	p._sliding = false
+	_check("a crate breaks when a hero slides through it (%s), pays %d shards (12-18) [player alive %s, in hero group %s]" % [slid, paid, p.alive, p.is_in_group("hero")], slid and paid >= 12 and paid <= 18, R)
+	# two weapon idols -> idol_buffs weapon 2, still 2 after a death
+	var idols: Array = breakables.filter(func(b): return b.kind == "idol" and b.idol_kind == "weapon" and b.alive)
+	for idl in idols.slice(0, 2):
+		p.global_position = idl.global_position + Vector3(2, 0, 0)
+		idl.take_damage(500.0, Data.BLUE, false, idl.global_position)
+	var ib: Dictionary = p.get_meta("idol_buffs", {})
+	var two := int(ib.get("weapon", 0))
+	p.process_mode = pm1
+	p.take_damage(p.hp + 5000.0, Data.RED, false, p.global_position)
+	await get_tree().physics_frame
+	var after := int(p.get_meta("idol_buffs", {}).get("weapon", 0))
+	p.respawn_timer = 0.0
+	for k in 30:
+		await get_tree().physics_frame
+		if p.alive: break
+	_check("idol buff counted twice after two weapon idols (%d), still there after a death (%d, dead then %s)" % [two, after, not p.alive], two == 2 and after == 2, R)
+	p.apply_items()
+	# a heal pickup ignores a hero at full health, heals 25 % over 3 s otherwise
+	var hp_spot = null
+	for b in breakables:
+		if b.kind == "heal" and b.alive and b.respawns: hp_spot = b; break
+	p.process_mode = Node.PROCESS_MODE_DISABLED
+	p.global_position = hp_spot.global_position
+	p.hp = p.max_hp
+	for k in 3: await get_tree().physics_frame
+	var ignored: bool = hp_spot.alive
+	p.hp = p.max_hp * 0.5
+	for k in 3: await get_tree().physics_frame
+	var taken: bool = not hp_spot.alive
+	for k in int(3.3 * Engine.physics_ticks_per_second): await get_tree().physics_frame
+	var healed: float = (p.hp - p.max_hp * 0.5) / p.max_hp
+	p.hp = p.max_hp
+	p.global_position = pp1
+	p.process_mode = pm1
+	_check("heal pickup ignored at full health (%s), taken below (%s), heals %.0f %% over 3 s (25 %%)" % [ignored, taken, healed * 100.0], ignored and taken and absf(healed - 0.25) < 0.02, R)
+	match_time = mt0
+	for f in frozen:
+		f[0].global_position = f[2]
+		f[0].process_mode = f[1]
+
 # round 7 MAIN 2 item 1: a bot back from a retreat / respawn fights again only with support and >= 85 % hp
 func _selftest_rejoin(R: Array) -> void:
 	var b = null
@@ -2513,9 +2690,9 @@ func _run_selftest() -> void:
 	await get_tree().physics_frame
 	_check("dash spends one stamina pip", p.stamina < 2.2, R)
 	p.bot_mode = false
-	# jungle
-	var neutrals := get_tree().get_nodes_in_group("creep").filter(func(c): return c.neutral)
-	_check("jungle camps spawned (%d creatures, 2 per den x %d dens)" % [neutrals.size(), Data.JUNGLE_CAMPS.size()], neutrals.size() == 2 * Data.JUNGLE_CAMPS.size(), R)
+	# jungle (round 9 MAIN 3: dens in three tiers, crates, idols, heal pickups)
+	await _selftest_jungle(R, p)
+	var neutrals := get_tree().get_nodes_in_group("creep").filter(func(c): return c.neutral and c.alive and c.role == 0)
 	var shards0 := p.shards
 	if neutrals.size() > 0:
 		neutrals[0].take_damage(9999, Data.BLUE, false, neutrals[0].global_position)

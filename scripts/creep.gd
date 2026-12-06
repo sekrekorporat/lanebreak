@@ -23,6 +23,28 @@ var lane_x := 0.0
 var neutral := false
 var home := Vector3.ZERO
 var aggro = null
+# round 9 MAIN 3 item 1: den creatures (den.gd): asleep until woken by the den, leash home and heal to full
+var den = null
+var asleep := false
+var leashing := false
+var role := 0                 # 0 den creature, 1 brute, 2 elder
+var body_scale := 1.0
+var pay_mult := 1.0
+var last_hitter_id := 0
+var _rim_color := Color(0, 0, 0, 0)
+const ROLE_HP := [1.0, 2.5, 6.0]
+const ROLE_DMG := [1.0, 1.6, 2.2]
+const ROLE_PAY := [1.0, 2.5, 6.0]
+const ROLE_SCALE := [1.0, 1.35, 1.8]
+func make_den_role(r: int, rim: Color) -> void:
+	role = r
+	max_hp *= ROLE_HP[r]; hp = max_hp
+	atk_dmg *= ROLE_DMG[r]
+	pay_mult = ROLE_PAY[r]
+	body_scale = ROLE_SCALE[r]
+	atk_range += 0.4 * (body_scale - 1.0)
+	asleep = true
+	if r == 2: _rim_color = rim
 var _model: CharModel
 var _bar: OverheadBar
 var _mesh: MeshInstance3D
@@ -61,7 +83,7 @@ func _ready() -> void:
 	collision_mask = WORLD
 	var cs := CollisionShape3D.new()
 	var cap := CapsuleShape3D.new()
-	var hk := 1.0 if neutral else 1.15
+	var hk := (1.0 if neutral else 1.15) * body_scale
 	cap.radius = 0.4; cap.height = 1.3 * hk
 	cs.shape = cap; cs.position.y = 0.65 * hk
 	add_child(cs)
@@ -70,17 +92,27 @@ func _ready() -> void:
 	# round 4 (spec SIDE A 1b): dark cloth + iron helmet/plates + ONE team-coloured visor light, 0.85x a hero;
 	# jungle creatures hunched moss-green with two yellow eyes (scripts/char_model.gd build_grunt / build_jungle).
 	# Real game: small dark lane units, one glowing team-colour light each (IGN_FhJDzbVRSgE @ 3:00).
-	var sc := 1.05 if neutral else 0.85 * 1.15   # round 8 MAIN 3 item 3: grunts +15 % (hit capsule scaled with it)
+	var sc := (1.05 if neutral else 0.85 * 1.15) * body_scale   # round 8 MAIN 3 item 3: grunts +15 % (hit capsule scaled with it)
 	if neutral:
 		_model.build_jungle(sc)
 	else:
 		_model.build_grunt(team, sc, ranged)
 	if neutral:
 		home = global_position
+	if _rim_color.a > 0.0:
+		# round 9: the elder's emissive tier-colour rim (a glowing ring at its feet and one around its shoulders)
+		var rm := StandardMaterial3D.new()
+		rm.albedo_color = _rim_color; rm.emission_enabled = true; rm.emission = _rim_color; rm.emission_energy_multiplier = 3.0
+		for rr in [[0.95, 0.08], [0.55, 1.55]]:
+			var ring := MeshInstance3D.new()
+			var tm := TorusMesh.new(); tm.inner_radius = rr[0] * body_scale * 0.8; tm.outer_radius = rr[0] * body_scale * 0.8 + 0.09
+			ring.mesh = tm; ring.position.y = rr[1] * body_scale; ring.material_override = rm; ring.name = "Rim"
+			ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			add_child(ring)
 	_build_bar()
 
 func _build_bar() -> void:
-	_bar = OverheadBar.make(self, 1.75 if neutral else 2.0, 56.0, 6.0, Data.team_color(team), 55.0)
+	_bar = OverheadBar.make(self, (1.75 if neutral else 2.0) * body_scale, 56.0 * (1.0 + 0.3 * role), 6.0, Data.team_color(team), 55.0)
 
 func _physics_process(delta: float) -> void:
 	if Prof.on:
@@ -90,6 +122,8 @@ func _physics_process(delta: float) -> void:
 
 func _tick(delta: float) -> void:
 	if not alive:
+		return
+	if asleep:   # round 9 MAIN 3: a sleeping den creature does nothing until its den wakes it
 		return
 	if _atk_t > 0.0:
 		_atk_t -= delta
@@ -104,7 +138,11 @@ func _tick(delta: float) -> void:
 		tgt = _tgt
 	var moving := not neutral
 	if neutral:
-		if aggro and (not is_instance_valid(aggro) or aggro.get("alive") == false or global_position.distance_to(home) > 14.0):
+		if den != null:
+			# den creature: chase while the target stays within the den's leash radius
+			if aggro and (not is_instance_valid(aggro) or aggro.get("alive") == false or Vector2(aggro.global_position.x - den.global_position.x, aggro.global_position.z - den.global_position.z).length() > Den.LEASH_R):
+				aggro = null
+		elif aggro and (not is_instance_valid(aggro) or aggro.get("alive") == false or global_position.distance_to(home) > 14.0):
 			aggro = null
 		tgt = aggro
 		if tgt == null and global_position.distance_to(home) > 1.0:
@@ -128,6 +166,12 @@ func _tick(delta: float) -> void:
 		if neutral and tgt == null:
 			dir = (home - global_position); dir.y = 0; dir = dir.normalized()
 			if global_position.distance_to(home) < 1.0: hp = min(max_hp, hp + 60 * delta)
+		if neutral and tgt == null and den != null and global_position.distance_to(home) < 1.0:
+			# round 9: back home after a leash: full health, asleep again (unless the den is awake)
+			hp = max_hp
+			if _bar: _bar.set_ratio(1.0)
+			leashing = false
+			if not den.awake: asleep = true
 		if tgt:
 			dir = (tgt.global_position - global_position).normalized()
 			dir.y = 0
@@ -243,7 +287,13 @@ func take_damage(amount: float, from_team: int, crit := false, hit_pos := Vector
 	if not alive or from_team == team:
 		return
 	hp -= amount
-	if neutral and aggro == null:
+	if den != null:
+		var who = _attacker_of(from_team, hit_pos)
+		last_hitter_id = NetIds.id_of(who) if who else 0
+		asleep = false
+		if aggro == null: aggro = who
+		if is_instance_valid(den): den.on_creature_hit(who)
+	elif neutral and aggro == null:
 		aggro = _attacker_of(from_team, hit_pos)
 	Juice.damage_number(global_position + Vector3(0,1.9,0), amount, Color(1,0.85,0.5), crit)
 	if _bar:
@@ -258,10 +308,11 @@ func _die(from_team: int, last_hit: bool) -> void:
 	if team == Data.RED or neutral:
 		var orb = preload("res://scripts/shard_orb.gd").new()
 		if neutral:
-			orb.amount_hit = Data.SHARD_JUNGLE
-			orb.amount_passive = int(Data.SHARD_JUNGLE * 0.5)
+			orb.amount_hit = int(Data.SHARD_JUNGLE * pay_mult)
+			orb.amount_passive = int(Data.SHARD_JUNGLE * 0.5 * pay_mult)
 		get_tree().current_scene.add_child(orb)
 		orb.global_position = global_position + Vector3(0, 1.0, 0)
+	if den != null and is_instance_valid(den): den.on_creature_died(self, last_hitter_id)
 	var main = get_node_or_null("/root/Main")
 	if main and main.has_method("on_creep_died"):
 		main.on_creep_died(self, from_team)

@@ -200,12 +200,12 @@ var _grunts_near := 0         # enemy grunts within 16 m
 func _scan() -> void:
 	_hero_tgt = null; _hero_d = 999.0; _grunts_near = 0
 	var m = _main()
-	for u in get_tree().get_nodes_in_group("hero"):
+	for u in _grp("hero"):
 		if not is_instance_valid(u) or u == self or u.get("team") == team or u.get("alive") == false: continue
 		if m and m.in_spawn_zone(u.team, u.global_position): continue   # round 7 MAIN 1a item 1: a hero in its own spawn is off limits
 		var d := global_position.distance_to(u.global_position)
 		if d < _hero_d: _hero_d = d; _hero_tgt = u
-	for c in get_tree().get_nodes_in_group("creep"):
+	for c in _grp("creep"):
 		if is_instance_valid(c) and c.get("alive") != false and c.get("team") != team and c.get("team") != Data.NEUTRAL \
 				and global_position.distance_to(c.global_position) < 16.0:
 			_grunts_near += 1
@@ -285,10 +285,10 @@ const REJOIN_HP := 0.85        # round 7 MAIN 2 item 1
 const OWN_BASE_R := 18.0       # round 7 MAIN 2 item 2: "inside the own base" = within 18 m of the own spawn
 var _rejoin := false
 func _supported() -> bool:
-	for c in get_tree().get_nodes_in_group("creep"):
+	for c in _grp("creep"):
 		if is_instance_valid(c) and c.get("team") == team and c.get("alive") != false and global_position.distance_to(c.global_position) < 12.0:
 			return true
-	for t in get_tree().get_nodes_in_group("tower"):
+	for t in _grp("tower"):
 		if is_instance_valid(t) and t.team == team and t.alive and global_position.distance_to(t.global_position) < 20.0:
 			return true
 	return false
@@ -542,7 +542,7 @@ func _retreat_point() -> Vector3:
 	var fwd := -1.0 if team == Data.BLUE else 1.0
 	var best = null
 	var bd := 1e9
-	for t in get_tree().get_nodes_in_group("tower"):
+	for t in _grp("tower"):
 		if not is_instance_valid(t) or t.team != team or not t.alive or t.kind == "Keystone": continue
 		var behind_me: float = (global_position.z - t.global_position.z) * fwd   # > 0: the objective is nearer home
 		if behind_me < 4.0: continue
@@ -609,7 +609,7 @@ func _fx_cast(i: int, from: Vector3, to: Vector3) -> void:
 
 func _enemies_near(p: Vector3, r: float) -> Array:
 	var out := []
-	for u in get_tree().get_nodes_in_group("unit"):
+	for u in _grp("unit"):
 		if u == self or not is_instance_valid(u): continue
 		if u.get("team") == team or u.get("team") == Data.NEUTRAL or u.get("alive") == false: continue
 		if u.is_in_group("tower"): continue
@@ -720,7 +720,7 @@ func _push_point(back := 3.0) -> Vector3:
 	var fwd := -1.0 if team == Data.BLUE else 1.0      # BLUE pushes toward -Z
 	var front := home.z
 	var have_wave := false
-	for c in get_tree().get_nodes_in_group("creep"):
+	for c in _grp("creep"):
 		if is_instance_valid(c) and c.get("team") == team and c.get("alive") != false and absf(c.global_position.x - lane_x) < 8.0 + (14.0 if absf(c.global_position.z) > 36.0 else 0.0) + (40.0 if absf(c.global_position.z) > Data.GATE_Z - 3.0 else 0.0):   # round 8: in the base every wave converges on the Wardstones
 			if not have_wave or (c.global_position.z - front) * fwd > 0.0:
 				front = c.global_position.z
@@ -766,7 +766,7 @@ func _find_target():
 	var bd := 30.0
 	var m = _main()
 	for g in ["hero","creep"]:
-		for u in get_tree().get_nodes_in_group(g):
+		for u in _grp(g):
 			if not is_instance_valid(u) or u == self: continue
 			if u.get("team") == team or u.get("team") == Data.NEUTRAL or u.get("alive") == false: continue
 			if g == "hero" and m and m.in_spawn_zone(u.team, u.global_position): continue   # round 7 MAIN 1a item 1
@@ -784,7 +784,7 @@ func _ring_duty():
 	var ks = m.keystones[team]
 	if not is_instance_valid(ks) or not ks.alive or ks.get("phase") != 2: return null
 	for g in ["creep", "hero"]:
-		for u in get_tree().get_nodes_in_group(g):
+		for u in _grp(g):
 			if is_instance_valid(u) and u.get("team") == 1 - team and u.get("alive") != false \
 					and Vector2(u.global_position.x - ks.global_position.x, u.global_position.z - ks.global_position.z).length() < 30.0:
 				return ks
@@ -797,7 +797,7 @@ func _in_foe_ring(u) -> bool:
 	return is_instance_valid(ks) and ks.alive and ks.get("phase") == 2 and ks.in_ring(u.global_position)
 
 func _siege_target():
-	for t in get_tree().get_nodes_in_group("tower"):
+	for t in _grp("tower"):
 		if not is_instance_valid(t) or t.team == team or not t.alive: continue
 		if global_position.distance_to(t.global_position) < atk_range and not t._protected_from_hero():
 			return t
@@ -867,3 +867,12 @@ func report_line(t: float) -> String:
 
 func respawn_left() -> float:
 	return max(0.0, _respawn_t)
+
+# round 9 MAIN 1 / spec MAIN 1 item 2: one node list per group per physics tick from main (was a fresh copy per call)
+var _gmain = null
+func _grp(n: String) -> Array:
+	if _gmain == null:
+		var m0 = get_node_or_null("/root/Main")
+		if m0 != null and m0.has_method("group_cached"): _gmain = m0
+	if _gmain != null and is_instance_valid(_gmain): return _gmain.group_cached(n)
+	return get_tree().get_nodes_in_group(n)
