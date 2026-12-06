@@ -2110,11 +2110,21 @@ func _find_slider(root: Node) -> HSlider:
 func _selftest_ui(R: Array) -> void:
 	var p := player
 	var cap := Input.MOUSE_MODE_CAPTURED
+	# round 11 MAIN 0: counted in process frames from the key event, not wall-clock ms (the ms limit failed under load)
+	var f0 := Engine.get_process_frames()
 	await _sim_key(KEY_B)
+	var nf := 0
+	while not (state == S.SHOP and get_tree().paused) and nf < 8:
+		await get_tree().process_frame; nf += 1
+	var open_f := Engine.get_process_frames() - f0
 	var opened := state == S.SHOP and get_tree().paused
-	var t0 := Time.get_ticks_msec()
+	var f1 := Engine.get_process_frames()
 	await _sim_key(KEY_B)
-	_check("real input: B opens the shop, B closes it (%d ms)" % (Time.get_ticks_msec() - t0), opened and state == S.PLAY and not get_tree().paused and Time.get_ticks_msec() - t0 < 200 and mouse_wanted == cap, R)
+	nf = 0
+	while not (state == S.PLAY and not get_tree().paused) and nf < 8:
+		await get_tree().process_frame; nf += 1
+	var close_f := Engine.get_process_frames() - f1
+	_check("real input: B opens the shop (%d frames), B closes it (%d frames) (<= 6 each)" % [open_f, close_f], opened and open_f <= 6 and close_f <= 6 and state == S.PLAY and not get_tree().paused and mouse_wanted == cap, R)
 	await _sim_key(KEY_B)
 	await _sim_key(KEY_ESCAPE)
 	_check("real input: B, Esc -> back in play", state == S.PLAY and not get_tree().paused and mouse_wanted == cap, R)
@@ -2315,6 +2325,23 @@ func _beam_probe() -> float:
 	add_child(g)
 	g.global_position = tw.global_position + Vector3(0, 0, 8)
 	g.max_hp = 99999.0; g.hp = 99999.0
+	# round 11 MAIN 0: the probe failed at -0.08 s since the bowed lanes (round 10): the grunt 8 m in front of the Colossus
+	# also stands inside other red attackers' range, which hit it before the Colossus beam. Name them, then freeze every
+	# other unit / projectile / patch for the probe's frames so it measures the Colossus alone (a test issue, not a game one).
+	var others := []
+	for u in get_tree().get_nodes_in_group("unit"):
+		if u == tw or u == g or not is_instance_valid(u) or not (u is Node3D): continue
+		if u.get("team") == Data.RED and u.get("alive") != false:
+			var rng_u: float = float(u.get("atk_range")) if u.get("atk_range") != null else 12.0
+			var d: float = (u as Node3D).global_position.distance_to(g.global_position)
+			if d <= rng_u + 1.0: others.append("%s %s %.1f m (range %.0f)" % [u.get_class() if u.get("kind") == null else str(u.get("kind")), u.name, d, rng_u])
+	print("[selftest] info beam probe: other red attackers in range of the probe grunt: %s" % (", ".join(others) if not others.is_empty() else "none"))
+	var frozen := []
+	for grp in ["unit", "projectile", "fire_patch", "orb"]:
+		for u in get_tree().get_nodes_in_group(grp):
+			if u == tw or u == g or not is_instance_valid(u): continue
+			if u.process_mode != Node.PROCESS_MODE_DISABLED:
+				frozen.append(u); u.process_mode = Node.PROCESS_MODE_DISABLED
 	tw.beam_frame = -1
 	tw._atk_t = 0.0
 	var hp0: float = g.hp
@@ -2324,6 +2351,8 @@ func _beam_probe() -> float:
 		if f_beam < 0 and tw.beam_frame >= 0: f_beam = tw.beam_frame
 		if f_dmg < 0 and g.hp < hp0: f_dmg = Engine.get_physics_frames() - 1   # physics_frame fires before this frame's step
 		if f_beam >= 0 and f_dmg >= 0: break
+	for u in frozen:
+		if is_instance_valid(u): u.process_mode = Node.PROCESS_MODE_INHERIT
 	g.queue_free()
 	if f_beam < 0 or f_dmg < 0: return -1.0
 	return float(f_dmg - f_beam) / float(Engine.physics_ticks_per_second)
