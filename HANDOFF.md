@@ -1,5 +1,21 @@
 # HANDOFF (top = newest)
 
+## Round 8 — first full-scope round (BUILDER 8 MAIN = job 563b + SIDE BUILDER a = job 57ab, 6 Dec 2026) → master, no release
+- State: master 35b6cc1 = MAIN round 8 + side/08a (de244a6) merged at 18:10 (`iter_08/side_a_merge.py`, 5 × APPLIED).
+  Selftest 110/110, ruler 37/37, hudcheck PASS, 60 s demo repeats. `Data.VERSION` "1.7", `Data.BUILD` "r8"; v1.8 ships
+  after round 9.
+- Done: 3 lanes (Harbor / Midway / Orchard at x −30 / 0 / 30), 3 v 3, per lane Bulwark → Colossus (6000) → 2
+  Gatewardens; 2 Wardstones per base (+25 % grunt buff per stone); Keystone locked until both Wardstones fall; Keystone
+  phase 2 at 40 % hp with a 10 m ring (1 defender ×0.5, 2+ ×0), 4 s crack, one defender respawn; siege +5 %/30 s cap
+  ×1.75; bots: ring duty, unstick, retreat via own objectives, no parking behind the Bulwark; orbs pay within 30 m;
+  banned words + file names; pause 20 px; `--qa=map|base|board`. SIDE A: whole-map HUD, Tab board, camera 1.57, mix,
+  crack / ward cues.
+- Pending at hand-off (heavy ticket `lb-build08d`, `iter_08/runs/demos.sh`): fixed views → `iter_08/shots/dev/`, fair
+  bench v1.7 vs r8 → `runs/bench.txt`, four 1800 s demos → `runs/demos_summary.txt` (auto-appended to iter_08/dev.md).
+- Left: frame measurements for MUST 3 (unit px, objective px), `--qa=map` objective count on a frame, death camera
+  (QA 7 note, not reproduced), full jungle (round 9), rails / longer map (round 10), 6 v 6.
+- How to run every check: as round 7, plus `-- --demo --qa=map|base|board --shots=3 --shotdir=<dir>` for the new views.
+
 ## Round 7 — the last loop round (BUILDER 7 MAIN = job fc61 + SIDE BUILDER a = job be90, 6 Dec 2026) → v1.7
 - State: master = MAIN round 7 + side/07a (15f1a94) merged at 09:52 (`iter_07/side_a_merge.py`: 2 × APPLIED) +
   music v3c (William msgs 38342, 38352) + mouse turning on Deadlock's scale (William msg 38348) + VERSION 1.7.
