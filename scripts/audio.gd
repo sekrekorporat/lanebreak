@@ -1056,7 +1056,9 @@ func _v_heal_pickup(t: float, dur: float) -> float:
 
 ## round 9: an idol claimed at pos. The claimer hears it as a UI sound, everyone else in 3D.
 func idol_claimed(pos: Vector3, by_player: bool) -> void:
+	# round 10 SIDE A 3 item 1 (AUDIO 7, SOUND 9 cue_vs_gun): the claimer hears it on the UI bus at -9 dB, everyone
+	# else in 3D at -16 dB (was -8 / -8: 3-7 LU over the player's own sustained fire at 5 m)
 	if by_player:
-		play_ui("idol_claim", -8.0)
+		play_ui("idol_claim", -9.0)
 	else:
-		play_at("idol_claim", pos, -8.0)
+		play_at("idol_claim", pos, -16.0)
