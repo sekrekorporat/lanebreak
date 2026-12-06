@@ -733,7 +733,9 @@ func _end(win: bool, ks: Tower = null) -> void:
 			_follow_i += 1
 		demo_end = minf(demo_end, demo_t + 8.0)   # round 6: the end-of-match demo stops 8 s after the end (nothing happens after it)
 	# the end is an event: a 2.5 s slow camera pull toward the fallen Keystone, then the result layer
-	if ks and not selftest and is_instance_valid(player.cam):
+	# round 7 MAIN 3 item 2: QA 6's gl_e run called _end from its harness with nodes already out of the tree (3 x
+	# "!is_inside_tree()" at the global_transform reads below); guarded. Its SCRIPT ERROR was in qa_probe.gd itself.
+	if ks and not selftest and is_instance_valid(player.cam) and is_instance_valid(ks) and is_inside_tree() and ks.is_inside_tree() and player.cam.is_inside_tree():
 		var kp := ks.global_position + Vector3(0, 4.0, 0)
 		var ec := Camera3D.new()
 		ec.name = "EndCam"
@@ -911,32 +913,40 @@ var result_rows := 0
 var quit_requested := false       # selftest: Quit is recorded instead of ending the test run
 var restart_requested := false    # selftest: the scene reload is recorded instead of restarting the test run
 
+const RESULT_HEAD_PX := 22
+const RESULT_ROW_PX := 24
+const RESULT_STATS_PX := 24
+const RESULT_KEY_PX := 22
 func _show_result(win: bool) -> void:
 	set_mouse(Input.MOUSE_MODE_VISIBLE)
 	var cl := CanvasLayer.new(); cl.layer = 35; cl.process_mode = Node.PROCESS_MODE_ALWAYS; add_child(cl)
 	_result_layer = cl
 	var bg := ColorRect.new(); bg.color = Color(0.02, 0.03, 0.06, 0.88); bg.set_anchors_preset(Control.PRESET_FULL_RECT); cl.add_child(bg)
-	var v := VBoxContainer.new(); v.set_anchors_preset(Control.PRESET_CENTER); v.position = Vector2(-300, -120); v.custom_minimum_size.x = 600
-	v.alignment = BoxContainer.ALIGNMENT_CENTER; cl.add_child(v)
+	# round 7 MAIN 3 item 1 (brief iter_07/visual/result_brief.jpg): text 22-24 px on the 1080 canvas (>= 14.6 px at
+	# 720p; v1.6 had 15 / 18 px = 10 / 12 px at 720p), the box 800 px wide and centred, the HUD hidden behind it
+	if hud: hud.visible = false
+	var v := VBoxContainer.new(); v.name = "ResultBox"; v.set_anchors_preset(Control.PRESET_CENTER); v.position = Vector2(-400, -170); v.custom_minimum_size.x = 800
+	v.alignment = BoxContainer.ALIGNMENT_CENTER; v.add_theme_constant_override("separation", 10); cl.add_child(v)
 	var t := GameHUD.label(v, "VICTORY" if win else "DEFEAT", 80, Color(0.5, 0.9, 0.6) if win else Color(1, 0.4, 0.4))
 	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	var st := GameHUD.label(v, "Match time %d:%02d · Team kills %d–%d · Orbs secured %d" % [int(match_time) / 60, int(match_time) % 60, team_kills[0], team_kills[1], secured], 20, Color(0.8, 0.8, 0.85))
+	var st := GameHUD.label(v, "Match time %d:%02d · Team kills %d–%d · Orbs secured %d" % [int(match_time) / 60, int(match_time) % 60, team_kills[0], team_kills[1], secured], RESULT_STATS_PX, Color(0.8, 0.8, 0.85))
 	st.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	# round 6 MAIN 1a item 5: one row per hero: K / D / shards earned / objectives taken
 	var grid := GridContainer.new(); grid.name = "HeroRows"; grid.columns = 5
-	grid.add_theme_constant_override("h_separation", 28); grid.add_theme_constant_override("v_separation", 6)
+	grid.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	grid.add_theme_constant_override("h_separation", 36); grid.add_theme_constant_override("v_separation", 8)
 	v.add_child(grid)
 	for htxt in ["HERO", "K", "D", "SHARDS", "OBJECTIVES"]:
-		GameHUD.label(grid, htxt, 15, Color(0.6, 0.65, 0.72))
+		GameHUD.label(grid, htxt, RESULT_HEAD_PX, Color(0.6, 0.65, 0.72))
 	result_rows = 0
 	for hh in all_heroes():
 		if not is_instance_valid(hh): continue
 		var tc: Color = Data.team_color(hh.team)
-		GameHUD.label(grid, ("You (%s)" % Data.hero(hh.hero_id).name) if hh == player else "%s %s" % [Data.team_name(hh.team), Data.hero(hh.hero_id).name], 18, tc.lightened(0.25))
+		GameHUD.label(grid, ("You (%s)" % Data.hero(hh.hero_id).name) if hh == player else "%s %s" % [Data.team_name(hh.team), Data.hero(hh.hero_id).name], RESULT_ROW_PX, tc.lightened(0.25))
 		for val in [hh.kills, hh.deaths, hh.shards_earned, int(obj_taken.get(hh, 0))]:
-			GameHUD.label(grid, str(val), 18, Color(0.9, 0.9, 0.92))
+			GameHUD.label(grid, str(val), RESULT_ROW_PX, Color(0.9, 0.9, 0.92))
 		result_rows += 1
-	var rk := GameHUD.label(v, "R — play again", 16, Color(0.7, 0.75, 0.8))
+	var rk := GameHUD.label(v, "R — play again", RESULT_KEY_PX, Color(0.7, 0.75, 0.8))
 	rk.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	# QA 2 bug 4: the result screen was a dead end (no button, no key)
 	var row := HBoxContainer.new(); row.alignment = BoxContainer.ALIGNMENT_CENTER; row.add_theme_constant_override("separation", 24)
@@ -1643,6 +1653,13 @@ func _selftest_orbs(R: Array) -> void:
 
 func _selftest_result(R: Array) -> void:
 	await get_tree().process_frame
+	var min_px := 999
+	var nlab := 0
+	for n in _result_layer.find_children("*", "Label", true, false):
+		var fs: int = (n as Label).get_theme_font_size("font_size")
+		if n.has_theme_font_size_override("font_size"): fs = (n as Label).get_theme_font_size("font_size")
+		min_px = mini(min_px, fs); nlab += 1
+	_check("result screen text >= 20 px (smallest of %d labels: %d px on the 1080 canvas)" % [nlab, min_px], nlab >= 10 and min_px >= 20, R)
 	var pa := _find_button(_result_layer, "Play again")
 	var qb := _find_button(_result_layer, "Quit")
 	var has_both := pa != null and qb != null
