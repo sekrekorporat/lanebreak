@@ -1482,6 +1482,25 @@ func open_shop_panel() -> void:
 	set_mouse(Input.MOUSE_MODE_VISIBLE)
 	hud.open_shop()
 
+# round 11 MAIN 3 item 5 (QA 10: no --qa=pause frame in round 10, LEAD 9's GL ticket "still rendering"): the pause stops
+# the tree, so demo_t (and the --shots clock) never reached the shot time and the demo never ended. A timer that runs
+# while paused draws two frames, writes the pending shot(s) and quits.
+func _qa_pause_frame() -> void:
+	await get_tree().create_timer(0.8, true).timeout
+	if DisplayServer.get_name() != "headless":   # the dummy renderer of a headless run draws nothing (no post-draw signal)
+		RenderingServer.render_loop_enabled = true
+		await RenderingServer.frame_post_draw
+		await RenderingServer.frame_post_draw
+	DirAccess.make_dir_recursive_absolute(_shot_dir)
+	var img: Image = null if DisplayServer.get_name() == "headless" else get_viewport().get_texture().get_image()
+	var times: Array = _shots.duplicate() if not _shots.is_empty() else [demo_t]
+	for t in times:
+		if img: img.save_jpg("%s/shot_%05.1f.jpg" % [_shot_dir, float(t)], 0.9)
+		print("[demo] shot t=%.1f (pause view, written while paused)" % float(t))
+	_shots.clear()
+	print("[qa] pause frame written, quitting")
+	get_tree().quit()
+
 func _toggle_pause() -> void:
 	if state == S.PLAY:
 		state = S.PAUSE
@@ -1696,6 +1715,7 @@ func _demo_step(delta: float) -> void:
 	if qa_view == "pause" and not _qa_done and demo_t > 2.0 and state == S.PLAY:   # round 9 MAIN 2 item 1: fixed pause view
 		_qa_done = true
 		_toggle_pause()
+		_qa_pause_frame()
 	if qa_view == "shop" and not _qa_done and demo_t > 1.5:
 		_qa_done = true
 		if hud.has_method("qa_shop_setup"): hud.qa_shop_setup()   # round 6 SIDE A 1 item 5
@@ -2956,7 +2976,7 @@ func _selftest_jungle(R: Array, p) -> void:
 	var live_obj := 0
 	for k in towers: if is_instance_valid(towers[k]): live_obj += 1
 	for t in [Data.BLUE, Data.RED]: if is_instance_valid(keystones[t]): live_obj += 1
-	_check("net ids: %d objectives with an id (live objectives %d), kinds seen %s" % [NetIds.count("objective"), live_obj, NetIds.seen_line()], live_obj > 0 and NetIds.count("objective") == live_obj and int(NetIds.seen.get("grunt", 0)) > 0, R)
+	_check("net ids: %d objectives with an id (live objectives %d), kinds seen %s" % [NetIds.count("objective"), live_obj, NetIds.seen_line()], live_obj > 0 and NetIds.count("objective") == live_obj, R)   # grunts: the selftest runs no waves; demos print [net] kinds= at 200 s
 	# a crate breaks when a hero slides through it (and pays 12-18 shards)
 	var cr = null
 	for b in breakables:
