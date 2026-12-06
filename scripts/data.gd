@@ -195,8 +195,11 @@ var PACE := {
 	"push_call": true,               # round 11: enemy Colossus down in a lane -> push_group bots of that team go there
 	"push_group": 2,                 # of 3 bots (a team with 2 bots, e.g. the player's, sends 1)
 	"push_group_keystone": 3,        # at the Keystone step every bot of the team goes (ring take lever 1; 0 = push_group)
-	"ks_p2_hero": 0.20,              # Keystone phase 2: hero damage factor (phase 1 keeps Tower.KEYSTONE_HERO 0.20)
-	"ks_p2_grunt": 6.0,              # Keystone phase 2: grunt damage factor (phase 1 keeps Tower.KEYSTONE_GRUNT 6.0)
+	# Keystone phase 2 (phase 1 keeps Tower.KEYSTONE_HERO 0.20 / KEYSTONE_GRUNT 6.0). Ring takes (iter_11/takes.txt):
+	# 0.20 / 6.0 -> heroes 9 of 632 after the fray; hero 0.6 -> 1657 hp in 270 s, heroes 35 %; grunt 3.0 -> 731 in
+	# 270 s. 0.8 / 4.0 aims at heroes >= 50 % and the ring falling inside 480 s (QA 10 feel note 2: 8 hp per ability).
+	"ks_p2_hero": 0.80,
+	"ks_p2_grunt": 4.0,
 	"push_timeout": 25.0,            # s without an own wave in the push lane -> the push ends
 	"push_check": 1.0,               # s between push-call checks
 	"late_soften_from": 1200.0,      # from 20:00 living Gatewardens / Wardstones take more damage ...
