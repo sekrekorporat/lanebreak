@@ -6,7 +6,8 @@
 #   loop seamlessly and play in sync (audio.gd starts both and crossfades them in 1.5 s, so each is a full mix):
 #   fight = taiko/tom ensemble + kick/snare backbeat + distorted saw-bass 16th ostinato + off-beat brass stabs +
 #           spiccato string ostinato + horn motif + 8-bar risers / snare rolls into crash + taiko hits
-#   calm  = the SAME bass ostinato + toms + hats only (a tense pulsing bed, no stabs, no pads), so a fight is a lift
+#   calm  = the same bass line as 8ths in a round low voice (v3b, William msg 38342 "too stringy at the first": the
+#           distorted 16th saw bass read as sawing strings) + kick on 1/3 + toms + hats (no stabs, no pads)
 # Sections (bars 1-64): 1-8 drive, 9-16 drive + horn, 17-24 breakdown, 25-32 build, 33-40 drive, 41-48 drive + horn,
 # 49-56 half-time, 57-64 build. Everything is rendered CIRCULARLY (overruns wrap to the start, filters work on the
 # whole loop), then rotated to start on a bar line inside a steady section, so the last sample flows into the first.
@@ -156,6 +157,18 @@ def bass_note(m, length, vel):
         _cache[key] = (np.tanh(3.2 * sawn) * 0.5 + sub * 0.9) * e
     return _cache[key] * vel
 
+def bass_round(m, length, vel):
+    """v3b calm bass (William 6 Dec msg 38342 "too stringy at the first"): sine + a little 2nd harmonic, soft
+    saturation, no saw, so the opening bed is a low pulse under the drums instead of a sawing 16th ostinato"""
+    key = ("bassr", m, round(length, 4))
+    if key not in _cache:
+        n = int(length * SR); x = np.arange(n) / SR
+        f = midi(m)
+        w = np.sin(2 * np.pi * f * x) + 0.18 * np.sin(4 * np.pi * f * x)
+        e = np.minimum(1, x / 0.004) * np.clip((length - x) / 0.02, 0, 1) * (0.5 + 0.5 * np.exp(-x * 9))
+        _cache[key] = np.tanh(1.3 * w) * e
+    return _cache[key] * vel
+
 def string_note(m, vel):
     key = ("str", m)
     if key not in _cache:
@@ -209,7 +222,7 @@ HORN = [[(0, 3, 69), (3, 1, 72)], [(0, 2, 74), (2, 2, 72)], [(0, 3, 70), (3, 1, 
 
 def render():
     Lz = lambda: np.zeros((L, 2))
-    bus = {k: Lz() for k in ("bass", "taiko", "taiko_c", "kit", "hat_f", "hat_c", "str", "stab", "horn", "fx", "fx_c", "drone")}
+    bus = {k: Lz() for k in ("bass", "bass_c", "kit_c", "taiko", "taiko_c", "kit", "hat_f", "hat_c", "str", "stab", "horn", "fx", "fx_c", "drone")}
     for b in range(BARS):
         sec = SECT[b]; k8 = b % 8; root, tones = CHORDS[b]
         build_amt = (k8 + 1) / 8.0 if sec == "build" else 1.0
@@ -222,6 +235,10 @@ def render():
             if sec == "build": v *= 0.55 + 0.45 * build_amt
             ln = S16 * (1.85 if sec in ("break", "half") else 0.92)
             add(bus["bass"], t16(b, i), pan2(bass_note(root + iv, ln, v * 0.42), 0.0))
+            # calm: 8ths only, held longer, round voice
+            if i % 2 == 0:
+                lc = S16 * (3.6 if sec in ("break", "half") else 1.8)
+                add(bus["bass_c"], t16(b, i), pan2(bass_round(root + iv, lc, v * 0.5), 0.0))
         # --- low drone in the breakdown (both stems; dark, not a pad: distorted root, slow swell)
         if sec == "break":
             n = int(BAR * SR); x = np.arange(n) / SR
@@ -260,6 +277,10 @@ def render():
         elif sec == "half":
             for i in (0, 10): add(bus["kit"], t16(b, i), pan2(kick() * 0.55, 0.0))
             add(bus["kit"], t16(b, 8), pan2(snare(8) * 0.5, 0.05))
+        # calm kick: 1 and 3 (break: 1 only), so the bed is drum-led
+        if sec != "break" or k8 >= 4:
+            for i in ((0, 8) if sec != "break" else (0,)):
+                add(bus["kit_c"], t16(b, i), pan2(kick() * 0.5 * build_amt ** 0.5, 0.0))
         # snare roll in the last 2 bars of every build: 8ths -> 16ths -> 32nds, crescendo
         if sec == "build" and k8 >= 6:
             steps = 8 if k8 == 6 else 32
@@ -312,7 +333,7 @@ def render():
 # bus gains in dB (round 5 tuning with tools/music_measure.py: v3 first pass had the taiko 16 dB over the bass and the
 # fight stem read low% 80 / mid% 2.6 / centroid 212 Hz; these put the bite (stabs, strings, snare) on top of the drums)
 GF = dict(bass=4.0, drone=0.0, taiko=-12.0, kit=-7.0, hat=9.0, str=11.0, stab=10.0, horn=1.0, fx=4.0)
-GC = dict(bass=4.0, drone=0.0, taiko=-9.0, hat=6.0, fx=3.0)
+GC = dict(bass=4.0, drone=0.0, taiko=-6.0, kit=-6.0, hat=6.0, fx=3.0)   # v3b: taiko +3, kick added, bass = round voice
 db = lambda v: 10 ** (v / 20)
 
 def mix(bus, fight):
@@ -330,7 +351,9 @@ def mix(bus, fight):
     else:
         G = GC
         taiko = fft_filter(bus["taiko_c"], lo=40.0)
-        out = (bass * db(G["bass"]) + drone * db(G["drone"]) + taiko * db(G["taiko"]) + bus["hat_c"] * db(G["hat"])
+        bass = fft_filter(bus["bass_c"], lo=32.0, hi=420.0, order=2)
+        kitc = fft_filter(bus["kit_c"], lo=35.0, hi=6000.0)
+        out = (bass * db(G["bass"]) + kitc * db(G["kit"]) + drone * db(G["drone"]) + taiko * db(G["taiko"]) + bus["hat_c"] * db(G["hat"])
                + bus["fx_c"] * db(G["fx"]))
         # the calm bed drops 4 dB in the breakdown (50 ms ramps) so it breathes like the fight stem
         env = np.ones(L)
