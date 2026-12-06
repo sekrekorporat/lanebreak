@@ -1,20 +1,34 @@
-# LANEBREAK — v1.7
+# LANEBREAK — v1.7 (master: round 8 work toward v1.8)
 
-An original third-person **lane-pusher / hero shooter** made in **Godot 4.7**. You play offline, alone with bots, in a 2v2 match on two lanes.
+An original third-person **lane-pusher / hero shooter** made in **Godot 4.7**. You play offline, alone with bots, in a 3v3 match on three lanes (master since round 8; the v1.7 release is 2v2 on two lanes).
 The heroes, names, map, items, art direction and code are original. Third-party assets are CC0 only (see `CREDITS.md`).
 
 ## Play in 60 seconds
-1. **Goal:** destroy the enemy **Keystone** (the big crystal at the far base). Push a lane with your grunts, break
-   the enemy **Bulwark**, then the **Colossus** behind it; one Colossus down opens the Keystone. The Keystone only takes
-   hero damage while your grunts stand in its beam (and for 6 s after the last one), so push with your wave.
+1. **Goal:** destroy the enemy **Keystone** (the big crystal at the far base). Push a lane (Harbor, Midway or
+   Orchard) with your grunts: the enemy **Bulwark**, then the **Colossus**, then the lane's two **Gatewardens** at
+   the base gate. Once one lane's gate is open the two **Wardstones** inside the base can be hit; both down opens
+   the Keystone. At 40 % health its shell breaks: from then on only damage from inside its **10 m ring** counts, and
+   defenders standing in the ring halve it (one) or block it (two or more) — clear the ring.
 2. **Keys:** `WASD` move, mouse look, left mouse shoot, `R` reload, `Shift` dash, `Ctrl`/`C` slide, `Space` jump
    (double jump), `1`–`4` abilities, `Alt`+`1`–`4` upgrade an ability, `Z` `X` `V` item actives, `B` shop (left click
-   buys, right click sells), `Esc` pause / volume / mouse sensitivity (Deadlock scale) / quit.
+   buys, right click sells), `Esc` pause / volume / mouse sensitivity (mouse scale) / quit, hold `Tab` for the scoreboard.
 3. **Safe ground:** you respawn with 3 s of protection (it ends when you shoot or cast). Your spawn pad is warded:
    enemy heroes inside it burn (150 hp/s), and bots and grunts never pick you there. You get the same burn if you
    walk onto the enemy's pad.
-4. **Known limits:** 2 heroes (Vess, Sable), 2 lanes, you + 1 bot against 2 bots, no online play; the Windows and
+4. **Known limits:** 2 heroes (Vess, Sable), 3 lanes, you + 2 bots against 3 bots, no online play; the Windows and
    Linux builds are made on an ARM machine and are unsigned (Windows: **More info → Run anyway**).
+
+## On master since v1.7 (round 8, ships as v1.8)
+- **The full map shape.** Three lanes, 3 v 3 (you in Harbor, two allied bots, three enemy bots), per lane Bulwark →
+  Colossus (6,000 hp) → two Gatewardens at the base gate; two Wardstones in each base (each one down makes the
+  attackers' grunts +25 % in two lanes); the Keystone opens when both Wardstones are down.
+- **The Keystone is a fight.** Two phases: the shell (60 % of its health), then at 40 % a 4 s crack, the defenders'
+  dead heroes respawn once, and only damage from inside the 10 m ring counts (1 defender in the ring halves it, 2
+  block it). Siege waves grow +5 % per 30 s (cap ×1.75).
+- **HUD for the whole map:** minimap with all three lanes and every objective, 3 + 3 hero discs with respawn
+  timers, the objective bar names the lane, hold `Tab` for the scoreboard (side builder).
+- **Small fixes:** bots side-step when stuck, retreat via their own objectives and hold their ring in phase 2; an
+  orb that expires pays only within 30 m; pause menu text ≥ 20 px; bigger objective models and grunts.
 
 ## New in v1.7
 - **Safe ground.** Each spawn pad is a 7 m warded zone: enemy bots and grunts do not pick a hero standing on their own
@@ -30,9 +44,9 @@ The heroes, names, map, items, art direction and code are original. Third-party 
   front and never inside its own base while the enemy Keystone is open.
 - **Readable end.** The result screen text is 22–24 px and the HUD hides behind it; the README starts with "Play in
   60 seconds".
-- **Mouse turning like Deadlock** (William, msg 38348). The window-size fix stays; the turn rate is Deadlock's scale:
+- **Mouse turning like the reference game** (William, msg 38348). The window-size fix stays; the turn rate is its scale:
   0.044° per mouse count per sensitivity unit, default **1.25** (0.055° per count; v1.6 turned 0.126°, = 2.86 on that
-  scale). Pause menu → **Mouse** slider (0.20–5.00, saved), so a Deadlock player's number gives the same cm/360. No
+  scale). Pause menu → **Mouse** slider (0.20–5.00, saved, "Mouse scale (default 1.25)"), so a number from the reference game gives the same cm/360. No
   smoothing, no acceleration.
 - **Music v3c** (William's notes on v3 and v3b). Slower (120 BPM, was 140), fewer drum hits, a round bass instead
   of the "stringy" saw bass, and a horn melody over the calm stem (quieter under the fight stem); the two stems stay

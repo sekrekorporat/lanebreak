@@ -7,7 +7,9 @@ var amount_hit := Data.SHARD_LASTHIT
 var amount_passive := Data.SHARD_PASSIVE
 var _secured := false
 var _mesh: MeshInstance3D
-var _t := 0.0   # own clock (the bob read the wall clock; orb height decides hits, so the demo must repeat)
+var _t := 0.0
+var _mat: StandardMaterial3D
+const NEAR_ALPHA := 0.35   # own clock (the bob read the wall clock; orb height decides hits, so the demo must repeat)
 
 func _ready() -> void:
 	add_to_group("orb")
@@ -29,6 +31,8 @@ func _ready() -> void:
 	m.emission_enabled = true
 	m.emission = Color("#2F7FD8")
 	m.emission_energy_multiplier = 0.55
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_mat = m
 	_mesh.material_override = m
 	add_child(_mesh)
 	var light := OmniLight3D.new()
@@ -43,6 +47,13 @@ func _process(delta: float) -> void:
 	position.y += sin(_t * 4.0) * delta * 0.5
 	if _mesh:
 		_mesh.rotation.y += delta * 3.0
+	# round 8 MAIN 3 item 2: close to the camera the orb is a see-through disc (alpha 0.35 inside 3 m, full from 5 m);
+	# in iter_07 V7 an orb 2 m in front of the camera was a 90 px blue disc over the crosshair that hid the target
+	var cam := get_viewport().get_camera_3d() if is_inside_tree() else null
+	if cam and _mat:
+		var a := lerpf(NEAR_ALPHA, 1.0, clampf((cam.global_position.distance_to(global_position) - 3.0) / 2.0, 0.0, 1.0))
+		_mat.albedo_color.a = a
+		_mat.emission_energy_multiplier = 0.55 * a
 	if _life <= 0.0 and not _secured:
 		_grant(amount_passive, false)
 

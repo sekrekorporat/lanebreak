@@ -386,6 +386,7 @@ func _spawn_ward_tick(delta: float) -> void:
 		h.take_damage(SPAWN_WARD_DPS * SPAWN_WARD_TICK, foe, false, h.global_position + Vector3(0, 1, 0))
 		if h == player and match_time - _ward_toast_t > 3.0:
 			_ward_toast_t = match_time
+			if Audio.has_method("spawn_ward_warn"): Audio.spawn_ward_warn()   # round 8 SIDE A 3 item 2 (same 3 s gate as the toast)
 			_toast("The spawn ward burns you — leave")
 
 func _slab(pos: Vector3, size: Vector3, mat: Material, collide: bool) -> void:
@@ -672,6 +673,9 @@ func on_hero_killed(victim, by_team: int) -> void:
 		team_kills[by_team] += 1
 	var killer = _nearest_hero_of(by_team, victim.global_position)
 	if killer: killer.kills += 1
+	for ah in all_heroes():   # round 8 SIDE A 1 item 5 (Tab board): assists = same-team heroes within 25 m of the victim
+		if is_instance_valid(ah) and ah != killer and ah.team == by_team and ah.get("alive") != false and ah.global_position.distance_to(victim.global_position) < 25.0:
+			ah.set_meta("assists", int(ah.get_meta("assists", 0)) + 1)
 	if killer and killer != player and killer.has_method("add_shards"):
 		killer.add_shards(Data.SHARD_HERO_KILL)
 	var kname := _hero_label(killer) if killer else ("Grunts" if by_team != Data.NEUTRAL else "Jungle")
@@ -779,6 +783,7 @@ func on_ring_blocked(tw: Tower) -> void:
 
 # round 7 MAIN 1b item 5: a Keystone unlocked for more than 5:00 starts cracking (1 % of max hp every 2 s)
 func on_keystone_cracking(tw: Tower) -> void:
+	if Audio.has_method("keystone_crack"): Audio.keystone_crack(tw.global_position, tw.team == player.team)   # round 8 SIDE A 3 item 2
 	_toast("The enemy KEYSTONE is cracking — it will fall" if tw.team == Data.RED else "Your KEYSTONE is cracking — defend or lose")
 	print("[obj] %s Keystone cracking t=%.1f (unlocked %.0f s)" % [Data.team_name(tw.team), match_time, tw.unlocked_for()])
 
@@ -1170,6 +1175,8 @@ func _demo_step(delta: float) -> void:
 		_qa_done = true
 		last_hit_name = "Hollow Sable"
 		player.take_damage(player.hp + 1000.0, Data.RED, false, player.global_position)
+	if qa_view == "board" and demo_t > 1.5 and hud.has_method("show_board") and not hud.board_open():   # round 8 SIDE A 1 item 5
+		hud.show_board(true)
 	if qa_view == "shop" and not _qa_done and demo_t > 1.5:
 		_qa_done = true
 		if hud.has_method("qa_shop_setup"): hud.qa_shop_setup()   # round 6 SIDE A 1 item 5
@@ -2318,6 +2325,12 @@ func _run_selftest() -> void:
 	if fr7.has_method("side07a"):
 		for c in await fr7.side07a(self): _check(c[0], c[1], R)
 	fr7.free()
+	# SIDE A (round 8): HUD for the whole map (minimap marks, top bar discs, objective plate, Tab board through
+	# real key events), camera distance, ground-ability size, mix numbers, late-game cues
+	var fr8 = load("res://tools/feel_ruler.gd").new()
+	if fr8.has_method("side08a"):
+		for c in await fr8.side08a(self): _check(c[0], c[1], R)
+	fr8.free()
 	# round 4 MAIN 2: objective models, beam, rubble, unchanged numbers
 	var tw_ok := true
 	var tw_bad := []
@@ -2446,10 +2459,16 @@ func _run_selftest() -> void:
 	var fo_kind: String = fo.kind if fo else "none"
 	_check("a bot retargets when its lane is open: Harbor's next enemy objective is a Wardstone (%s), Midway still on its lane towers (%s)" % [fo_kind, front_objective(Data.RED, 1).kind], fo_kind == "Wardstone" and front_objective(Data.RED, 1).kind in ["Bulwark", "Colossus"], R)
 	var ub = bots[0]
+	for b in bots:
+		if b.alive and b.global_position.distance_to(b.home) > 12.0: ub = b; break
+	ub._cast_t = 0.0
+	var ub_alive: bool = ub.alive
+	ub.alive = true
 	var u0: int = ub.unsticks
 	ub._un_pos = ub.global_position; ub._un_t = 3.99
 	ub._unstick_check(0.02, false, false, ub.global_position + Vector3(0, 0, 20), 6.0)
 	var rp: Vector3 = ub._retreat_point()
+	ub.alive = ub_alive
 	_check("bots: a blocked bot (moved 0 m in 4 s, 20 m to go) side-steps (unsticks %d -> %d, step %.1f s); retreat goes to an own objective first (%s)" % [u0, ub.unsticks, ub._move_t, str(Vector2(rp.x, rp.z))], ub.unsticks == u0 + 1 and ub._move_t > 0.0, R)
 	var mb0 := _wave_hp(Data.BLUE, 1)
 	var ob0 := _wave_hp(Data.BLUE, 2)
