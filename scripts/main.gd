@@ -339,6 +339,7 @@ func _build_world() -> void:
 	player.ap_gained.connect(func(n): _toast("+%d Ability Point%s — Alt+1-4 or the shop to upgrade" % [n, "s" if n > 1 else ""]))
 	_spawn_bots()
 	_spawn_jungle()
+	load("res://scripts/rail.gd").build(self)   # round 11 SIDE A 2: six lane rails (net entities "rail", look only, no collider)
 
 # round 6 MAIN 2 item 1 (MUST 3): the hero was a black shape in the evening light (hero box 0.40-0.56 x the street,
 # real game 0.70-1.15: the hero is the brightest thing in the frame, lit from the camera side even in shade).

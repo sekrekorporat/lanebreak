@@ -161,7 +161,7 @@ func _open(t: float) -> void:
 		cr.home = cr.global_position
 		creatures.append(cr)
 	_set_look(1)
-	Audio.play_at("den_wake", global_position, -21.0)   # round 10 AUDIO 7 (was -6: +8.4 LU over own fire)
+	Audio.play_at("den_wake", global_position, -22.5)   # round 10 AUDIO 7 (was -6: +8.4 LU over own fire)
 	print("[den] open tier=%d id=%d t=%.1f" % [tier, NetIds.id_of(self), t])
 
 func _clear(t: float) -> void:
@@ -170,7 +170,7 @@ func _clear(t: float) -> void:
 	cleared_n += 1
 	_next_open = t + RESPAWN[tier]
 	_set_look(2)
-	Audio.play_at("den_clear", global_position, -16.0)   # round 10 AUDIO 7
+	Audio.play_at("den_clear", global_position, -17.5)   # round 10 AUDIO 7
 	print("[den] cleared tier=%d id=%d by=%d t=%.1f" % [tier, NetIds.id_of(self), last_clear_by, t])
 	creatures.clear()
 

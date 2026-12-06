@@ -141,7 +141,7 @@ func _physics_process(delta: float) -> void:
 				_heals.append([h, h.max_hp * HEAL_FRAC, HEAL_TIME])
 				broken_n += 1
 				_down(t)
-				Audio.play_at("heal_pickup", global_position, -19.0)   # round 10 AUDIO 7
+				Audio.play_at("heal_pickup", global_position, -20.5)   # round 10 AUDIO 7
 				break
 		return
 	if kind == "crate" or kind == "heavy":
@@ -199,7 +199,7 @@ func _break(h) -> void:
 		"crate":
 			crates_broken += 1
 			if h: h.add_shards(Data.rng.randi_range(12, 18))
-			Audio.play_at("crate_break", global_position, -15.0)   # round 10 AUDIO 7
+			Audio.play_at("crate_break", global_position, -16.5)   # round 10 AUDIO 7
 			if crates_broken % DROP_EVERY == 0 and _mn.has_method("spawn_entity"):
 				var pk := Breakable.new()
 				pk.setup("heal", "", false)
