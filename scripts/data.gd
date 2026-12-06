@@ -26,7 +26,7 @@ func team_name(team:int) -> String:
 # base two Wardstones (open once one lane's Gatewarden pair is down), then the Keystone (open once both Wardstones are
 # down). Real game: 3 lanes, a guardian pair at each base gate, 2 shrines, the core last (refs/FULL_FEATURES.md 1-2).
 # Distances are ours (the map is still short; rails and a longer map are round 10).
-const BUILD := "r8"
+const BUILD := "r9"
 const BLUE_BASE_Z := 56.0
 const RED_BASE_Z := -56.0
 const LANES := [-30.0, 0.0, 30.0]     # lane centre X: 0 = Harbor (player), 1 = Midway, 2 = Orchard
@@ -254,7 +254,7 @@ const SHARD_COLOSSUS := 800
 # round 3 (QA 2 SHOULD 4a): one tier-1 item (800) affordable at 0:00 (was 600)
 const SHARD_START := 800
 # round 3 (SHOULD 4c): the one place the version lives (menu subtitle; the HUD watermark should read it too)
-const VERSION := "1.7"
+const VERSION := "1.8"
 const SHARD_TRICKLE := 8        # shards/sec passive income
 # round 5 (spec MAIN 2 / SIDE A 2 item 1): abilities 1-4 unlock at these shards EARNED after the start grant
 # (player and bots; the player's --demo is exempt)

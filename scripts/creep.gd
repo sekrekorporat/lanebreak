@@ -149,6 +149,12 @@ func _tick(delta: float) -> void:
 			moving = true
 		elif tgt:
 			moving = true
+	if neutral and den != null and tgt == null and global_position.distance_to(home) <= 1.0:
+		# round 9: back home after a leash: full health, asleep again (unless the den is awake)
+		hp = max_hp
+		if _bar: _bar.set_ratio(1.0)
+		leashing = false
+		if not den.awake: asleep = true
 	if tgt and global_position.distance_to(tgt.global_position) <= atk_range + 0.4:
 		moving = false
 		look_at_flat(tgt.global_position)
@@ -166,12 +172,6 @@ func _tick(delta: float) -> void:
 		if neutral and tgt == null:
 			dir = (home - global_position); dir.y = 0; dir = dir.normalized()
 			if global_position.distance_to(home) < 1.0: hp = min(max_hp, hp + 60 * delta)
-		if neutral and tgt == null and den != null and global_position.distance_to(home) < 1.0:
-			# round 9: back home after a leash: full health, asleep again (unless the den is awake)
-			hp = max_hp
-			if _bar: _bar.set_ratio(1.0)
-			leashing = false
-			if not den.awake: asleep = true
 		if tgt:
 			dir = (tgt.global_position - global_position).normalized()
 			dir.y = 0

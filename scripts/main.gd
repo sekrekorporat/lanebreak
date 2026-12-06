@@ -2529,6 +2529,7 @@ func _selftest_jungle(R: Array, p) -> void:
 		var pm0: int = p.process_mode
 		p.process_mode = Node.PROCESS_MODE_DISABLED
 		slept0 = sd.creatures.all(func(c): return c.asleep)
+		p.hp = 1e6   # the woken creatures hit the parked player; it must not die here
 		p.global_position = sd.global_position + Vector3(0, 0, -10)
 		for k in 20: await get_tree().physics_frame
 		woke = sd.awake and sd.creatures.all(func(c): return not c.asleep)
@@ -2539,6 +2540,7 @@ func _selftest_jungle(R: Array, p) -> void:
 			await get_tree().physics_frame
 			if c0.asleep and is_equal_approx(c0.hp, c0.max_hp): break
 		leash_ok = not sd.awake and c0.asleep and is_equal_approx(c0.hp, c0.max_hp)
+		p.hp = p.max_hp
 		p.global_position = pp0
 		p.process_mode = pm0
 	_check("den creatures asleep at the start (%s), wake when a hero is within 14 m (%s), leash at 20 m heals to full and sleeps again (%s)" % [slept0, woke, leash_ok], slept0 and woke and leash_ok, R)
