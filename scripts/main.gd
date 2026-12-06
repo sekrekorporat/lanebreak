@@ -524,7 +524,7 @@ func _start_match() -> void:
 		Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 	else:
 		set_mouse(Input.MOUSE_MODE_CAPTURED)
-	_toast("Push your lane. Last-hit grunts and shoot the shard orbs. Break a Colossus to expose the enemy KEYSTONE.")
+	_toast("Push your lane. Last-hit grunts and shoot the shard orbs. Break a lane to its gate, then both Wardstones, to expose the enemy KEYSTONE.")
 
 func _process(delta: float) -> void:
 	if state == S.PLAY or state == S.OVER:
