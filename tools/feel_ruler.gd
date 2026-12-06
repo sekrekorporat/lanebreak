@@ -868,3 +868,168 @@ func shoulder_width(pl: Node) -> float:
 		var c: Vector3 = inv * (wp + right)
 		xs.append(0.5 + (c.x / -c.z) / (2.0 * tv * 16.0 / 9.0))
 	return absf(float(xs[1]) - float(xs[0]))
+
+# ---- round 9 SIDE A checks for the selftest (main.gd calls this once through iter_09/side_a_merge.py) ----
+# NET-READY core (spec SIDE A 1, William msg 38597): HeroCommand bytes, the hero replay, NetIds, silent unknown sounds.
+const REPLAY_TICKS := 600
+
+## the scripted 600-tick command list of the replay test: walk, dash, jump, slide, fire at the dummy, ability 1
+static func replay_commands(yaw0: float) -> Array:
+	var out: Array = []
+	for t in REPLAY_TICKS:
+		var c := HeroCommand.new()
+		c.tick = t + 1
+		c.yaw = yaw0 + 0.15 * sin(t / 90.0)
+		c.pitch = -0.02
+		if t < 120: c.move = Vector2(0, 1)                       # walk forward 2 s
+		elif t < 200: c.move = Vector2(0.7071, 0.7071)           # diagonal
+		elif t < 360: c.move = Vector2(-1, 0)                    # strafe left
+		else: c.move = Vector2(0, -1) if t < 420 else Vector2.ZERO
+		if t == 130 or t == 131: c.press(HeroCommand.DASH)        # one press held 2 ticks = one dash
+		if t == 140: c.press(HeroCommand.JUMP)                    # dash-jump window
+		if t == 170: c.press(HeroCommand.JUMP)
+		if t == 178: c.press(HeroCommand.JUMP)                    # double jump
+		if t >= 240 and t < 300: c.press(HeroCommand.SLIDE)
+		if t >= 430 and t < 560: c.press(HeroCommand.FIRE)        # at the dummy straight ahead
+		if t == 470: c.press(HeroCommand.AB1)
+		if t == 520: c.press(HeroCommand.RELOAD)
+		c.quantize()
+		out.append(c)
+	return out
+
+func _replay_reset(pl: Node, at: Vector3, yaw0: float) -> void:
+	pl.global_position = at
+	pl.velocity = Vector3.ZERO
+	pl.yaw = yaw0; pl.pitch = -0.02
+	pl.stamina = float(pl.stamina_max)
+	pl.ammo = pl.gun_mag
+	pl._reloading = false; pl._reload_t = 0.0
+	pl.ab_cd = [0.0, 0.0, 0.0, 0.0]
+	pl._dash_t = 0.0; pl._since_dash = 9.0; pl._dash_dir = Vector3.ZERO
+	pl._sliding = false; pl._slide_t = 0.0
+	pl._fire_cd = 0.0; pl._recoil = 0.0; pl._burst = 0; pl._since_shot = 9.0
+	pl._combat_t = 0.0; pl._air_jumps = 0
+	pl.hp = pl.max_hp; pl.shield = 0.0
+	pl._prev_buttons = 0
+	pl._cam_low = 0.0; pl.cam.fov = pl.fov_base
+	pl.damage_dealt = 0.0
+	pl._speed_buff_t = 0.0; pl._speed_buff = 1.0; pl._overclock_t = 0.0; pl._capacitor_t = 0.0; pl._heal_t = 0.0
+	for k in pl.item_cd.keys(): pl.item_cd[k] = 0.0
+	pl.sprinting = false; pl.spawn_safe_t = 0.0; pl.alive = true
+	Data.rng.seed = 909
+
+func _replay_run(pl: Node, tree: SceneTree, at: Vector3, yaw0: float, cmds: Array) -> Dictionary:
+	_replay_reset(pl, at, yaw0)
+	await tree.physics_frame
+	_replay_reset(pl, at, yaw0)
+	_cp = []
+	pl.command_source = func(h, t):
+		var k := clampi(t - _t0, 0, cmds.size() - 1)
+		if k == 425 and _dummy:   # the dummy goes 7 m in front of the hero (same spot in both runs if the runs agree)
+			_dummy.global_position = h.global_position + Vector3(-sin(h.yaw), 0.0, -cos(h.yaw)) * 7.0 + Vector3(0, -0.2, 0)
+		if k % 100 == 0: _cp.append("%d:%.3f,%.3f,%.3f" % [k, h.global_position.x, h.global_position.y, h.global_position.z])
+		return cmds[k].duplicate_cmd()
+	_t0 = pl.cmd_tick + 1
+	for i in REPLAY_TICKS:
+		await tree.physics_frame
+	pl.command_source = Callable()
+	print("[replay] checkpoints ", " ".join(_cp))
+	return {"pos": pl.global_position, "ammo": pl.ammo, "cd": pl.ab_cd.duplicate(), "dmg": pl.damage_dealt,
+		"stam": pl.stamina, "yaw": pl.yaw, "pitch": pl.pitch}
+var _t0 := 0
+var _cp: Array = []
+var _dummy: Node3D = null
+
+func side09a(main: Node) -> Array:
+	var out: Array = []
+	var tree: SceneTree = main.get_tree()
+	var pl: Node = main.player
+	# 1. HeroCommand round trip through 16 bytes
+	var c := HeroCommand.new()
+	c.tick = 123456; c.move = Vector2(0.7071, -0.25); c.yaw = 1.2345678; c.pitch = -0.3125
+	c.buttons = HeroCommand.FIRE | HeroCommand.DASH | HeroCommand.AB3 | HeroCommand.ALT | HeroCommand.ITEM2
+	c.quantize()
+	var bytes := c.to_bytes()
+	var back := HeroCommand.from_bytes(bytes)
+	out.append(["HeroCommand round-trips through to_bytes (%d bytes, buttons %d -> %d, move %s -> %s)" % [bytes.size(), c.buttons, back.buttons, str(c.move), str(back.move)],
+		bytes.size() <= 16 and c.equals(back)])
+	# 2. hero replay: the same 600 commands twice from the same start -> same end (rivals frozen, a dummy ahead)
+	var frozen: Array = []
+	for g in ["bot", "creep", "tower", "orb"]:
+		for n in tree.get_nodes_in_group(g):
+			if is_instance_valid(n) and n.process_mode != Node.PROCESS_MODE_DISABLED:
+				frozen.append([n, n.process_mode]); n.process_mode = Node.PROCESS_MODE_DISABLED
+	var was_bot: bool = pl.bot_mode
+	pl.bot_mode = false
+	# a test arena of its own far off the map (a fresh floor box each run): physics queries in the shared map depend on
+	# the broadphase history (first try on the Midway lane: same inputs, landing one tick apart between runs)
+	var at: Vector3 = Vector3(600.0, 40.3, 600.0)
+	var yaw0 := 0.0
+	var dummy := StaticBody3D.new()
+	var gs := GDScript.new()
+	gs.source_code = "extends StaticBody3D\nvar team := %d\nvar alive := true\nvar taken := 0.0\nfunc take_damage(a: float, _ft: int, _c := false, _hp := Vector3.ZERO) -> void:\n\ttaken += a\n" % (1 - int(pl.team))
+	gs.reload()
+	dummy.set_script(gs)
+	dummy.collision_layer = 2
+	var cs := CollisionShape3D.new(); var bx := BoxShape3D.new(); bx.size = Vector3(6, 3, 1); cs.shape = bx; cs.position.y = 1.5
+	dummy.add_child(cs)
+	main.add_child(dummy)
+	dummy.add_to_group("unit")
+	var cmds := replay_commands(yaw0)
+	var runs: Array = []
+	_dummy = dummy
+	var home: Vector3 = pl.global_position
+	for k in 3:   # run 0 = warm-up (lets anything fired before the freeze land), runs 1 and 2 are compared
+		dummy.global_position = at + Vector3(0, -50.0, 0)
+		var fl := StaticBody3D.new()
+		fl.collision_layer = 1
+		var fcs := CollisionShape3D.new(); var fbx := BoxShape3D.new(); fbx.size = Vector3(240, 2, 240); fcs.shape = fbx
+		fl.add_child(fcs)
+		main.add_child(fl)
+		fl.global_position = at + Vector3(0, -1.3, 0)
+		var r: Dictionary = await _replay_run(pl, tree, at, yaw0, cmds)
+		if k > 0: runs.append(r)
+		main.remove_child(fl)
+		fl.free()
+	pl.global_position = home
+	pl.velocity = Vector3.ZERO
+	_dummy = null
+	dummy.queue_free()
+	for f in frozen:
+		if is_instance_valid(f[0]): f[0].process_mode = f[1]
+	pl.bot_mode = was_bot
+	var a: Dictionary = runs[0]; var b: Dictionary = runs[1]
+	var dpos: float = (a.pos as Vector3).distance_to(b.pos)
+	var cd_same := true
+	for i in 4: cd_same = cd_same and absf(float(a.cd[i]) - float(b.cd[i])) < 0.0001
+	var moved: float = (a.pos as Vector3).distance_to(at)
+	out.append(["hero replay: 600 scripted commands twice -> end %.4f m apart (moved %.1f m), ammo %d/%d, cooldowns same %s, damage %.1f/%.1f" % [dpos, moved, a.ammo, b.ammo, str(cd_same), a.dmg, b.dmg],
+		dpos <= 0.001 and moved > 3.0 and a.ammo == b.ammo and cd_same and absf(float(a.dmg) - float(b.dmg)) < 0.01 and float(a.dmg) > 0.0 and is_equal_approx(float(a.stam), float(b.stam))])
+	# 3. NetIds: every hero has its own id, the player first; node_of() is null once a grunt is gone
+	var hs: Array = main.all_heroes()
+	var ids: Array = []
+	for h in hs: ids.append(NetIds.id_of(h))
+	var uniq := {}
+	for i in ids: uniq[i] = true
+	var g = null
+	for n in tree.get_nodes_in_group("creep"):
+		if is_instance_valid(n) and NetIds.id_of(n) > 0: g = n; break
+	var made_tmp := false
+	if g == null:
+		g = Node3D.new(); main.add_child(g); NetIds.register(g, "grunt"); made_tmp = true
+	var gid := NetIds.id_of(g)
+	var found_before: bool = NetIds.node_of(gid) == g
+	g.get_parent().remove_child(g)
+	g.free()
+	await tree.process_frame
+	var sorted_ids := ids.duplicate(); sorted_ids.sort()
+	var one_to_n := true
+	for i in sorted_ids.size(): one_to_n = one_to_n and int(sorted_ids[i]) == i + 1
+	var hero_ids_ok: bool = hs.size() >= 2 and uniq.size() == ids.size() and one_to_n and int(ids[0]) == 1
+	out.append(["NetIds: %d heroes ids %s (1..n, player = 1: %s); grunt id %d found %s, null after it is gone %s (%s)" % [hs.size(), str(ids), str(hero_ids_ok), gid, str(found_before), str(NetIds.node_of(gid) == null), "temp node" if made_tmp else "real grunt"],
+		hero_ids_ok and gid > 0 and found_before and NetIds.node_of(gid) == null and NetIds.count("hero") == hs.size()])
+	# 4. unknown sound names (MAIN's den/crate/idol calls before the merge) are silent no-ops
+	var ok_unknown: bool = not Audio.play_at("no_such_sound_r9", pl.global_position)
+	Audio.play("no_such_sound_r9"); Audio.play_ui("no_such_sound_r9")
+	out.append(["unknown sound names are silent no-ops (play_at -> %s)" % str(not ok_unknown), ok_unknown])
+	return out

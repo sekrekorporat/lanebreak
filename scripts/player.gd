@@ -126,13 +126,23 @@ var model: CharModel
 var muzzle_light: OmniLight3D
 var _col: CollisionShape3D
 
-# demo autopilot / net puppets
+# round 9 (SIDE A 1, NET-READY rule 1, William msg 38597): the hero consumes ONE HeroCommand per physics tick and reads
+# no Input itself. Sources, first match wins: a command handed in with apply_command() (selftest, later the network),
+# the demo autopilot (bot_mode: the want_* fields + set_look below are turned into a command), command_source (a
+# Callable(hero, tick) -> HeroCommand, e.g. the replay test), else the local InputSampler (keyboard + mouse).
 var bot_mode := false
-var want_move := Vector3.ZERO   # world-space desired horizontal dir
+var want_move := Vector3.ZERO   # world-space desired horizontal dir (autopilot command source)
 var want_fire := false
 var want_dash := false
 var want_jump := false
 var want_slide := false
+var sampler: InputSampler = null
+var command_source: Callable = Callable()
+var last_cmd: HeroCommand = null
+var _pending_cmd: HeroCommand = null
+var _prev_buttons := 0
+var cmd_tick := 0
+var damage_dealt := 0.0          # gun + ability damage this hero dealt (replay test, scoreboard later)
 
 signal died
 signal shards_changed(v)
@@ -156,6 +166,48 @@ func _ready() -> void:
 	_build_visual()
 	_build_camera()
 	_apply_hero()
+	sampler = InputSampler.new()
+	sampler.name = "InputSampler"
+	sampler.hero = self
+	add_child(sampler)
+	NetIds.register(self, "hero")
+
+## Hand the hero the command for its next physics tick (selftest today, the network later).
+func apply_command(cmd: HeroCommand) -> void:
+	_pending_cmd = cmd
+
+func _next_command() -> HeroCommand:
+	cmd_tick += 1
+	var c: HeroCommand = null
+	if _pending_cmd != null:
+		c = _pending_cmd
+		_pending_cmd = null
+	elif bot_mode:
+		c = _autopilot_command()
+	elif command_source.is_valid():
+		c = command_source.call(self, cmd_tick)
+	elif sampler != null:
+		c = sampler.sample(cmd_tick)
+	if c == null:
+		c = HeroCommand.new()
+		c.yaw = yaw; c.pitch = pitch
+	return c
+
+# the demo autopilot / ruler / old selftest steps as a command source: want_* + set_look -> HeroCommand
+func _autopilot_command() -> HeroCommand:
+	var c := HeroCommand.new()
+	c.tick = cmd_tick
+	c.yaw = yaw
+	c.pitch = pitch
+	var w := want_move
+	if w.length() > 0.01: w = w.normalized()
+	c.set_move_world(w)
+	if want_fire: c.press(HeroCommand.FIRE)
+	if want_dash: c.press(HeroCommand.DASH)
+	if want_jump: c.press(HeroCommand.JUMP)
+	if want_slide: c.press(HeroCommand.SLIDE)
+	want_dash = false; want_jump = false
+	return c
 
 func set_hero(id: String) -> void:
 	hero_id = id
@@ -211,13 +263,8 @@ func set_look(y: float, p: float) -> void:
 	yaw = y
 	pitch = clampf(p, -1.25, 0.9)
 
-func _unhandled_input(event: InputEvent) -> void:
-	if bot_mode or not alive:
-		return
-	if event is InputEventMouseMotion and Input.get_mouse_mode() == Input.MOUSE_MODE_CAPTURED:
-		var d := mouse_turn(event)
-		yaw -= d.x
-		pitch = clampf(pitch - d.y, -1.25, 0.9)
+# (round 9: mouse look moved to input_sampler.gd; it sums mouse_turn() between ticks and the hero takes the
+# result as the command's absolute yaw / pitch at the start of its tick)
 
 # round 4 (spec SIDE A 1d, QA 2/3 S2): turn from the mouse's physical motion (screen_relative), not the
 # stretched canvas delta (relative), so the same hand movement turns the same angle in any window size.
@@ -239,6 +286,13 @@ func in_combat() -> bool:
 func _physics_process(delta: float) -> void:
 	if not alive:
 		return
+	# --- this tick's command (look first: the mouse used to turn the camera before the tick) ---
+	var cmd := _next_command()
+	last_cmd = cmd
+	var pressed: int = cmd.buttons & ~_prev_buttons
+	_prev_buttons = cmd.buttons
+	yaw = cmd.yaw
+	pitch = clampf(cmd.pitch, -1.25, 0.9)
 	if spawn_safe_t > 0.0: spawn_safe_t = maxf(0.0, spawn_safe_t - delta)
 	# --- regen / buffs ---
 	if hp < max_hp:
@@ -291,25 +345,16 @@ func _physics_process(delta: float) -> void:
 	var do_jump := false
 	var hold_slide := false
 	var fwd_in := 0.0
-	if bot_mode:
-		wish = want_move
-		if wish.length() > 0.01: wish = wish.normalized()
-		do_dash = want_dash; want_dash = false
-		do_jump = want_jump; want_jump = false
-		hold_slide = want_slide
-		fwd_in = 1.0
-	else:
-		var iv := Input.get_vector("move_left","move_right","move_fwd","move_back")
-		var fwd := -cam_yaw.global_basis.z
-		fwd.y = 0; fwd = fwd.normalized()
-		var right := cam_yaw.global_basis.x
-		right.y = 0; right = right.normalized()
-		wish = (right * iv.x + fwd * -iv.y)
-		if wish.length() > 1.0: wish = wish.normalized()
-		fwd_in = -iv.y
-		do_dash = Input.is_action_just_pressed("dash")
-		do_jump = Input.is_action_just_pressed("jump")
-		hold_slide = Input.is_action_pressed("slide")
+	var fwd := -cam_yaw.global_basis.z
+	fwd.y = 0; fwd = fwd.normalized()
+	var right := cam_yaw.global_basis.x
+	right.y = 0; right = right.normalized()
+	wish = (right * cmd.move.x + fwd * cmd.move.y)
+	if wish.length() > 1.0: wish = wish.normalized()
+	fwd_in = cmd.move.y
+	do_dash = (pressed & HeroCommand.DASH) != 0
+	do_jump = (pressed & HeroCommand.JUMP) != 0
+	hold_slide = cmd.held(HeroCommand.SLIDE)
 	var on_floor := is_on_floor()
 	if on_floor: _air_jumps = 0
 
@@ -402,20 +447,19 @@ func _physics_process(delta: float) -> void:
 	# round 5 (spec SIDE A 2 item 2, QA 4 bug 2): an empty magazine reloads by itself, fire held or not
 	if alive and ammo <= 0 and not _reloading:
 		start_reload()
-	var firing := want_fire if bot_mode else Input.is_action_pressed("fire")
+	var firing := cmd.held(HeroCommand.FIRE)
 	if firing and alive and not _sliding:
 		_try_fire()
-	if not bot_mode:
-		if Input.is_action_just_pressed("reload"):
-			start_reload()
-		var alt := Input.is_key_pressed(KEY_ALT)
-		for i in 4:
-			if Input.is_action_just_pressed("ability_%d" % (i+1)):
-				if alt: upgrade_ability(i)
-				else: try_ability(i)
-		for k in 3:
-			if Input.is_action_just_pressed("item_%d" % (k+1)):
-				use_active(k)
+	if (pressed & HeroCommand.RELOAD) != 0:
+		start_reload()
+	var alt := cmd.held(HeroCommand.ALT)
+	for i in 4:
+		if (pressed & HeroCommand.AB[i]) != 0:
+			if alt: upgrade_ability(i)
+			else: try_ability(i)
+	for k in 3:
+		if (pressed & HeroCommand.ITEM[k]) != 0:
+			use_active(k)
 
 func cam_offset() -> Vector3:
 	return Vector3(CAM_SHOULDER, CAM_UP + CAM_UP_PER_RAD * maxf(pitch, 0.0), cam_dist)
@@ -526,7 +570,7 @@ func _try_fire() -> void:
 		start_reload.call_deferred()   # after this last shot is fired (spec SIDE A 2 item 2)
 	_combat_t = 0.0
 	emit_signal("stats_changed")
-	Audio.play("shoot_heavy" if hero_id == "sable" else "shoot", -8.0, randf_range(0.95, 1.05))
+	Audio.play("shoot_heavy" if hero_id == "sable" else "shoot", -8.0, Data.fx_rng.randf_range(0.95, 1.05))
 	# round 3 (spec MAIN 2b): 0.05 s flash at the muzzle, light 2.2 -> 0.9 energy and 5 -> 3 m range (V2 bleached)
 	if model and model.muzzle_tip:
 		muzzle_light.global_position = model.muzzle_tip.global_position
@@ -569,9 +613,11 @@ func _try_fire() -> void:
 				var dmg := gun_damage * (crit_mult if crit else 1.0)
 				Juice.by_player = true
 				col.take_damage(dmg, team, crit, hit.position)
+				damage_dealt += dmg
 				if _capacitor_t > 0.0:
 					var bonus := 22.0 * arcane * ab_power(2)
 					col.take_damage(bonus, team, false, hit.position)
+					damage_dealt += bonus
 					_spark(hit.position)
 				Juice.by_player = false
 				if lifesteal > 0.0:
@@ -767,6 +813,7 @@ func enemies_near(p: Vector3, r: float) -> Array:
 func arcane_hit(u, amount: float, crit := false) -> void:
 	Juice.by_player = true
 	u.take_damage(amount, team, crit, u.global_position + Vector3(0, 1, 0))
+	damage_dealt += amount
 	Juice.by_player = false
 	if arcane_lifesteal > 0.0: heal(amount * arcane_lifesteal)
 
@@ -908,7 +955,7 @@ func _ab_thunder() -> void:
 		get_tree().create_timer(0.6 + k * 0.35).timeout.connect(func():
 			if not is_instance_valid(self): return
 			Juice.shake(0.25)
-			Audio.play("ab_arcstep", -9.0, randf_range(0.6, 0.8))
+			Audio.play("ab_arcstep", -9.0, Data.fx_rng.randf_range(0.6, 0.8))
 			for u in enemies_near(center, r):
 				_zap_line(u.global_position + Vector3(0, 12, 0), u.global_position)
 				arcane_hit(u, dmg))
@@ -930,7 +977,7 @@ func _zap_line(a: Vector3, b: Vector3) -> void:
 	for i in n + 1:
 		var p := a.lerp(b, float(i) / n)
 		if i > 0 and i < n:
-			p += Vector3(randf_range(-0.3, 0.3), randf_range(-0.3, 0.3), randf_range(-0.3, 0.3))
+			p += Vector3(Data.fx_rng.randf_range(-0.3, 0.3), Data.fx_rng.randf_range(-0.3, 0.3), Data.fx_rng.randf_range(-0.3, 0.3))
 		pts.append(p)
 	var eye: Vector3 = cam.global_position if cam else a + Vector3(0, 0, 5)
 	st.surface_begin(Mesh.PRIMITIVE_TRIANGLES, mat)

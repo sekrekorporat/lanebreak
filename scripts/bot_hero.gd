@@ -71,6 +71,17 @@ var _stuck_t := 0.0
 var _idle_t := 0.0
 var _fx = null
 var spawn_safe_t := 0.0              # round 7 MAIN 1a item 3: 3 s respawn protection, ended by its own shot / cast
+# round 9 (SIDE A 1 item 4, NET-READY rule 1, William msg 38597): the bot's BRAIN (the decision code in
+# _physics_process) writes one HeroCommand per tick into `cmd` (move, look yaw, FIRE / DASH / AB1-4 bits; cast targets
+# and points in the command's server-local fields) and the BODY (_apply_command: look, abilities, dash, fire, movement)
+# reads only `cmd`, the same command shape the player's hero consumes. Behaviour is unchanged: an order the old code
+# carried out at once is now carried out by the body later in the same tick, and the brain's same-tick guards read
+# the orders already given (_move_free, _dash_free, _ready_ab). Round 10: bots become a Hero with a bot brain.
+var cmd: HeroCommand = HeroCommand.new()
+var _prev_buttons := 0
+var _acted_move := false             # brain: an order that moves the body this tick (dash, Emberdash) was given
+var _dash_world := Vector3.ZERO      # brain: world direction of this tick's dash order
+var cmd_tick := 0
 
 func setup(t: int, ln: int, hid: String) -> void:
 	team = t
@@ -107,6 +118,7 @@ func _ready() -> void:
 	_build_bar()
 	if ResourceLoader.exists(FX_PATH):
 		_fx = load(FX_PATH)
+	net_id = NetIds.register(self, "hero")
 
 func _build_bar() -> void:
 	_bar = OverheadBar.make(self, 2.3, 96.0, 9.0, Data.team_color(team), 80.0)
@@ -199,7 +211,72 @@ func _scan() -> void:
 			_grunts_near += 1
 
 func _ready_ab(i: int) -> bool:
-	return ab_cd[i] <= 0.0 and ability_unlocked(i)
+	return ab_cd[i] <= 0.0 and ability_unlocked(i) and not cmd.held(HeroCommand.AB[i])
+
+# brain guards: the old code read _move_t / _dash_gap right after an order had changed them
+func _move_free() -> bool:
+	return _move_t <= 0.0 and not _acted_move
+
+func _dash_free() -> bool:
+	return _dash_gap <= 0.0 and not cmd.held(HeroCommand.DASH)
+
+func _cmd_right() -> Vector3:
+	return Vector3(cos(cmd.yaw), 0.0, -sin(cmd.yaw))   # = global_basis.x once the body has turned to cmd.yaw
+
+# ---- brain orders (write the command; nothing moves, shoots or casts here) ----
+func _order_cast(i: int, tgt, to: Vector3) -> void:
+	cmd.press(HeroCommand.AB[i])
+	cmd.ab_target[i] = tgt
+	cmd.ab_point[i] = to
+	if i == 0 and hero_id != "sable": _acted_move = true    # Emberdash moves the body (Arc Step blinks instead)
+
+func _order_dash(dir: Vector3) -> void:
+	dir.y = 0
+	if dir.length() < 0.1 or stamina < 1.0: return
+	cmd.press(HeroCommand.DASH)
+	_dash_world = dir.normalized()
+	_acted_move = true
+
+func _order_fire(tgt) -> void:
+	cmd.press(HeroCommand.FIRE)
+	cmd.target = tgt
+
+func _order_look(p: Vector3) -> void:
+	var f := p - global_position; f.y = 0
+	if f.length() > 0.05:
+		cmd.yaw = atan2(-f.x, -f.z)    # model faces -Z
+		# where the gun points (char_model aim, presentation): the target's chest, or 15 m ahead when just walking
+		_aim_at = (p + Vector3(0, 1.2, 0)) if f.length() > 4.0 else (global_position + f.normalized() * 15.0 + Vector3(0, 1.3, 0))
+
+# ---- body: carries out this tick's command (the only place the bot turns, casts, dashes, shoots or walks) ----
+func _apply_command(c: HeroCommand, delta: float) -> Vector3:
+	var pressed: int = c.buttons & ~_prev_buttons
+	_prev_buttons = c.buttons
+	rotation.y = c.yaw
+	for i in 4:
+		if (pressed & HeroCommand.AB[i]) != 0:
+			_cast(i, c.ab_target[i], c.ab_point[i])
+	if (pressed & HeroCommand.DASH) != 0:
+		_dash(c.move_world())
+	if c.held(HeroCommand.FIRE) and _atk_t <= 0.0 and c.target != null and is_instance_valid(c.target):
+		_shoot(c.target)
+	var sp := speed * (1.4 if _speed_buff_t > 0.0 else 1.0)
+	var want := Vector3.ZERO
+	if _move_t > 0.0:
+		_move_t -= delta
+		velocity.x = _move_v.x; velocity.z = _move_v.z
+	else:
+		var w := c.move_world()
+		if w.length() > 0.01:
+			want = w.normalized()
+			velocity.x = want.x * sp; velocity.z = want.z * sp
+		else:
+			velocity.x = move_toward(velocity.x, 0, 30 * delta)
+			velocity.z = move_toward(velocity.z, 0, 30 * delta)
+	if not is_on_floor(): velocity.y -= 24 * delta
+	else: velocity.y = max(velocity.y, 0)
+	move_and_slide()
+	return want
 
 # retreat threshold (spec MAIN 2 item 4 says 30 %; 40 % in v1.5: at 30 % the outnumbered Hollow bots died 11-13
 # times in 15 min against the demo hero + a bot, spec band 1-10)
@@ -266,6 +343,13 @@ func _physics_process(delta: float) -> void:
 	if _cast_t > 0.0: _cast_t -= delta
 	if at_base and shards > 0: _try_buy()
 	elif shards >= 800: _try_buy()      # buys as it earns (same shop rule as the player: no shop zone)
+	# --- brain: a fresh command for this tick (look stays where the body faces unless an order turns it) ---
+	cmd_tick += 1
+	cmd = HeroCommand.new()
+	cmd.tick = cmd_tick
+	cmd.yaw = rotation.y
+	_acted_move = false
+	_dash_world = Vector3.ZERO
 	_scan()
 	# retreat below 30 %, back when healed to 90 % (spec MAIN 2 item 4)
 	if not _retreating and hp < max_hp * RETREAT_AT:
@@ -294,16 +378,16 @@ func _physics_process(delta: float) -> void:
 		# escape (spec: own hp <= 35 % and an enemy hero within 15 m)
 		if _hero_tgt and _hero_d < 15.0:
 			var away: Vector3 = global_position - _hero_tgt.global_position; away.y = 0
-			if _ready_ab(0): _cast(0, _hero_tgt, global_position + away.normalized() * 10.0)
-			elif stamina >= 1.0 and _dash_gap <= 0.0: _dash(away)
+			if _ready_ab(0): _order_cast(0, _hero_tgt, global_position + away.normalized() * 10.0)
+			elif stamina >= 1.0 and _dash_free(): _order_dash(away)
 		if tgt and global_position.distance_to(tgt.global_position) <= atk_range:
-			if _atk_t <= 0.0: _shoot(tgt)
+			if _atk_t <= 0.0: _order_fire(tgt)
 			firing = true
 	elif hold_off:
 		# walk back to the lane (dest = push point); shoot what is in reach on the way, never chase it
 		if global_position.distance_to(tgt.global_position) <= atk_range:
-			look_at_flat(tgt.global_position)
-			if _atk_t <= 0.0: _shoot(tgt)
+			_order_look(tgt.global_position)
+			if _atk_t <= 0.0: _order_fire(tgt)
 			firing = true
 	elif tgt:
 		var d := global_position.distance_to(tgt.global_position)
@@ -312,25 +396,25 @@ func _physics_process(delta: float) -> void:
 		# is hit unless an enemy hero is within 18 m (round 6 MAIN 1a item 2: bots finish the match)
 		if siege and _hero_d > 18.0 and (_grunts_near < 3 or siege.kind == "Keystone"):
 			tgt = siege; d = global_position.distance_to(siege.global_position)
-		look_at_flat(tgt.global_position)
+		_order_look(tgt.global_position)
 		if d <= atk_range:
 			firing = true
 			if _atk_t <= 0.0:
-				_shoot(tgt)
+				_order_fire(tgt)
 			var keep := 14.0 if hero_id == "sable" else 8.0
 			if d < keep:
 				dest = global_position + (global_position - tgt.global_position).normalized() * 5.0
 			else:
 				dest = tgt.global_position
-			dest += global_basis.x * sin(_gt * 1.5 + lane) * 3.0
+			dest += _cmd_right() * sin(_gt * 1.5 + lane) * 3.0
 		_use_kit(tgt, d)
 	else:
 		var obj = _siege_target()
 		if obj:
-			look_at_flat(obj.global_position)
+			_order_look(obj.global_position)
 			firing = true
 			if _atk_t <= 0.0:
-				_shoot(obj)
+				_order_fire(obj)
 	if ring_ks:   # stay inside the ring while fighting (8 m of the 10 m)
 		var off: Vector3 = dest - ring_ks.global_position; off.y = 0
 		if off.length() > 8.0: dest = ring_ks.global_position + off.normalized() * 8.0
@@ -349,39 +433,32 @@ func _physics_process(delta: float) -> void:
 			dest = mz.spawn_zone_clamp(foe, dest)
 	# travel: far from where it wants to be and nothing to fight -> mobility ability / dash toward it
 	var far: float = Vector2(dest.x - global_position.x, dest.z - global_position.z).length()
-	if not firing and far > 30.0 and _move_t <= 0.0:
+	if not firing and far > 30.0 and _move_free():
 		var to := dest - global_position; to.y = 0
-		if _ready_ab(0) and not _retreating and _hero_d > 25.0: _cast(0, null, global_position + to.normalized() * 10.0)
-		elif stamina >= stamina_max - 0.01 and _dash_gap <= 0.0: _dash(to)
+		if _ready_ab(0) and not _retreating and _hero_d > 25.0: _order_cast(0, null, global_position + to.normalized() * 10.0)
+		elif stamina >= stamina_max - 0.01 and _dash_free(): _order_dash(to)
 	# dodge: an enemy hero within 20 m aims at us -> sideways dash, at most every 3 s, chance from Data.rng
-	if _hero_tgt and _hero_d < 20.0 and _dodge_t <= 0.0 and stamina >= 1.0 and _move_t <= 0.0:
+	if _hero_tgt and _hero_d < 20.0 and _dodge_t <= 0.0 and stamina >= 1.0 and _move_free():
 		var fwd: Vector3 = -_hero_tgt.global_basis.z; fwd.y = 0
 		var to_me: Vector3 = global_position - _hero_tgt.global_position; to_me.y = 0
 		if fwd.length() > 0.1 and to_me.length() > 0.1 and fwd.normalized().dot(to_me.normalized()) > 0.97:
 			_dodge_t = 3.0
 			if Data.rng.randf() < 0.35:
-				var side: Vector3 = global_basis.x * (1.0 if Data.rng.randf() < 0.5 else -1.0)
-				_dash(side)
-	# move
-	var sp := speed * (1.4 if _speed_buff_t > 0.0 else 1.0)
-	var want := Vector3.ZERO
-	if _move_t > 0.0:
-		_move_t -= delta
-		velocity.x = _move_v.x; velocity.z = _move_v.z
-	else:
+				var side: Vector3 = _cmd_right() * (1.0 if Data.rng.randf() < 0.5 else -1.0)
+				_order_dash(side)
+	# move order (the body keeps a dash / Emberdash going on its own)
+	if _move_free():
 		var dir := (dest - global_position)
 		dir.y = 0
 		if dir.length() > 1.0:
 			dir = dir.normalized()
-			want = dir
-			velocity.x = dir.x*sp; velocity.z = dir.z*sp
-			if not firing: look_at_flat(global_position + dir)
-		else:
-			velocity.x = move_toward(velocity.x,0,30*delta)
-			velocity.z = move_toward(velocity.z,0,30*delta)
-	if not is_on_floor(): velocity.y -= 24*delta
-	else: velocity.y = max(velocity.y, 0)
-	move_and_slide()
+			if not firing: _order_look(global_position + dir)
+			cmd.set_move_world(dir)          # relative to the final look of this tick
+	elif cmd.held(HeroCommand.DASH):
+		cmd.set_move_world(_dash_world)      # a dash goes along the move, as for the player
+	# --- body ---
+	var sp := speed * (1.4 if _speed_buff_t > 0.0 else 1.0)
+	var want := _apply_command(cmd, delta)
 	_idle_tick(delta, firing or tgt != null or _hero_d < 30.0)
 	_unblock(delta, want, sp)
 	_stuck_check(delta, at_base, tgt, firing, dest)
@@ -500,7 +577,7 @@ func _dash(dir: Vector3) -> void:
 
 # spec MAIN 2 item 2: use-conditions for the four abilities
 func _use_kit(tgt, d: float) -> void:
-	if _move_t > 0.0: return
+	if not _move_free(): return
 	var hero = _hero_tgt if _hero_tgt and _hero_d < 30.0 else null
 	var hero_low: bool = hero != null and hero.hp <= hero.max_hp * 0.35
 	var hero_mid: bool = hero != null and hero.hp <= hero.max_hp * 0.60
@@ -508,23 +585,23 @@ func _use_kit(tgt, d: float) -> void:
 	# ult: an enemy hero in range and <= 60 % hp
 	var ult_r := 30.0 if hero_id == "sable" else 8.0
 	if _ready_ab(3) and hero and _hero_d < ult_r and hero_mid:
-		_cast(3, hero, hero.global_position); return
+		_order_cast(3, hero, hero.global_position); return
 	# damage ability: >= 1 enemy hero or >= 3 grunts in range
 	if _ready_ab(1) and ((hero and _hero_d < reach) or _grunts_near >= 3):
 		var t = hero if hero and _hero_d < reach else tgt
-		_cast(1, t, t.global_position); return
+		_order_cast(1, t, t.global_position); return
 	# third ability: Vess shield when hurt in a fight, Sable capacitor in a fight
 	if _ready_ab(2):
 		if hero_id == "vess" and hp < max_hp * 0.75 and ((hero and _hero_d < 18.0) or _grunts_near >= 3):
-			_cast(2, null, global_position); return
+			_order_cast(2, null, global_position); return
 		if hero_id == "sable" and ((hero and _hero_d < reach) or _grunts_near >= 3):
-			_cast(2, null, global_position); return
+			_order_cast(2, null, global_position); return
 	# mobility to chase: target hero <= 35 % within 14 m
 	if hero_low and _hero_d < 14.0 and _hero_d > 4.0:
 		if _ready_ab(0):
-			_cast(0, hero, hero.global_position); return
-		if stamina >= 1.0 and _dash_gap <= 0.0:
-			_dash(hero.global_position - global_position)
+			_order_cast(0, hero, hero.global_position); return
+		if stamina >= 1.0 and _dash_free():
+			_order_dash(hero.global_position - global_position)
 
 func _fx_cast(i: int, from: Vector3, to: Vector3) -> void:
 	if _fx:
@@ -780,6 +857,8 @@ func respawn() -> void:
 	_stuck_pos = home; _stuck_t = 0.0
 	spawn_safe_t = 3.0                   # round 7 MAIN 1a item 3
 	_rejoin = true                       # round 7 MAIN 2 item 1: a respawned bot also waits for support before fighting
+	_prev_buttons = 0                    # round 9: no button carried over from the life before
+	cmd = HeroCommand.new(); cmd.yaw = rotation.y
 	_update_bar()
 
 # spec MAIN 2 item 5: one [bots] line per bot at 5:00 / 10:00 / 15:00 (main.gd calls it)
