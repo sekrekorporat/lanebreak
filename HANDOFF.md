@@ -10,8 +10,9 @@
   with `[take]` lines; `tools/pace.sh` + `tools/pace_sheet.py`. MAIN 0: shop test in frames, beam probe isolated. MAIN 3: net
   ids for objectives / grunts / orbs + `[net] kinds=`, orb sim in `_physics_process`, Keystone shell (team tint, 3 bands),
   bots keep idol buffs, dash breaks crates, `--qa=pause` writes its frame while paused.
-- Not done / open: ring takes with Hollow defending (the 2-bot Covenant side attacking) do not end in 480 s (2 of 4
-  acceptance takes ended, both Covenant-defends); the 5 full takes on 41b5505 land after hand-off (`iter_11/late.sh` fills
+- Ring acceptance takes: 3 of 4 end within 480 s (hero share 37 / 52 / 26 / 43 %); final.go = the commit after this
+  entry (rails11a test isolation).
+- Not done / open: the 2-bot Covenant side attacking the ring is the slow case (one end at 396 s, one timeout); the 5 full takes on 41b5505 land after hand-off (`iter_11/late.sh` fills
   dev.md). `jungle_until` not built (bots have no jungle code); "third bot holds the lane" not built (every bot goes at
   the Keystone step). Details: `/work/deadlock/loop/iter_11/dev.md`, stage takes `iter_11/takes.txt`.
 
