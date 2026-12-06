@@ -13,8 +13,10 @@
   `main.spawn_entity()` + NetIds for every den creature / breakable / pickup; `--qa=den|d1|d2|d3|d4`.
 - Not done: districts as places (only names + views), bots taking dens, parked-bot fix (r8 item 4), Keystone core
   ≥ 200 px in the base view, idol buffs survive the player's `apply_items` only once SIDE A adds the `idol_buffs`
-  lines (see `iter_09/dev.md` FOR SIDE A). MAIN 4 match length: no lever applied — on the r9 base Vess ends 16:30
-  and Sable about 25:00 (band 20:00–35:00); lever (c) Wardstone 2000 tried and reverted.
+  lines (see `iter_09/dev.md` FOR SIDE A). MAIN 4 match length (band 20:00–35:00): no lever applied. On the r9 base
+  the Vess demo ends 16:30 (one-sided), the Sable demo **stalls in Keystone phase 2** (1966/6000 from 24:30 to past
+  37:00: 2–3 defenders stand in the 10 m ring and block all damage; the attacking bots never clear the ring). Next
+  round: ring duty for attackers or a defender cap. Lever (c) Wardstone 2000 tried and reverted.
 - How to run every check: as round 8, plus `-- --spawnscan`, `-- --bench --prof`, `-- --seed=<n> --statehash`,
   `-- --demo --qa=den|d1..d4 --shots=3 --shotdir=<dir>`. Details and late evidence: `/work/deadlock/loop/iter_09/dev.md`.
 
