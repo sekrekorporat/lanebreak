@@ -20,6 +20,7 @@ var atk_cd := 1.0
 var _atk_t := 0.0
 var lane_dir := Vector3.FORWARD
 var lane_x := 0.0
+var lane := -1                # round 10 MAIN 1 item 3: lane index; grunts walk Data.lane_x(lane, z) (the bowed lanes)
 var neutral := false
 var home := Vector3.ZERO
 var aggro = null
@@ -164,10 +165,19 @@ func _tick(delta: float) -> void:
 		var dir := lane_dir
 		# steer back toward the lane centre
 		var lx := lane_x
-		# round 8: past the enemy gate line, converge on the nearest standing enemy Wardstone, then the Keystone
-		if (team == Data.BLUE and global_position.z < -(Data.GATE_Z + 1.5)) or (team == Data.RED and global_position.z > Data.GATE_Z + 1.5):
-			lx = _base_target_x()
-		dir.x += clampf((lx - global_position.x) * 0.08, -0.7, 0.7)
+		var in_enemy_base: bool = (team == Data.BLUE and global_position.z < -(Data.GATE_Z + 1.5)) or (team == Data.RED and global_position.z > Data.GATE_Z + 1.5)
+		if lane >= 0 and not in_enemy_base:
+			# round 10 MAIN 1 item 3: follow the bowed lane: face the lane tangent (toward the enemy base), steer to
+			# lane_x at a point 1.5 m ahead; speed stays `speed` along the path (dir is normalised)
+			var fwd: float = signf(lane_dir.z)
+			dir = Data.lane_tangent(lane, global_position.z) * fwd
+			lx = Data.lane_x(lane, global_position.z + fwd * 1.5)
+			dir.x += clampf((lx - global_position.x) * 0.08, -0.7, 0.7)
+		else:
+			# round 8: past the enemy gate line, converge on the nearest standing enemy Wardstone, then the Keystone
+			if in_enemy_base:
+				lx = _base_target_x()
+			dir.x += clampf((lx - global_position.x) * 0.08, -0.7, 0.7)
 		dir = dir.normalized()
 		if neutral and tgt == null:
 			dir = (home - global_position); dir.y = 0; dir = dir.normalized()

@@ -106,23 +106,27 @@ const BULWARK_Z := 22.0
 const COLOSSUS_Z := 37.0
 const GATE_Z := 47.0                  # Gatewarden pair per lane, at lane x -+ GATE_DX
 const GATE_DX := 5.0
+const BULWARK_DX := 4.5               # round 10: Bulwark / Colossus x offset from the lane centre (kept from round 8: shear)
+const COLOSSUS_DX := -4.5
 const KEYSTONE_Z := 60.0
 const SPAWN_Z := 72.0                 # three spawn points 6 m apart behind the Keystone
 const MAP_HALF_X := 54.0              # walkable bounds 108 x 156 m (round 10: outer lane 40 + wall 8 + 6); the real edge is the lozenge wall
 const MAP_HALF_Z := 78.0
-const WARDSTONE_X := 14.0
+const WARDSTONE_X := 9.0             # round 10 MAIN 1 item 2: >= 7 m from every lane centre (outer lanes at x -+18 in the base)
 const WARDSTONE_Z := 54.0
 const JUNGLE_X := [-15.0, 15.0]       # jungle strip centres (between the lanes)
 # round 9 MAIN 3 item 1 (replaces round 8's 4 JUNGLE_CAMPS): 14 dens, 7 per jungle strip, point-symmetric
 # ((x, z) -> (-x, -z)): small (tier 1) at |z| 25 / 38, large (tier 2) at |z| 12, elder (tier 3) at z 0. [design]
 # Centres 12-13 m apart, 15 m from both lane centre lines; the strip houses stand 6.5 m off the strip centre.
+# round 10 MAIN 1 item 6: the dens moved with the bowed lanes (x' = x * lane_x(2, z) / 30): (+-20, 0), (+-20, +-12),
+# (+-17.7, +-25), (+-13.5, +-38); point-symmetric as before
 const DENS := [
-	{"pos": Vector3(-15, 0, 38), "tier": 1}, {"pos": Vector3(-15, 0, 25), "tier": 1}, {"pos": Vector3(-15, 0, 12), "tier": 2},
-	{"pos": Vector3(-15, 0, 0), "tier": 3}, {"pos": Vector3(-15, 0, -12), "tier": 2}, {"pos": Vector3(-15, 0, -25), "tier": 1},
-	{"pos": Vector3(-15, 0, -38), "tier": 1},
-	{"pos": Vector3(15, 0, -38), "tier": 1}, {"pos": Vector3(15, 0, -25), "tier": 1}, {"pos": Vector3(15, 0, -12), "tier": 2},
-	{"pos": Vector3(15, 0, 0), "tier": 3}, {"pos": Vector3(15, 0, 12), "tier": 2}, {"pos": Vector3(15, 0, 25), "tier": 1},
-	{"pos": Vector3(15, 0, 38), "tier": 1},
+	{"pos": Vector3(-13.5, 0, 38), "tier": 1}, {"pos": Vector3(-17.5, 0, 25), "tier": 1}, {"pos": Vector3(-20, 0, 12), "tier": 2},
+	{"pos": Vector3(-20, 0, 0), "tier": 3}, {"pos": Vector3(-20, 0, -12), "tier": 2}, {"pos": Vector3(-17.5, 0, -25), "tier": 1},
+	{"pos": Vector3(-13.5, 0, -38), "tier": 1},
+	{"pos": Vector3(13.5, 0, -38), "tier": 1}, {"pos": Vector3(17.5, 0, -25), "tier": 1}, {"pos": Vector3(20, 0, -12), "tier": 2},
+	{"pos": Vector3(20, 0, 0), "tier": 3}, {"pos": Vector3(20, 0, 12), "tier": 2}, {"pos": Vector3(17.5, 0, 25), "tier": 1},
+	{"pos": Vector3(13.5, 0, 38), "tier": 1},
 ]
 const STRIP_HOUSE_DX := 6.5
 # round 9 MAIN 3 items 2-4: one quadrant's breakables (Playhouse, x < 0, z > 0); the others are its mirrors
@@ -147,9 +151,16 @@ func BREAKABLES() -> Array:
 		for k in ["crate", "heavy", "idol", "heal"]:
 			var i := 0
 			for p in JUNGLE_Q[k]:
-				out.append([k, Vector3(p.x * mx, 0, p.z * mz), idk[q][i] if k == "idol" else ""])
+				var z: float = p.z * mz
+				out.append([k, Vector3(shear_x(p.x * mx, z), 0, z), idk[q][i] if k == "idol" else ""])
 				i += 1
 	return out
+# round 10 MAIN 1 item 6: a round-9 x (straight lanes at -+30) moved onto the bowed map. Between the outer lanes:
+# x' = x * lane_x(2, z) / 30; outside them: keep the distance to the lane, x' = x -+ (lane_x(2, z) - 30)
+static func shear_x(x: float, z: float) -> float:
+	var ox: float = _outer_x(z)
+	if absf(x) <= 30.0: return x * ox / 30.0
+	return x + signf(x) * (ox - 30.0)
 # the minimap (hud.gd, SIDE A) still reads JUNGLE_CAMPS: the den centres (a creature's meta "camp" = its den index)
 var JUNGLE_CAMPS: Array = _den_centres()
 static func _den_centres() -> Array:
@@ -170,7 +181,7 @@ func WARDSTONE_POS(team:int) -> Array:
 
 func GATEWARDEN_POS(team:int, lane:int) -> Array:
 	var z := GATE_Z * team_sign(team)
-	var lx: float = LANES[lane]
+	var lx: float = lane_x(lane, z)       # round 10: the bowed lane's x at the gate row
 	return [Vector3(lx - GATE_DX, 0, z), Vector3(lx + GATE_DX, 0, z)]
 
 # ---------------- heroes ----------------

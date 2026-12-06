@@ -488,13 +488,18 @@ func _build_keystone(h: float) -> void:
 	# round 9 MAIN 2 item 3: an emissive core sphere 3.2 m across (energy 3.0, team colour) around the wedge; the
 	# Keystone's light reaches 18 m so the plaza floor is lit by it (ref: the core is the light source of the base)
 	_core = MeshInstance3D.new()
-	var sph := SphereMesh.new(); sph.radius = 1.6; sph.height = 3.2; sph.radial_segments = 24; sph.rings = 12
+	# round 10 MAIN 3 item 1 (brief iter_10/visual/base.md): the core x2.9 (radius 1.6 -> 4.6 m, 9.2 m tall) so it reads
+	# >= 200 px in the --qa=base frame; lifted so its lowest point stays 1.5 m above the 0.6 m plinth; thinner alpha so
+	# the arch and the wedge show through. Hit box and ring radius unchanged.
+	var sph := SphereMesh.new(); sph.radius = CORE_R; sph.height = CORE_R * 2.0; sph.radial_segments = 32; sph.rings = 16
 	_core.mesh = sph
 	_core_mat = _glow_mat(3.0)
 	_core_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	_core_mat.albedo_color.a = 0.78
+	_core_mat.albedo_color.a = 0.5
+	_core_mat.cull_mode = BaseMaterial3D.CULL_BACK
 	_core.material_override = _core_mat
-	_core.position = Vector3(0, _crystal_base_y, 0)
+	_core.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_core.position = Vector3(0, 0.6 + 1.5 + CORE_R * 1.06, 0)   # 1.5 m clear of the plinth even at the +6 % pulse
 	_core.name = "Core"
 	add_child(_core)
 	parts += 1
@@ -591,13 +596,17 @@ func in_ring(p: Vector3) -> bool:
 	return Vector2(p.x - global_position.x, p.z - global_position.z).length() <= RING_R
 
 # phase 2 damage factor: 0 when the source is outside the ring; 1 / 0.5 / 0 for 0 / 1 / 2+ defenders in the ring.
-# A grunt's source is its own position. A hero's hit: round 9 MAIN 2 item 2 (QA 8 S2 "ring leak": one allied bot in the
-# ring let everybody hit the Keystone from 18 m). With the shooter's position (hero_damage(), or Tower.shooter_pos set
-# by the caller) the shooter must stand in the ring. Without it (callers not yet passing it): the hit counts only when
-# at least one attacking hero is in the ring AND no living attacking hero stands outside the ring within SHOOT_R.
-const SHOOT_R := 45.0
+# A grunt's source is its own position. A hero's hit: with the shooter's position (hero_damage(), or Tower.shooter_pos
+# set by the caller) the shooter must stand in the ring. Round 10 MAIN 2 item 1 (QA 9 S1: a hero in the ring did 0
+# while any team mate stood outside): the fallback for hits without a shooter position tests ONLY that an attacking
+# hero is in the ring; the round-9 "no attacker outside within SHOOT_R" clause and SHOOT_R are gone.
+# Round 10 MAIN 2 item 4 [design, not in the reference; logged so it can be removed]: KS_FRAY_AFTER s after phase2_at
+# the defenders' block frays: 2+ defenders x0 -> x0.25, 1 defender x0.5 -> x0.75.
+const KS_FRAY_AFTER := 180.0
+const CORE_R := 4.6                  # round 10 MAIN 3 item 1: Keystone core sphere radius (round 9: 1.6)
 static var shooter_pos := Vector3.INF   # set by a hero's hit code right before take_damage (cleared after)
 var ring_blocked := 0                   # hero hits blocked because the shooter stood outside (selftest / [ring] log)
+var ring_frayed := false
 var _ring_log_t := -99.0
 func ring_factor(from_team: int, from_creep: bool) -> float:
 	var inside := false
@@ -611,11 +620,6 @@ func ring_factor(from_team: int, from_creep: bool) -> float:
 		inside = in_ring(_hero_src)
 	else:
 		inside = heroes_in_ring(from_team) > 0
-		if inside:
-			for hh in _grp("hero"):
-				if is_instance_valid(hh) and hh.get("team") == from_team and hh.get("alive") != false \
-						and not in_ring(hh.global_position) and _flat_dist(hh.global_position) <= SHOOT_R:
-					inside = false; break
 	if not inside:
 		if not from_creep:
 			ring_blocked += 1
@@ -624,7 +628,12 @@ func ring_factor(from_team: int, from_creep: bool) -> float:
 				print("[ring] blocked outside shot t=%.1f team=%d" % [_match_time(), from_team])
 		return 0.0
 	var dn := heroes_in_ring(team)
+	if is_frayed():
+		return 1.0 if dn == 0 else (0.75 if dn == 1 else 0.25)
 	return 1.0 if dn == 0 else (0.5 if dn == 1 else 0.0)
+
+func is_frayed() -> bool:
+	return kind == "Keystone" and phase == 2 and phase2_at >= 0.0 and _match_time() - phase2_at >= KS_FRAY_AFTER
 
 func _ring_tick(delta: float) -> void:
 	if _ring == null: return
@@ -633,6 +642,11 @@ func _ring_tick(delta: float) -> void:
 	_ring_t += delta
 	if _ring_t < 0.25: return
 	_ring_t = 0.0
+	if not ring_frayed and is_frayed():
+		ring_frayed = true
+		print("[obj] keystone ring frays team=%s t=%.1f" % [Data.team_name(team), _match_time()])
+		var mf = get_node_or_null("/root/Main")
+		if mf and mf.has_method("_toast"): mf._toast("The ring frays — defenders block less")
 	ring_defenders = heroes_in_ring(team)
 	_ring_mat.albedo_color = Color(1, 1, 1) if ring_defenders >= 2 else Data.team_color(1 - team).lightened(0.2)
 	if ring_defenders >= 2 and _match_time() - _ring_toast_t > 6.0:
@@ -664,7 +678,7 @@ func _animate(delta: float) -> void:
 		if phase == 2:
 			_core_mat.emission = tc.lerp(Color(1, 1, 1), 0.4)
 			_core_mat.emission_energy_multiplier = 3.6
-			_core.scale = Vector3.ONE * (1.15 + 0.15 * sin(_t * TAU))
+			_core.scale = Vector3.ONE * (1.0 + 0.06 * sin(_t * TAU))   # round 10: the big core pulses +-6 % (still 1.5 m over the plinth)
 		else:
 			_core_mat.emission = tc
 			_core_mat.emission_energy_multiplier = 3.0 * (0.9 + 0.1 * sin(_t * PI))

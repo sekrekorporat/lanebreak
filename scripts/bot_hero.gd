@@ -86,7 +86,7 @@ var cmd_tick := 0
 func setup(t: int, ln: int, hid: String) -> void:
 	team = t
 	lane = ln
-	lane_x = Data.LANES[ln]
+	lane_x = Data.lane_x(ln, 0.0)    # round 10: bowed lanes; per-z x comes from Data.lane_x(lane, z)
 	hero_id = hid
 	var k := Data.hero(hid)
 	hero_name = "%s, %s" % [k.name, k.title]
@@ -352,8 +352,11 @@ func _physics_process(delta: float) -> void:
 	_dash_world = Vector3.ZERO
 	_scan()
 	# retreat below 30 %, back when healed to 90 % (spec MAIN 2 item 4)
-	if not _retreating and hp < max_hp * RETREAT_AT:
+	var ring_atk = _ring_attack()       # round 10 MAIN 2 item 3: attackers in the enemy phase-2 ring stay until 25 %
+	if not _retreating and hp < max_hp * (RING_LEAVE if ring_atk else RETREAT_AT):
 		_retreating = true; retreats += 1
+		if ring_atk: _ring_left()
+		ring_atk = null
 	if _retreating and hp >= max_hp * 0.90:
 		_retreating = false; _rejoin = true
 	# round 7 MAIN 2 item 1: back from a retreat, a bot fights again only with hp >= 85 % AND support (an own grunt
@@ -371,6 +374,25 @@ func _physics_process(delta: float) -> void:
 	var ring_ks = _ring_duty()
 	if ring_ks:
 		dest = ring_ks.global_position + Vector3(_side() * 1.6, 0, (-5.0 if team == Data.BLUE else 5.0))
+		ring_atk = null
+	if ring_atk:
+		dest = _ring_stand(ring_atk)
+		var defs: Array = []
+		for hh in _grp("hero"):
+			if is_instance_valid(hh) and hh.get("team") == 1 - team and hh.get("alive") != false and ring_atk.in_ring(hh.global_position):
+				defs.append(hh)
+		if defs.size() >= 2:     # 2+ defenders block the damage: the one with the least hp first
+			defs.sort_custom(func(a, b): return float(a.hp) < float(b.hp))
+			tgt = defs[0]
+		elif ring_atk.in_ring(global_position) and (tgt == null or not (tgt.is_in_group("hero") and global_position.distance_to(tgt.global_position) < atk_range)):
+			tgt = ring_atk       # inside the ring with no defender in reach: shoot the Keystone
+		hold_off = false
+		if ring_atk.in_ring(global_position) and not _ring_logged:
+			_ring_logged = true
+			ring_ins += 1
+			print("[siege] ring_in team=%s hero=%s t=%.1f" % [Data.team_name(team), hero_name, _mtime()])
+		elif not ring_atk.in_ring(global_position):
+			_ring_logged = false
 	var firing := false
 	var aimed_hero = _hero_tgt if _hero_tgt and _hero_d < 30.0 else null
 	if _retreating:
@@ -415,14 +437,16 @@ func _physics_process(delta: float) -> void:
 			firing = true
 			if _atk_t <= 0.0:
 				_order_fire(obj)
-	if ring_ks:   # stay inside the ring while fighting (8 m of the 10 m)
-		var off: Vector3 = dest - ring_ks.global_position; off.y = 0
-		if off.length() > 8.0: dest = ring_ks.global_position + off.normalized() * 8.0
+	var ring_hold = ring_ks if ring_ks else ring_atk
+	if ring_hold:   # stay inside the ring while fighting (8 m of the 10 m)
+		var off: Vector3 = dest - ring_hold.global_position; off.y = 0
+		if off.length() > 8.0: dest = ring_hold.global_position + off.normalized() * 8.0
 	# round 7 MAIN 2 item 2: with nothing to fight, never wait inside the own base while the enemy Keystone is open
 	var mb = _main()
 	if mb and not _retreating and ring_ks == null and tgt == null and not firing and float(mb.ks_unlocked_at.get(1 - team, -1.0)) >= 0.0 \
 			and Vector2(dest.x - home.x, dest.z - home.z).length() < OWN_BASE_R:
-		dest = Vector3(lane_x, 0, home.z + (-1.0 if team == Data.BLUE else 1.0) * (OWN_BASE_R + 2.0))
+		var oz: float = home.z + (-1.0 if team == Data.BLUE else 1.0) * (OWN_BASE_R + 2.0)
+		dest = Vector3(Data.lane_x(lane, oz), 0, oz)
 	# round 7 MAIN 1a item 1: never path into an enemy spawn zone; inside one, leave at once
 	var mz = _main()
 	if mz and mz.has_method("spawn_zone_clamp"):
@@ -485,7 +509,7 @@ func _unblock(delta: float, want: Vector3, sp: float) -> void:
 	if _block_t < 0.5: return
 	_block_t = 0.0
 	var side := Vector3(-want.z, 0, want.x)
-	var to_lane := lane_x - global_position.x
+	var to_lane := -Data.lane_offset(lane, global_position)
 	var sgn := _detour_side
 	if absf(to_lane) > 1.0 and absf(side.x) > 0.2: sgn = signf(side.x * to_lane)
 	_detour_side = -_detour_side
@@ -620,7 +644,10 @@ func _enemies_near(p: Vector3, r: float) -> Array:
 func _hit(u, amount: float) -> void:
 	if is_instance_valid(u) and u.get("alive") != false:
 		if u.is_in_group("hero"): amount *= _ramp()   # round 6 MAIN 1b: newcomer ramp, heroes only
-		u.take_damage(amount, team, false, u.global_position + Vector3(0, 1, 0))
+		if u.has_method("hero_damage"):   # round 10 MAIN 2 item 2: the phase-2 ring tests this bot's own position
+			u.hero_damage(amount, team, global_position, false, u.global_position + Vector3(0, 1, 0))
+		else:
+			u.take_damage(amount, team, false, u.global_position + Vector3(0, 1, 0))
 
 func _patch(pos: Vector3, r: float, dps: float, life: float) -> void:
 	var patch = preload("res://scripts/fire_patch.gd").new()
@@ -721,13 +748,13 @@ func _push_point(back := 3.0) -> Vector3:
 	var front := home.z
 	var have_wave := false
 	for c in _grp("creep"):
-		if is_instance_valid(c) and c.get("team") == team and c.get("alive") != false and absf(c.global_position.x - lane_x) < 8.0 + (14.0 if absf(c.global_position.z) > 36.0 else 0.0) + (40.0 if absf(c.global_position.z) > Data.GATE_Z - 3.0 else 0.0):   # round 8: in the base every wave converges on the Wardstones
+		if is_instance_valid(c) and c.get("team") == team and c.get("alive") != false and absf(Data.lane_offset(lane, c.global_position)) < 8.0 + (14.0 if absf(c.global_position.z) > 36.0 else 0.0) + (40.0 if absf(c.global_position.z) > Data.GATE_Z - 3.0 else 0.0):   # round 8: in the base every wave converges on the Wardstones
 			if not have_wave or (c.global_position.z - front) * fwd > 0.0:
 				front = c.global_position.z
 				have_wave = true
 	_lane_wave = have_wave
-	var x := lane_x
 	var z := front - fwd * (back if have_wave else 3.0)
+	var x := Data.lane_x(lane, z)
 	var m = _main()
 	if m and m.has_method("front_objective"):
 		if not have_wave:
@@ -738,14 +765,14 @@ func _push_point(back := 3.0) -> Vector3:
 		if obj and is_instance_valid(obj):
 			if obj.kind == "Keystone" and not obj.locked():
 				var kp: Vector3 = obj.global_position
-				var kdir := Vector3(lane_x - kp.x, 0, -fwd * 16.0).normalized()
+				var kdir := Vector3(Data.lane_x(lane, kp.z - fwd * 16.0) - kp.x, 0, -fwd * 16.0).normalized()
 				var stand_k := kp + kdir * (7.0 if obj.phase == 2 else 18.0)   # round 8 MAIN 2: phase 2 damage counts only from inside the 10 m ring
 				if have_wave and (front - stand_k.z) * fwd > -2.0:
 					return stand_k + Vector3(_side(), 0, 0)
 				if (z - stand_k.z) * fwd > 0.0: z = stand_k.z
-				return Vector3(lane_x if absf(z) < 36.0 else lerpf(lane_x, stand_k.x, 0.6), 0, z)
+				return Vector3(Data.lane_x(lane, z) if absf(z) < 36.0 else lerpf(Data.lane_x(lane, z), stand_k.x, 0.6), 0, z)
 			var stand: float = obj.global_position.z - fwd * (6.0 if not obj._protected_from_hero() else 20.0)
-			var ox: float = obj.global_position.x if obj.kind == "Wardstone" else lane_x   # round 8: the Wardstones stand off the lanes
+			var ox: float = obj.global_position.x if obj.kind == "Wardstone" else Data.lane_x(lane, stand)   # round 8: the Wardstones stand off the lanes
 			if (z - stand) * fwd > 0.0:
 				z = stand
 				x = ox
@@ -776,6 +803,39 @@ func _find_target():
 			if d < bd: bd = d; best = u
 	return best
 
+# round 10 MAIN 2 item 3: attacker ring duty. Enemy Keystone in phase 2, this bot within 30 m of it and hp >= 35 % ->
+# stand 7 m from it on the own approach side and fire from inside the ring (2+ defenders: the weakest defender first);
+# leave below 25 % hp (RING_LEAVE replaces RETREAT_AT while on duty). [siege] ring_in once per entry into the ring.
+const RING_ENTER := 0.35
+const RING_LEAVE := 0.25
+var _ring_on := false
+var _ring_logged := false
+var ring_ins := 0
+func _ring_attack():
+	var m = _main()
+	if m == null or _retreating: return _ring_left()
+	var ks = m.keystones[1 - team]
+	if not is_instance_valid(ks) or not ks.alive or ks.get("phase") != 2: return _ring_left()
+	var d := Vector2(global_position.x - ks.global_position.x, global_position.z - ks.global_position.z).length()
+	if d > 30.0 or hp < max_hp * (RING_LEAVE if _ring_on else RING_ENTER): return _ring_left()
+	_ring_on = true
+	return ks
+
+func _ring_left():
+	_ring_on = false
+	_ring_logged = false
+	return null
+
+func _ring_stand(ks) -> Vector3:
+	var kp: Vector3 = ks.global_position
+	var fwd := -1.0 if team == Data.BLUE else 1.0
+	var app := Vector3(Data.lane_x(lane, kp.z - fwd * 16.0) - kp.x, 0, -fwd * 16.0).normalized()   # own approach side
+	return kp + app * 7.0 + app.cross(Vector3.UP) * (_side() * 0.8)
+
+func _mtime() -> float:
+	var m = _main()
+	return float(m.match_time) if m else 0.0
+
 # round 8 MAIN 2 item 4
 func _ring_duty():
 	if _retreating or hp <= max_hp * 0.40: return null
@@ -800,8 +860,21 @@ func _siege_target():
 	for t in _grp("tower"):
 		if not is_instance_valid(t) or t.team == team or not t.alive: continue
 		if global_position.distance_to(t.global_position) < atk_range and not t._protected_from_hero():
+			# round 10 MAIN 2 item 5 pace lever (a): a Bulwark only with >= 3 own grunts within 12 m of it (QA 9: bots dove
+			# it alone, first Bulwark at 2:46-3:03 against the 3:45-7:00 band)
+			if t.kind == "Bulwark" and _own_grunts_at(t.global_position, PACE_GRUNT_R) < PACE_GRUNTS: continue
 			return t
 	return null
+
+const PACE_GRUNTS := 3
+const PACE_GRUNT_R := 12.0
+func _own_grunts_at(p: Vector3, r: float) -> int:
+	var n := 0
+	for c in _grp("creep"):
+		if is_instance_valid(c) and c.get("team") == team and c.get("alive") != false and c.get("den") == null \
+				and Vector2(c.global_position.x - p.x, c.global_position.z - p.z).length() <= r:
+			n += 1
+	return n
 
 func _shoot(tgt) -> void:
 	_atk_t = atk_cd / (1.4 if _capacitor_t > 0.0 else 1.0)

@@ -114,6 +114,17 @@ func setup(gfx_safe: bool) -> void:
 		_part_mesh[p[0]] = p[1]
 		_part_mat[p[0]] = p[2]
 		_parts[p[0]] = []
+	# round 10 MAIN 1 item 7: per-lane lantern tint and the lane colour stripe (emission 1.5)
+	for li in 3:
+		var lc: Color = Data.LANE_COLORS[li]
+		var lt := StandardMaterial3D.new(); lt.albedo_color = lc.lerp(C_LANTERN, 0.35).darkened(0.3); lt.emission_enabled = true
+		lt.emission = lc.lerp(C_LANTERN, 0.35); lt.emission_energy_multiplier = 3.6
+		var st := StandardMaterial3D.new(); st.albedo_color = lc.darkened(0.2); st.emission_enabled = true; st.emission = lc
+		st.emission_energy_multiplier = 1.5; st.roughness = 0.8
+		for pp in [["lantern_%d" % li, lt], ["stripe_%d" % li, st]]:
+			_part_mesh[pp[0]] = unit
+			_part_mat[pp[0]] = pp[1]
+			_parts[pp[0]] = []
 
 func mat(tex: String, tint := Color(1, 1, 1), uv := 0.25, rough := 0.9) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
@@ -159,7 +170,7 @@ static func hash01(p: Vector3) -> float:
 	hv = hv ^ (hv >> 16)
 	return float(absi(hv) % 10007) / 10007.0
 
-func building(parent: Node3D, pos: Vector3, hgt: float, footprint := Vector3(8, 0, 10)) -> void:
+func building(parent: Node3D, pos: Vector3, hgt: float, footprint := Vector3(8, 0, 10), yaw := 0.0, edge := false) -> void:
 	var wall_i := rng.randi() % _wall_mats.size(); draws += 1
 	rng.randf_range(0.2, 0.8); draws += 1          # round 3's window-strip emission draw (kept for the sequence)
 	var sz := Vector3(footprint.x, hgt, footprint.z)
@@ -180,16 +191,21 @@ func building(parent: Node3D, pos: Vector3, hgt: float, footprint := Vector3(8, 
 	roof.material_override = _roof_mat
 	sb.add_child(roof)
 	sb.position = pos
+	sb.rotation.y = yaw          # round 10 MAIN 1 item 5: houses turned by the lane segment's angle
 	parent.add_child(sb)
-	buildings.append({"pos": pos, "size": sz})
+	buildings.append({"pos": pos, "size": sz, "yaw": yaw, "edge": edge})
+
+# point p in building b's own frame (x across, z along); round 10: houses can be turned
+static func _local(b: Dictionary, p: Vector3) -> Vector3:
+	return Basis(Vector3.UP, float(b.get("yaw", 0.0))).inverse() * (p - (b.pos as Vector3))
 
 func _inside_building(p: Vector3, skip: int) -> bool:
 	for i in buildings.size():
 		if i == skip: continue
 		var b: Dictionary = buildings[i]
-		var bp: Vector3 = b.pos
+		var lp := _local(b, p)
 		var s: Vector3 = b.size
-		if absf(p.x - bp.x) < s.x * 0.5 and absf(p.z - bp.z) < s.z * 0.5:
+		if absf(lp.x) < s.x * 0.5 and absf(lp.z) < s.z * 0.5:
 			return true
 	return false
 
@@ -201,11 +217,13 @@ func dress_buildings(parent: Node3D) -> void:
 		var b: Dictionary = buildings[bi]
 		var pos: Vector3 = b.pos
 		var sz: Vector3 = b.size
+		var bb := Basis(Vector3.UP, float(b.get("yaw", 0.0)))
 		# dark ground-floor band (3.2 m), 2 cm proud of the wall on every side
-		_add("band", pos + Vector3(0, 1.6, 0), Vector3(sz.x + 0.04, 3.2, sz.z + 0.04))
-		for n in [Vector3.RIGHT, Vector3.LEFT, Vector3.BACK, Vector3.FORWARD]:
-			var half: float = (sz.x if n.x != 0 else sz.z) * 0.5
-			var width: float = sz.z if n.x != 0 else sz.x
+		_add("band", pos + Vector3(0, 1.6, 0), Vector3(sz.x + 0.04, 3.2, sz.z + 0.04), bb)
+		for nl in [Vector3.RIGHT, Vector3.LEFT, Vector3.BACK, Vector3.FORWARD]:
+			var half: float = (sz.x if nl.x != 0 else sz.z) * 0.5
+			var width: float = sz.z if nl.x != 0 else sz.x
+			var n: Vector3 = bb * nl
 			var c: Vector3 = pos + n * half
 			var out1: Vector3 = c + n * 1.0
 			var out2: Vector3 = c + n * 2.6
@@ -213,8 +231,9 @@ func dress_buildings(parent: Node3D) -> void:
 			var nb_h := -1.0
 			for nb in [_building_at(out1, bi), _building_at(out2, bi)]:
 				if nb >= 0: nb_h = maxf(nb_h, (buildings[nb].size as Vector3).y)
-			if absf(out1.x) > 41.0 or absf(out1.z) > 67.0: continue
-			if (absf(pos.x) > 20.0 and n.x * pos.x > 0.0) or (absf(pos.z) > 55.0 and n.z * pos.z > 0.0): continue   # faces the map edge
+			# round 10: faces beyond the lozenge wall or toward the map edge are never seen
+			if absf(out1.z) > 67.0 or absf(out1.x) > Data._outer_x(out1.z) + Data.LANE_OUTER_WALL + 1.0: continue
+			if (bool(b.get("edge", false)) and n.x * pos.x > 0.3 * absf(n.x)) or (absf(pos.z) > 55.0 and n.z * pos.z > 0.0 and absf(n.z) > 0.5): continue   # faces the map edge
 			var t: Vector3 = Vector3.UP.cross(n)       # along the face (right-handed basis with n)
 			if nb_h >= 0.0:
 				if sz.y - nb_h > 2.6:
@@ -222,10 +241,10 @@ func dress_buildings(parent: Node3D) -> void:
 					stats["upper_faces"] = stats.get("upper_faces", 0) + 1
 				continue
 			var front := false
-			if absf(pos.z) > 55.0:
+			if absf(pos.z) > 55.0 and absf(float(b.get("yaw", 0.0))) < 0.01:
 				front = n.z != 0 and signf(n.z) == -signf(pos.z)
 			else:
-				front = n.x != 0
+				front = nl.x != 0
 			walls += 1
 			_dress_face(parent, c, n, t, width, sz.y, front)
 	stats["faces"] = walls
@@ -234,9 +253,9 @@ func _building_at(p: Vector3, skip: int) -> int:
 	for i in buildings.size():
 		if i == skip: continue
 		var b: Dictionary = buildings[i]
-		var bp: Vector3 = b.pos
+		var lp := _local(b, p)
 		var bs: Vector3 = b.size
-		if absf(p.x - bp.x) < bs.x * 0.5 and absf(p.z - bp.z) < bs.z * 0.5:
+		if absf(lp.x) < bs.x * 0.5 and absf(lp.z) < bs.z * 0.5:
 			return i
 	return -1
 
@@ -305,9 +324,69 @@ func _wants_sign(c: Vector3) -> bool:
 	if absf(c.z) > 55.0:
 		_plaza_fronts += 1
 		return _plaza_fronts % 2 == 1
-	for lx in Data.LANES:
-		if absf(c.x - float(lx)) <= 10.5: return true
+	for l in 3:
+		if lane_dist(l, c) <= 10.5: return true
 	return false
+
+# ---------------- round 10 MAIN 1 (William msg 38769): helpers for the bowed lanes ----------------
+# perpendicular distance from p to lane l's centre line (true distance to the polyline)
+static func lane_dist(l: int, p: Vector3) -> float:
+	var pl: PackedVector2Array = Data.lane_polyline(l)
+	var q := Vector2(p.x, p.z)
+	var best := INF
+	for i in range(pl.size() - 1):
+		var a: Vector2 = pl[i]; var b: Vector2 = pl[i + 1]
+		var ab := b - a
+		var t := clampf((q - a).dot(ab) / maxf(ab.length_squared(), 1e-6), 0.0, 1.0)
+		best = minf(best, q.distance_to(a + ab * t))
+	return best
+
+# basis whose local z runs along lane l (toward +z) at depth z and local x across it (toward +x)
+static func lane_basis(l: int, z: float) -> Basis:
+	var t: Vector3 = Data.lane_tangent(l, z)
+	return Basis(Vector3.UP, atan2(t.x, t.z))
+
+# the lane's normal (across the road, toward +x)
+static func lane_normal(l: int, z: float) -> Vector3:
+	var t: Vector3 = Data.lane_tangent(l, z)
+	return Vector3(t.z, 0.0, -t.x)
+
+# the lane's road as straight pieces between knots from z0 to z1: [centre, length, yaw]
+static func lane_pieces(l: int, z0: float, z1: float) -> Array:
+	var zs: Array = [z0]
+	for k in Data.LANE_KNOTS:
+		for sz in [-float(k[0]), float(k[0])]:
+			if sz > z0 + 0.01 and sz < z1 - 0.01 and not zs.has(sz): zs.append(sz)
+	zs.append(z1)
+	zs.sort()
+	if l == 1:                            # Midway is straight: one piece
+		return [[(Data.lane_pos(1, z0) + Data.lane_pos(1, z1)) * 0.5, z1 - z0, 0.0]]
+	var out: Array = []
+	for i in range(zs.size() - 1):
+		var a: Vector3 = Data.lane_pos(l, zs[i]); var b: Vector3 = Data.lane_pos(l, zs[i + 1])
+		out.append([(a + b) * 0.5, a.distance_to(b), atan2(b.x - a.x, b.z - a.z)])
+	return out
+
+# a point on lane l at depth z, `off` metres across the road (toward +x)
+static func lane_side(l: int, z: float, off: float) -> Vector3:
+	return Data.lane_pos(l, z) + lane_normal(l, z) * off
+
+# the outer wall line on side sx (-1 Harbor side, +1 Orchard side): `off` metres outside the outer lane centre
+static func wall_point(sx: float, z: float, off: float) -> Vector3:
+	var l := 0 if sx < 0.0 else 2
+	return lane_side(l, z, off * sx)
+
+# true if a box (centre, size x across / z along, yaw) keeps `margin` m off every road (lane half-width 4.5)
+static func road_clear(pos: Vector3, size: Vector3, yaw: float, margin := 0.5) -> bool:
+	var bb := Basis(Vector3.UP, yaw)
+	for ix in 5:
+		for iz in 5:
+			var lp := Vector3((float(ix) / 4.0 - 0.5) * size.x, 0, (float(iz) / 4.0 - 0.5) * size.z)
+			var p: Vector3 = pos + bb * lp
+			if absf(p.z) > Data.GATE_Z + 6.0: continue
+			for l in 3:
+				if lane_dist(l, p) < Data.LANE_HALF_WIDTH + margin: return false
+	return true
 
 # round 9 MAIN 2 item 3: one sign per post. Two sign texts sat on top of each other in each base gate (base view, r8):
 # a sign whose box centre is within SIGN_GAP m of an earlier sign's is not built.
@@ -361,61 +440,61 @@ static func blade_lines(nm: String) -> PackedStringArray:
 		if m < best_len: best_len = m; best = PackedStringArray([a, b])
 	return best if best_len <= 9 else PackedStringArray()
 
-func blade_signs(parent: Node3D, lanes: Array, half_w: float) -> void:
+func blade_signs(parent: Node3D, half_w: float) -> void:
+	# round 10 MAIN 1 item 5: the signs follow the bowed lanes, both sides on iron posts at the lane edge, turned with
+	# the lane (they still read from down the street)
 	var names: Array = []
 	for nm in SHOP_NAMES:
 		if not blade_lines(nm).is_empty(): names.append(nm)
 	var parts := ["blade_a", "blade_r", "blade_g", "blade_y"]
 	var ni := 3
-	for li in lanes.size():
-		var lx: float = lanes[li]
-		var out_dir := signf(lx)
-		for side in [out_dir, -out_dir]:
-			var outer: bool = side == out_dir
+	for li in 3:
+		for side in [-1.0, 1.0]:
 			var z := -42.0
 			while z <= 42.5:
-				var toward: float = -float(side)                     # +x or -x: from the mount into the lane
-				var mount_x: float = 23.0 * out_dir if outer else lx + float(side) * (half_w + 0.9)
+				var rb: Basis = lane_basis(li, z)               # local x across the lane, z along it
+				var nrm: Vector3 = rb.x
+				var mount: Vector3 = Data.lane_pos(li, z) + nrm * side * (half_w + 0.9)
+				var toward: Vector3 = -nrm * side                # from the post into the lane
 				var nm: String = names[ni % names.size()]
-				ni += 5                                              # step through the list (co-prime with its length)
+				ni += 5
 				var lines := blade_lines(nm)
 				var longest := 0
 				for ln in lines: longest = maxi(longest, ln.length())
 				var bw := clampf(0.25 * float(longest) + 0.45, 1.3, 2.7)
 				var bh := 1.1 if lines.size() > 1 else 0.7
 				var cy := 4.0
-				var near_x: float = mount_x + toward * 0.3
-				var cx: float = near_x + toward * bw * 0.5
-				if not _sign_free(Vector3(cx, cy, z)):
+				var near: Vector3 = mount + toward * 0.3
+				var cc: Vector3 = near + toward * bw * 0.5
+				if not _sign_free(Vector3(cc.x, cy, cc.z)):
 					z += 14.0
 					continue
-				if not outer:
-					_add("iron", Vector3(mount_x, 2.35, z), Vector3(0.14, 4.7, 0.14))          # the post
+				_add("iron", mount + Vector3(0, 2.35, 0), Vector3(0.14, 4.7, 0.14), rb)          # the post
 				var arm_len: float = bw + 0.35
-				_add("iron", Vector3(mount_x + toward * arm_len * 0.5, 4.67, z), Vector3(arm_len, 0.08, 0.08))   # bracket arm
-				_strut("iron", Vector3(mount_x, 3.75, z), Vector3(mount_x + toward * 0.9, 4.63, z), 0.05)        # brace
-				for hx in [near_x + toward * 0.15, near_x + toward * (bw - 0.15)]:
-					_add("iron", Vector3(hx, cy + bh * 0.5 + 0.06, z), Vector3(0.03, 0.12, 0.03))   # hangers
-				var part: String = parts[int(hash01(Vector3(cx, cy, z)) * 4.0) % 4]
-				_add(part, Vector3(cx, cy, z), Vector3(bw, bh, 0.07))                              # the light box
-				# dark iron frame round the box
-				_add("iron", Vector3(cx, cy + bh * 0.5, z), Vector3(bw + 0.08, 0.05, 0.1))
-				_add("iron", Vector3(cx, cy - bh * 0.5, z), Vector3(bw + 0.08, 0.05, 0.1))
-				_add("iron", Vector3(cx - bw * 0.5, cy, z), Vector3(0.05, bh, 0.1))
-				_add("iron", Vector3(cx + bw * 0.5, cy, z), Vector3(0.05, bh, 0.1))
+				_add("iron", mount + toward * arm_len * 0.5 + Vector3(0, 4.67, 0), Vector3(arm_len, 0.08, 0.08), rb)   # bracket arm
+				_strut("iron", mount + Vector3(0, 3.75, 0), mount + toward * 0.9 + Vector3(0, 4.63, 0), 0.05)          # brace
+				for hd in [0.15, bw - 0.15]:
+					_add("iron", near + toward * hd + Vector3(0, cy + bh * 0.5 + 0.06, 0), Vector3(0.03, 0.12, 0.03), rb)   # hangers
+				var part: String = parts[int(hash01(Vector3(cc.x, cy, cc.z)) * 4.0) % 4]
+				var c3 := Vector3(cc.x, cy, cc.z)
+				_add(part, c3, Vector3(bw, bh, 0.07), rb)                                           # the light box
+				_add("iron", c3 + Vector3(0, bh * 0.5, 0), Vector3(bw + 0.08, 0.05, 0.1), rb)
+				_add("iron", c3 - Vector3(0, bh * 0.5, 0), Vector3(bw + 0.08, 0.05, 0.1), rb)
+				_add("iron", c3 - rb.x * bw * 0.5, Vector3(0.05, bh, 0.1), rb)
+				_add("iron", c3 + rb.x * bw * 0.5, Vector3(0.05, bh, 0.1), rb)
 				for face in [1.0, -1.0]:
 					var l := Label3D.new()
 					l.text = "\n".join(lines)
 					l.font_size = 64
-					l.pixel_size = 0.0062                              # em 0.40 m: capitals ~0.29 m
+					l.pixel_size = 0.0062
 					l.line_spacing = -6.0
 					l.outline_size = 0
 					l.modulate = C_BLADE_TEXT
 					l.shaded = false
 					l.double_sided = false
 					l.layers = DETAIL_LAYER
-					var b := Basis.IDENTITY if face > 0.0 else Basis(Vector3.UP, PI)
-					l.transform = Transform3D(b, Vector3(cx, cy, z + face * 0.045))
+					var fb: Basis = rb if face > 0.0 else rb * Basis(Vector3.UP, PI)
+					l.transform = Transform3D(fb, c3 + rb.z * face * 0.045)
 					l.name = "Blade"
 					l.add_to_group("blade_sign")
 					parent.add_child(l)
@@ -425,78 +504,87 @@ func blade_signs(parent: Node3D, lanes: Array, half_w: float) -> void:
 # ---------------- close the sky (round 6 MAIN 2 item 3) ----------------
 # Per lane: two covered bridges 6.4-9.4 m up at z = +-26 (house front to the inner block), two cloth banners 7-8.4 m up
 # at z = +-10 and a stone arch over each lane end (z = +-44.5, 13.5 m). Visual only: no collision, no rng draw.
-func close_sky(parent: Node3D, lanes: Array, half_w: float) -> void:
-	for li in lanes.size():
-		var lx: float = lanes[li]
-		var out_dir := signf(lx)
-		var outer_x: float = 23.0 * out_dir
-		var inner_x: float = lx - out_dir * 7.0                   # the inner blocks' lane faces (x = -7.5 / +8)
+func close_sky(parent: Node3D, half_w: float) -> void:
+	# round 10 MAIN 1 item 5: per lane, turned with the lane: a covered bridge on two pillars over the road at z = +-26,
+	# a cloth banner between two poles at z = +-10 and a stone arch over each lane end (z = +-44.5)
+	for li in 3:
 		for zs in [-26.0, 26.0]:
-			var x0: float = minf(outer_x, inner_x); var x1: float = maxf(outer_x, inner_x)
-			var cx: float = (x0 + x1) * 0.5; var ln: float = x1 - x0
-			_add("bridge", Vector3(cx, 7.9, zs), Vector3(ln, 3.0, 3.0))
-			_add("ledge", Vector3(cx, 6.35, zs), Vector3(ln, 0.3, 3.3))
-			_add("roof", Vector3(cx, 9.55, zs), Vector3(ln + 0.2, 0.3, 3.5))
+			var rb: Basis = lane_basis(li, zs)
+			var c: Vector3 = Data.lane_pos(li, zs)
+			var ln: float = (half_w + 2.5) * 2.0
+			for sd in [-1.0, 1.0]:
+				var pp: Vector3 = c + rb.x * sd * (half_w + 2.0)
+				_add("bridge", pp + Vector3(0, 3.2, 0), Vector3(1.6, 6.4, 1.6), rb)
+			_add("bridge", c + Vector3(0, 7.9, 0), Vector3(ln, 3.0, 3.0), rb)
+			_add("ledge", c + Vector3(0, 6.35, 0), Vector3(ln, 0.3, 3.3), rb)
+			_add("roof", c + Vector3(0, 9.55, 0), Vector3(ln + 0.2, 0.3, 3.5), rb)
 			var cols := maxi(1, int(floor((ln - 1.0) / 2.6)))
 			for face in [1.0, -1.0]:
-				var rot := Basis(Vector3(face, 0, 0), Vector3.UP, Vector3(0, 0, face))
+				var fb: Basis = rb if face > 0.0 else rb * Basis(Vector3.UP, PI)
 				for i in cols:
 					var off: float = (float(i) - float(cols - 1) * 0.5) * 2.6
-					var wp := Vector3(cx + off, 7.95, zs + face * 1.5)
-					_add("frame", wp + Vector3(0, 0, face * 0.03), Vector3(1.16, 1.46, 0.06), rot)
+					var wp: Vector3 = c + rb.x * off + Vector3(0, 7.95, 0) + rb.z * face * 1.5
+					_add("frame", wp + rb.z * face * 0.03, Vector3(1.16, 1.46, 0.06), fb)
 					var lit := hash01(wp) < 0.4
-					_add("lit_up" if lit else "glass", wp + Vector3(0, 0, face * 0.065), Vector3(1.0, 1.3, 0.01), rot)
-					_add("frame", wp + Vector3(0, 0, face * 0.08), Vector3(0.07, 1.3, 0.03), rot)
+					_add("lit_up" if lit else "glass", wp + rb.z * face * 0.065, Vector3(1.0, 1.3, 0.01), fb)
+					_add("frame", wp + rb.z * face * 0.08, Vector3(0.07, 1.3, 0.03), fb)
 			stats["bridges"] = stats.get("bridges", 0) + 1
 		for zs in [-10.0, 10.0]:
-			var pole_x: float = lx - out_dir * (half_w + 1.6)
-			_add("iron", Vector3(pole_x, 4.5, zs), Vector3(0.16, 9.0, 0.16))
-			var bx0: float = minf(pole_x, outer_x); var bx1: float = maxf(pole_x, outer_x)
-			_strut("cable", Vector3(bx0, 8.6, zs), Vector3(bx1, 8.6, zs), 0.04)
-			_add("banner_w" if zs > 0.0 else "banner_o", Vector3((bx0 + bx1) * 0.5, 7.75, zs), Vector3(bx1 - bx0 - 0.4, 1.5, 0.04))
-			_add("banner_o" if zs > 0.0 else "banner_w", Vector3((bx0 + bx1) * 0.5, 7.2, zs + 0.03), Vector3(bx1 - bx0 - 0.4, 0.22, 0.02))
+			var rb: Basis = lane_basis(li, zs)
+			var c: Vector3 = Data.lane_pos(li, zs)
+			var pa: Vector3 = c - rb.x * (half_w + 1.6)
+			var pb: Vector3 = c + rb.x * (half_w + 1.6)
+			_add("iron", pa + Vector3(0, 4.5, 0), Vector3(0.16, 9.0, 0.16), rb)
+			_add("iron", pb + Vector3(0, 4.5, 0), Vector3(0.16, 9.0, 0.16), rb)
+			_strut("cable", pa + Vector3(0, 8.6, 0), pb + Vector3(0, 8.6, 0), 0.04)
+			var bw: float = (half_w + 1.6) * 2.0 - 0.4
+			_add("banner_w" if zs > 0.0 else "banner_o", c + Vector3(0, 7.75, 0), Vector3(bw, 1.5, 0.04), rb)
+			_add("banner_o" if zs > 0.0 else "banner_w", c + Vector3(0, 7.2, 0) + rb.z * 0.03, Vector3(bw, 0.22, 0.02), rb)
 			stats["banners"] = stats.get("banners", 0) + 1
 		for zs in [-44.5, 44.5]:
-			for px in [lx - 6.5, lx + 6.5]:
-				_add("bridge", Vector3(px, 6.0, zs), Vector3(1.8, 12.0, 1.8))
-				_add("ledge", Vector3(px, 0.4, zs), Vector3(2.2, 0.8, 2.2))
-			_add("bridge", Vector3(lx, 12.2, zs), Vector3(15.0, 2.6, 2.0))
-			_add("ledge", Vector3(lx, 10.8, zs), Vector3(15.4, 0.3, 2.3))
-			_add("roof", Vector3(lx, 13.6, zs), Vector3(15.6, 0.3, 2.4))
+			var rb: Basis = lane_basis(li, zs)
+			var c: Vector3 = Data.lane_pos(li, zs)
+			for sd in [-6.5, 6.5]:
+				var pp: Vector3 = c + rb.x * sd
+				_add("bridge", pp + Vector3(0, 6.0, 0), Vector3(1.8, 12.0, 1.8), rb)
+				_add("ledge", pp + Vector3(0, 0.4, 0), Vector3(2.2, 0.8, 2.2), rb)
+			_add("bridge", c + Vector3(0, 12.2, 0), Vector3(15.0, 2.6, 2.0), rb)
+			_add("ledge", c + Vector3(0, 10.8, 0), Vector3(15.4, 0.3, 2.3), rb)
+			_add("roof", c + Vector3(0, 13.6, 0), Vector3(15.6, 0.3, 2.4), rb)
 			stats["arches"] = stats.get("arches", 0) + 1
 
 # ---------------- lamps, cables, ground ----------------
 # Wall lamps every 14 m on both sides of each lane (outer side on the house fronts, inner side on iron posts), lanterns
 # glow; only `max_lights` of them carry an OmniLight (no shadows, range 7 m) and those skip the detail layer.
-func street(parent: Node3D, lanes: Array, half_w: float, max_lights := 12) -> void:
+func street(parent: Node3D, half_w: float, max_lights := 12) -> void:
+	# round 10 MAIN 1 items 5 + 7: everything follows the bowed lane; lamps on iron posts both sides, lanterns and
+	# their lights tinted the lane's colour (Data.LANE_COLORS), a 0.5 m emissive centre stripe in that colour
 	var lamp_i := 0
-	for li in lanes.size():
-		var lx: float = lanes[li]
-		var out_dir := signf(lx)                       # outer side (house fronts at x = +-23)
-		for side in [out_dir, -out_dir]:
+	for li in 3:
+		var lane_c: Color = Data.LANE_COLORS[li]
+		for side in [-1.0, 1.0]:
 			var z := -49.0
 			var j := 0
 			while z <= 49.5:
-				var outer: bool = side == out_dir
-				var base_x: float = 23.0 * out_dir if outer else lx + float(side) * (half_w + 1.4)
-				var toward: float = -float(side)       # the arm points into the lane
-				var mount := Vector3(base_x, 0, z)
-				if not outer:
-					_add("iron", mount + Vector3(0, 2.1, 0), Vector3(0.14, 4.2, 0.14))
-				var arm_y := 4.2 if outer else 4.1
-				_add("iron", mount + Vector3(toward * 0.4, arm_y, 0), Vector3(0.8, 0.07, 0.07))
-				var lamp_pos := mount + Vector3(toward * 0.75, arm_y - 0.32, 0)
-				_add("iron", lamp_pos + Vector3(0, 0.22, 0), Vector3(0.32, 0.06, 0.32))
-				_add("lantern", lamp_pos, Vector3(0.24, 0.36, 0.24))
-				var want_light := (j % 2 == 0) if outer else (j == 2 or j == 5)
+				var rb: Basis = lane_basis(li, z)
+				var nrm: Vector3 = rb.x
+				var mount: Vector3 = Data.lane_pos(li, z) + nrm * side * (half_w + 1.4)
+				var toward: Vector3 = -nrm * side
+				_add("iron", mount + Vector3(0, 2.1, 0), Vector3(0.14, 4.2, 0.14), rb)
+				var arm_y := 4.1
+				_add("iron", mount + toward * 0.4 + Vector3(0, arm_y, 0), Vector3(0.8, 0.07, 0.07), rb)
+				var lamp_pos: Vector3 = mount + toward * 0.75 + Vector3(0, arm_y - 0.32, 0)
+				_add("iron", lamp_pos + Vector3(0, 0.22, 0), Vector3(0.32, 0.06, 0.32), rb)
+				_add("lantern_%d" % li, lamp_pos, Vector3(0.24, 0.36, 0.24), rb)
+				var want_light := (j % 2 == 0) if side > 0.0 else (j == 2 or j == 5)
 				if want_light and lights < max_lights:
 					var ol := OmniLight3D.new()
-					ol.light_color = C_LANTERN
+					ol.light_color = lane_c.lerp(C_LANTERN, 0.35)
 					ol.omni_range = 8.5
-					ol.light_energy = 1.3                  # round 5 MAIN 3a: evening, the lamps matter (was 7 m, 0.8)
+					ol.light_energy = 1.3
 					ol.shadow_enabled = false
-					ol.light_cull_mask = 1                 # walls + ground only, never the map-wide detail MultiMeshes
-					ol.position = lamp_pos + Vector3(toward * 0.1, -0.1, 0)
+					ol.light_cull_mask = 1
+					ol.position = lamp_pos + toward * 0.1 + Vector3(0, -0.1, 0)
 					ol.name = "Lamp"
 					parent.add_child(ol)
 					lights += 1
@@ -504,34 +592,56 @@ func street(parent: Node3D, lanes: Array, half_w: float, max_lights := 12) -> vo
 				lamp_i += 1
 				z += 14.0
 				j += 1
-		# two overhead cables 6 m up, sagging between anchors every 16 m; a pennant every 8 m in the half's colour
-		for cx in [lx - 1.6, lx + 1.6]:
+		# two overhead cables 6 m up, 1.6 m either side of the centre line, sagging between anchors every 16 m of z;
+		# a pennant every 8 m in the half's colour
+		for off in [-1.6, 1.6]:
 			var z0 := -56.0
 			while z0 < 56.0:
 				var z1: float = minf(z0 + 16.0, 56.0)
 				var segs := 4
-				for s in segs:
-					var za: float = lerpf(z0, z1, float(s) / segs)
-					var zb: float = lerpf(z0, z1, float(s + 1) / segs)
-					var ya := 6.0 - 0.45 * sin(PI * float(s) / segs)
-					var yb := 6.0 - 0.45 * sin(PI * float(s + 1) / segs)
-					_strut("cable", Vector3(cx, ya, za), Vector3(cx, yb, zb), 0.04)
+				for sg in segs:
+					var za: float = lerpf(z0, z1, float(sg) / segs)
+					var zb: float = lerpf(z0, z1, float(sg + 1) / segs)
+					var ya := 6.0 - 0.45 * sin(PI * float(sg) / segs)
+					var yb := 6.0 - 0.45 * sin(PI * float(sg + 1) / segs)
+					_strut("cable", lane_side(li, za, off) + Vector3(0, ya, 0), lane_side(li, zb, off) + Vector3(0, yb, 0), 0.04)
 				z0 = z1
 			var zp := -52.0
 			while zp <= 52.0:
 				if absf(zp) > 1.0:
 					var yy := 6.0 - 0.45 * sin(PI * fposmod(zp + 56.0, 16.0) / 16.0)
-					# PrismMesh points up: flip it so the pennant hangs down from the cable
-					_add("pen_b" if zp > 0.0 else "pen_r", Vector3(cx, yy - 0.27, zp), Vector3(1, -1, 1), Basis(Vector3.UP, PI * 0.5))
+					var pb: Basis = lane_basis(li, zp) * Basis(Vector3.UP, PI * 0.5)
+					_add("pen_b" if zp > 0.0 else "pen_r", lane_side(li, zp, off) + Vector3(0, yy - 0.27, 0), Vector3(1, -1, 1), pb)
 					stats["pennants"] = stats.get("pennants", 0) + 1
 				zp += 8.0
-		# ground: darker centre strip + worn lane marks every 12 m in the half's team colour at 25 % saturation
-		_add("strip", Vector3(lx, 0.035, 0), Vector3(2.6, 0.01, 108.0))
+		# ground: the lane's colour stripe (0.5 m, emissive) on a darker 2.6 m centre strip, worn marks every 12 m
+		for pc in lane_pieces(li, -54.0, 54.0):
+			var pbas := Basis(Vector3.UP, float(pc[2]))
+			_add("strip", (pc[0] as Vector3) + Vector3(0, 0.035, 0), Vector3(2.6, 0.01, float(pc[1]) + 0.6), pbas)
+			_add("stripe_%d" % li, (pc[0] as Vector3) + Vector3(0, 0.045, 0), Vector3(0.5, 0.01, float(pc[1]) + 0.3), pbas)
+			stats["stripes"] = stats.get("stripes", 0) + 1
 		var zm := -48.0
 		while zm <= 48.0:
 			if absf(zm) > 2.0:
-				_add("mark_b" if zm > 0.0 else "mark_r", Vector3(lx, 0.042, zm), Vector3(0.3, 0.01, 2.0))
+				_add("mark_b" if zm > 0.0 else "mark_r", lane_side(li, zm, 1.2) + Vector3(0, 0.042, 0), Vector3(0.3, 0.01, 2.0), lane_basis(li, zm))
 			zm += 12.0
+
+# the road slabs of the bowed lanes (round 10 MAIN 1 item 5): one cobbled piece per straight lane segment, a little
+# longer than the segment so the joints close; alternate pieces 4 mm apart in height (no z-fighting)
+func road(parent: Node3D, half_w: float, road_mat: Material) -> void:
+	for li in 3:
+		var k := 0
+		for pc in lane_pieces(li, -(Data.GATE_Z + 4.0), Data.GATE_Z + 4.0):
+			var m := MeshInstance3D.new()
+			var bm := BoxMesh.new(); bm.size = Vector3(half_w * 2.0 + 1.0, 0.04, float(pc[1]) + 1.6)
+			m.mesh = bm
+			m.material_override = road_mat
+			m.position = (pc[0] as Vector3) + Vector3(0, 0.01 + 0.004 * float(k % 2), 0)
+			m.rotation.y = float(pc[2])
+			m.name = "Road"
+			parent.add_child(m)
+			stats["road_pieces"] = stats.get("road_pieces", 0) + 1
+			k += 1
 
 func _strut(part: String, a: Vector3, b: Vector3, thick: float) -> void:
 	var up := (b - a)
@@ -610,7 +720,7 @@ func finish(parent: Node3D) -> void:
 		mi.material_override = _part_mat[part]
 		mi.layers = DETAIL_LAYER
 		mi.name = "MM_" + part
-		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF if part in ["glass", "lit_up", "lit_shop", "cable", "pen_b", "pen_r", "walk", "strip", "mark_b", "mark_r", "door", "board", "blade_a", "blade_r", "blade_g", "blade_y", "banner_o", "banner_w", "shop_low", "silhouette"] else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF if part in ["glass", "lit_up", "lit_shop", "cable", "pen_b", "pen_r", "walk", "strip", "mark_b", "mark_r", "stripe_0", "stripe_1", "stripe_2", "door", "board", "blade_a", "blade_r", "blade_g", "blade_y", "banner_o", "banner_w", "shop_low", "silhouette"] else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 		parent.add_child(mi)
 		stats["mm_" + part] = xs.size()
 		mm_count += 1

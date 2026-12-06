@@ -214,32 +214,40 @@ func _build_world() -> void:
 	world.name = "World"
 	add_child(world)
 	world.setup(safe_gfx)
-	# ground (paved plaza) + two cobbled lanes + base plazas
-	# round 8 MAIN 1 item 2: the ground covers the 3-lane map (124 x 156 m walkable, +8 m under the edge houses)
+	# ground (paved plaza) + three cobbled lanes + base plazas
+	# round 8 MAIN 1 item 2: the ground covers the 3-lane map (+8 m under the edge houses)
 	_slab(Vector3(0, -1, 0), Vector3(Data.MAP_HALF_X * 2 + 16, 2, Data.MAP_HALF_Z * 2 + 16), _mat("cobblestone_floor_08", Color8(0x9A, 0x96, 0x8F), 0.12), true)
-	for lx in Data.LANES:
-		_slab(Vector3(lx, 0.01, 0), Vector3(Data.LANE_HALF_WIDTH * 2 + 1, 0.04, Data.GATE_Z * 2 + 8), _mat("cobblestone_05", World.C_COBBLE, 0.3), false)
+	# round 10 MAIN 1 item 5 (William msg 38769): the roads follow the bowed lanes (one piece per straight segment)
+	world.road(self, Data.LANE_HALF_WIDTH, _mat("cobblestone_05", World.C_COBBLE, 0.3))
+	var base_half_x: float = Data._outer_x(Data.GATE_Z) + Data.LANE_OUTER_WALL     # 26 m: the base between the walls
 	for t in [Data.BLUE, Data.RED]:
 		var bz := Data.base_z(t)
 		# base plaza: spans all three lane ends, from the gate line to behind the spawn
-		_slab(Vector3(0, 0.02, bz + Data.team_sign(t) * 5.0), Vector3(Data.LANES[2] * 2 + 12, 0.06, 28), _mat("cobblestone_05", World.C_COBBLE, 0.3), false)
+		_slab(Vector3(0, 0.02, bz + Data.team_sign(t) * 5.0), Vector3(base_half_x * 2.0, 0.06, 28), _mat("cobblestone_05", World.C_COBBLE, 0.3), false)
 		_platform(Vector3(0, 0, Data.KEYSTONE_Z * (1 if t == Data.BLUE else -1)), Data.team_color(t))
-	# outer walls (blocks) and inner blocks between lanes (jungle streets). Heights come from world.rng (fixed seed,
-	# round 3's draw order), so every match has the map round 3's demo had.
-	var ox: float = Data.LANES[2] + 12.0     # outer rows: 12 m outside the side lanes (as round 7's 27 m beside x 15)
-	for z in range(-48, 50, 12):
-		world.building(self, Vector3(-ox, 0, z), world.next_height_to(7, 15, 13, 19))   # round 5 MAIN 3b: 4-6 floors
-		world.building(self, Vector3(ox, 0, z), world.next_height_to(7, 15, 13, 19))
+	# round 10 MAIN 1 item 5: the outer house rows follow the lozenge: inner face LANE_OUTER_WALL (8 m) outside the outer
+	# lane centre, turned by the segment's angle, 8 m deep (centre 12 m out), one every ~10 m along the wall. Heights still
+	# come from world.rng (fixed seed), so every match has the same map.
+	for sx in [-1.0, 1.0]:
+		var zz := -46.0
+		while zz <= 46.5:
+			var wp: Vector3 = World.wall_point(sx, zz, Data.LANE_OUTER_WALL + 4.0)
+			var yaw: float = World.lane_basis(0 if sx < 0.0 else 2, zz).get_euler().y
+			var fl: float = 10.6 if absf(absf(zz) - 38.0) > 4.0 else 12.0
+			world.building(self, wp, world.next_height_to(7, 15, 13, 19), Vector3(8, 0, fl), yaw, true)   # round 5 MAIN 3b: 4-6 floors
+			# step ~10 m along the wall: dz = 10 * cos(angle)
+			var tz: Vector3 = Data.lane_tangent(0 if sx < 0.0 else 2, zz)
+			zz += maxf(10.0 * absf(tz.z), 6.0)
 	# map edge: a row of houses behind each base + invisible walls (eval 1: the shipping view at t=40 showed an empty
 	# plain past the base, and the autopilot could walk off the map)
 	var hz: float = Data.MAP_HALF_Z + 4.5
 	for x in range(-60, 64, 12):
 		world.building(self, Vector3(x, 0, hz), world.next_height_to(9, 16, 14, 20), Vector3(11, 0, 8))   # 3b: tall fronts close each lane
 		world.building(self, Vector3(x, 0, -hz), world.next_height_to(9, 16, 14, 20), Vector3(11, 0, 8))
-	# round 8: the gap between the outer rows and the base corners is closed by side houses
-	for z in [-66, -56, 56, 66]:
-		world.building(self, Vector3(-ox, 0, z), world.next_height_to(7, 15, 13, 19), Vector3(8, 0, 9))
-		world.building(self, Vector3(ox, 0, z), world.next_height_to(7, 15, 13, 19), Vector3(8, 0, 9))
+	# the base sides (|z| 47..78): houses on the straight wall line x = +-(26 + 4)
+	for z in [-73, -63, -53, 53, 63, 73]:
+		for sx in [-1.0, 1.0]:
+			world.building(self, Vector3(sx * (base_half_x + 4.0), 0, z), world.next_height_to(7, 15, 13, 19), Vector3(8, 0, 10.4), 0.0, true)
 	var ex: float = Data.MAP_HALF_X; var ez: float = Data.MAP_HALF_Z
 	for edge in [[Vector3(0, 8, ez), Vector3(ex * 2 + 6, 16, 1)], [Vector3(0, 8, -ez), Vector3(ex * 2 + 6, 16, 1)], [Vector3(ex, 8, 0), Vector3(1, 16, ez * 2 + 4)], [Vector3(-ex, 8, 0), Vector3(1, 16, ez * 2 + 4)]]:
 		var eb := StaticBody3D.new()
@@ -250,29 +258,31 @@ func _build_world() -> void:
 		eb.add_child(ecs)
 		eb.position = edge[0]
 		add_child(eb)
-	# round 8: the two jungle strips (x = -15 / +15) each get round 7's mid-block buildings
-	# round 9 MAIN 3: the strip houses stand at the strip's edges (x = centre -+ 6.5, 4 m deep) so the dens in the middle
-	# get >= 4 m free; the cross houses are 3 m deep at |z| 18.5. Same count and draw order (same heights as round 8).
+	_lozenge_walls()
+	# round 8: the two jungle strips each get round 7's mid-block buildings; round 10 MAIN 1 item 6: the strip moves
+	# with the lanes (x' = x * lane_x(2, z) / 30, per house corner the road is tested: a house that would touch a road
+	# is made shallower, then dropped)
 	for jx in Data.JUNGLE_X:
 		for z in [-38, -26, 26, 38]:
-			world.building(self, Vector3(jx - Data.STRIP_HOUSE_DX, 0, z), world.next_height_to(6, 11, 13, 17), Vector3(4, 0, 8))   # 3b
-			world.building(self, Vector3(jx + Data.STRIP_HOUSE_DX, 0, z), world.next_height_to(6, 11, 13, 17), Vector3(4, 0, 8))
+			for dxs in [-Data.STRIP_HOUSE_DX, Data.STRIP_HOUSE_DX]:
+				_strip_house(Vector3(Data.shear_x(jx + dxs, z), 0, z), world.next_height_to(6, 11, 13, 17), Vector3(4, 0, 8))   # 3b
 		for z in [-18.5, 18.5]:
-			world.building(self, Vector3(jx, 0, z), world.next_height_to(5, 8, 12, 15), Vector3(10, 0, 3))
+			_strip_house(Vector3(Data.shear_x(jx, z), 0, z), world.next_height_to(5, 8, 12, 15), Vector3(10, 0, 3))
 	if demo:
 		# round 3 drew these from the global RNG; keep the global sequence where it was (VFX + camera shake draw from it)
 		seed(20261205)
 		for i in world.draws: randi()
 	world.dress_buildings(world)
-	world.street(world, Data.LANES, Data.LANE_HALF_WIDTH)
-	world.blade_signs(world, Data.LANES, Data.LANE_HALF_WIDTH)   # round 6 MAIN 2 item 2
-	world.close_sky(world, Data.LANES, Data.LANE_HALF_WIDTH)     # round 6 MAIN 2 item 3
-	# cover in lanes: same 2.2 x 1.4 x 2.2 m collision boxes, dressed as crates / barrels / carts
+	world.street(world, Data.LANE_HALF_WIDTH)
+	world.blade_signs(world, Data.LANE_HALF_WIDTH)   # round 6 MAIN 2 item 2
+	world.close_sky(world, Data.LANE_HALF_WIDTH)     # round 6 MAIN 2 item 3
+	# cover in lanes: same 2.2 x 1.4 x 2.2 m collision boxes, dressed as crates / barrels / carts; round 10: 3.2 m across
+	# the bowed lane (perpendicular to it)
 	var ci := 0
-	for lx in Data.LANES:
+	for l in 3:
 		var side := 1
 		for z in [-30, -14, -4, 4, 14, 30]:
-			_cover(Vector3(lx + 3.2 * side, 0, z), ci)
+			_cover(World.lane_side(l, z, 3.2 * side), ci)
 			side = -side
 			ci += 1
 	# jungle camps: paved rounds with a low kerb
@@ -283,16 +293,26 @@ func _build_world() -> void:
 	# objectives: per team per lane Bulwark + Colossus + a Gatewarden pair; two Wardstones and the Keystone per base
 	for t in [Data.BLUE, Data.RED]:
 		var sgn := 1.0 if t == Data.BLUE else -1.0
-		for l in Data.LANES.size():
-			var lx: float = Data.LANES[l]
-			towers["%d:Bulwark:%d" % [t, l]] = _make_tower(t, "Bulwark", l, Vector3(lx + 4.5, 0, Data.BULWARK_Z * sgn))
-			towers["%d:Colossus:%d" % [t, l]] = _make_tower(t, "Colossus", l, Vector3(lx - 4.5, 0, Data.COLOSSUS_Z * sgn))
+		for l in Data.LANE_NAMES.size():
+			# round 10 MAIN 1 item 2: shear, not rotate: the objective keeps its x offset from the (now bowed) lane centre
+			towers["%d:Bulwark:%d" % [t, l]] = _make_tower(t, "Bulwark", l, Vector3(Data.lane_x(l, Data.BULWARK_Z * sgn) + Data.BULWARK_DX, 0, Data.BULWARK_Z * sgn))
+			towers["%d:Colossus:%d" % [t, l]] = _make_tower(t, "Colossus", l, Vector3(Data.lane_x(l, Data.COLOSSUS_Z * sgn) + Data.COLOSSUS_DX, 0, Data.COLOSSUS_Z * sgn))
 			var gp: Array = Data.GATEWARDEN_POS(t, l)
 			for i in 2:
 				towers["%d:Gatewarden:%d:%d" % [t, l, i]] = _make_tower(t, "Gatewarden", l, gp[i], i)
 		var wp: Array = Data.WARDSTONE_POS(t)
 		for i in 2:
 			towers["%d:Wardstone:%d" % [t, i]] = _make_tower(t, "Wardstone", -1, wp[i], i)
+			# round 10 MAIN 3 item 1 (brief visual/base.md, choice: fill lights): a warm fill light over each Wardstone
+			# (#FFD9A0, energy 2.0, range 30 m, no shadow) so the base view's mean luma reaches 80
+			var fl := OmniLight3D.new()
+			fl.name = "BaseFill_%d_%d" % [t, i]
+			fl.light_color = Color("#FFD9A0")
+			fl.light_energy = 2.0
+			fl.omni_range = 30.0
+			fl.shadow_enabled = false
+			add_child(fl)
+			fl.global_position = wp[i] + Vector3(0, 7.0, 0)
 		keystones[t] = _make_tower(t, "Keystone", -1, Vector3(0, 0, Data.KEYSTONE_Z * sgn))
 
 	# heroes
@@ -370,7 +390,7 @@ func _make_bot(t: int, lane: int, hid: String) -> BotHero:
 # round 8 MAIN 1 item 5: three spawn points 6 m apart behind the Keystone (the spawn ward covers all three)
 func spawn_point(t: int, lane: int) -> Vector3:
 	var sgn := 1.0 if t == Data.BLUE else -1.0
-	return Vector3((float(lane) - float(Data.LANES.size() - 1) * 0.5) * 6.0, 0, Data.SPAWN_Z * sgn)
+	return Vector3((float(lane) - float(Data.LANE_NAMES.size() - 1) * 0.5) * 6.0, 0, Data.SPAWN_Z * sgn)
 
 # round 7 MAIN 1a (MUST 1, QA 6 bug 1: an idle player died 13 times at its own spawn point with both own Colossi up).
 # Spawn zone = within SPAWN_ZONE_R of either spawn point of a team. [design, deviation from spec 7's 15 m: on this map
@@ -385,14 +405,14 @@ const SPAWN_WARD_TICK := 0.25
 const SPAWN_SAFE := 3.0          # round 7 MAIN 1a item 3: respawn protection, ended early by the hero's own shot / cast
 const SPAWNKILL_R := 15.0        # the [spawnkill] metric keeps spec 7's 15 m
 func in_spawn_zone(t: int, pos: Vector3) -> bool:
-	for l in Data.LANES.size():
+	for l in Data.LANE_NAMES.size():
 		var sp := spawn_point(t, l)
 		if Vector2(pos.x - sp.x, pos.z - sp.z).length() < SPAWN_ZONE_R: return true
 	return false
 
 # `pos` pushed out of team t's spawn zones (to the edge + margin), unchanged when outside
 func spawn_zone_clamp(t: int, pos: Vector3, margin := 0.6) -> Vector3:
-	for l in Data.LANES.size():
+	for l in Data.LANE_NAMES.size():
 		var sp := spawn_point(t, l)
 		var d := Vector2(pos.x - sp.x, pos.z - sp.z)
 		if d.length() < SPAWN_ZONE_R + margin:
@@ -456,6 +476,39 @@ func _cover(pos: Vector3, i := 0) -> void:
 	sb.add_to_group("cover")
 	add_child(sb)
 	world.cover_prop(pos, i)
+
+# round 10 MAIN 1 item 5: invisible walls along the lozenge (inner face LANE_OUTER_WALL outside the outer lane centre,
+# then the straight base sides), one thin box per straight piece, 2 m longer at each end so no corner opens a gap
+var wall_pieces := 0
+func _lozenge_walls() -> void:
+	for sx in [-1.0, 1.0]:
+		var pts: Array = []
+		for p in Data.lane_polyline(0 if sx < 0.0 else 2):
+			pts.append(World.wall_point(sx, p.y, Data.LANE_OUTER_WALL + 0.5))
+		pts[0] = Vector3(pts[0].x, 0, -Data.MAP_HALF_Z - 1.0)
+		pts[pts.size() - 1] = Vector3(pts[pts.size() - 1].x, 0, Data.MAP_HALF_Z + 1.0)
+		for i in range(pts.size() - 1):
+			var a: Vector3 = pts[i]; var b: Vector3 = pts[i + 1]
+			var eb := StaticBody3D.new()
+			eb.collision_layer = 1
+			var ecs := CollisionShape3D.new()
+			var ebs := BoxShape3D.new(); ebs.size = Vector3(1.0, 16.0, a.distance_to(b) + 4.0)
+			ecs.shape = ebs
+			eb.add_child(ecs)
+			eb.position = (a + b) * 0.5 + Vector3(0, 8, 0)
+			eb.rotation.y = atan2(b.x - a.x, b.z - a.z)
+			eb.name = "LozengeWall"
+			eb.add_to_group("lozenge_wall")
+			add_child(eb)
+			wall_pieces += 1
+
+var strip_houses_skipped := 0
+func _strip_house(pos: Vector3, hgt: float, fp: Vector3) -> void:
+	for f in [fp, Vector3(fp.x, 0, fp.z * 0.6), Vector3(fp.x * 0.6, 0, fp.z * 0.6)]:
+		if World.road_clear(pos, f, 0.0, 0.8):
+			world.building(self, pos, hgt, f)
+			return
+	strip_houses_skipped += 1
 
 func _make_tower(team: int, kind: String, lane: int, pos: Vector3, idx := 0) -> Tower:
 	var t := Tower.new()
@@ -538,11 +591,7 @@ func all_heroes() -> Array:
 	return out
 
 func player_lane() -> int:
-	var best := 0; var bd := 1e9
-	for l in Data.LANES.size():
-		var d := absf(player.global_position.x - float(Data.LANES[l]))
-		if d < bd: bd = d; best = l
-	return best
+	return Data.lane_of(player.global_position)   # round 10: bowed lanes
 
 func _alive_tower(key: String):
 	var t = towers.get(key)
@@ -554,7 +603,7 @@ func front_objective(team: int, lane: int):
 	for k in ["Bulwark", "Colossus"]:
 		var t = _alive_tower("%d:%s:%d" % [team, k, lane])
 		if t: return t
-	var lx: float = Data.LANES[lane]
+	var lx: float = Data.lane_x(lane, Data.GATE_Z)
 	var best = null; var bd := 1e9
 	for i in 2:
 		var g = _alive_tower("%d:Gatewarden:%d:%d" % [team, lane, i])
@@ -578,14 +627,14 @@ func hero_where(h) -> String:
 	if absf(p.z) > Data.GATE_Z:
 		return "own-base" if signf(p.z) == own else "enemy-base"
 	var best := -1; var bd := 1e9
-	for l in Data.LANES.size():
-		var d := absf(p.x - Data.LANES[l])
+	for l in Data.LANE_NAMES.size():
+		var d := absf(Data.lane_offset(l, p))
 		if d < bd: bd = d; best = l
-	return Data.LANE_NAMES[best] if bd <= Data.LANE_HALF_WIDTH + 3.0 else "jungle"
+	return Data.LANE_NAMES[best] if bd <= Data.lane_half_x(best, p.z, Data.LANE_HALF_WIDTH) + 3.0 else "jungle"
 func push_line(tm: int) -> String:
 	var en := 1 - tm
 	var open: Array = []
-	for l in Data.LANES.size():
+	for l in Data.LANE_NAMES.size():
 		if lane_gate_open(en, l): open.append(Data.LANE_NAMES[l])
 	var ws: Array = []
 	for i in 2:
@@ -614,7 +663,7 @@ func gate_locked(team: int, lane: int) -> bool:
 
 # Wardstones are locked until both Gatewardens of at least one lane are down
 func wardstone_locked(team: int) -> bool:
-	for l in Data.LANES.size():
+	for l in Data.LANE_NAMES.size():
 		if lane_gate_open(team, l): return false
 	return true
 
@@ -671,7 +720,7 @@ func _main_tick(delta: float) -> void:
 	wave_t -= delta
 	if wave_t <= 0.0:
 		wave_t = wave_interval
-		for l in Data.LANES.size():
+		for l in Data.LANE_NAMES.size():
 			_spawn_wave(Data.BLUE, l)
 			_spawn_wave(Data.RED, l)
 	trickle_t += delta
@@ -689,12 +738,84 @@ func _main_tick(delta: float) -> void:
 	if match_time >= _push_next:
 		_push_next += 60.0
 		for tm in [Data.BLUE, Data.RED]: print(push_line(tm))
+	_lane_tick(delta)
 	if not player.alive:
 		player.respawn_timer -= delta
 		if player.respawn_timer <= 0.0:
 			player.respawn(spawn_point(Data.BLUE, 0))
 			player.spawn_safe_t = SPAWN_SAFE
 			_toast("Back in the fight.")
+
+# round 10 MAIN 2 item 1: lane-follow evidence on the bowed lanes. Every 0.5 s: the largest |lane offset| of a live grunt
+# outside the bases ([lane] max_off every 60 s, then reset) and the first time two enemy waves meet in each lane.
+var _lane_t := 0.0
+var _lane_next := 60.0
+var _lane_max_off := 0.0
+var _lane_met := [false, false, false]
+func _lane_tick(delta: float) -> void:
+	_lane_t -= delta
+	if _lane_t > 0.0: return
+	_lane_t = 0.5
+	var by_lane := [[[], []], [[], []], [[], []]]
+	var n := 0
+	for c in get_tree().get_nodes_in_group("creep"):
+		if not is_instance_valid(c) or c.get("alive") == false: continue
+		var l: int = int(c.lane)
+		if l < 0 or l > 2 or absf(c.global_position.z) > Data.GATE_Z - 3.0: continue
+		n += 1
+		_lane_max_off = maxf(_lane_max_off, absf(Data.lane_offset(l, c.global_position)))
+		by_lane[l][int(c.team)].append(c.global_position)
+	for l in 3:
+		if _lane_met[l]: continue
+		for pb in by_lane[l][0]:
+			for pr in by_lane[l][1]:
+				if not _lane_met[l] and (pb as Vector3).distance_to(pr) < 9.0:
+					_lane_met[l] = true
+					print("[lane] first_meet lane=%s z=%.1f t=%.1f" % [Data.LANE_NAMES[l], ((pb as Vector3).z + (pr as Vector3).z) * 0.5, match_time])
+	if match_time >= _lane_next:
+		_lane_next += 60.0
+		print("[lane] max_off=%.2f grunts=%d t=%.0f" % [_lane_max_off, n, match_time])
+		_lane_max_off = 0.0
+
+# round 10 MAIN 1 item 7: lane-shape selftest group (bowed lanes, objective offsets, jungle clearances)
+func _selftest_lanes(R: Array) -> void:
+	var sym := true
+	var mid := true
+	for z in [-47.0, -25.0, 0.0, 12.0, 38.0]:
+		sym = sym and is_equal_approx(Data.lane_x(0, z), -Data.lane_x(2, z))
+		mid = mid and Data.lane_x(1, z) == 0.0
+	_check("lane shape: outer lane x %.1f at z 0 (40), %.1f / %.1f at z +-47 (18)" % [Data.lane_x(2, 0.0), Data.lane_x(2, 47.0), Data.lane_x(2, -47.0)], is_equal_approx(Data.lane_x(2, 0.0), 40.0) and is_equal_approx(Data.lane_x(2, 47.0), 18.0) and is_equal_approx(Data.lane_x(2, -47.0), 18.0), R)
+	_check("lane shape: outer lane x %.1f at z 25 (35), %.1f at z -38 (27), %.1f at z 70 (18)" % [Data.lane_x(2, 25.0), Data.lane_x(2, -38.0), Data.lane_x(2, 70.0)], is_equal_approx(Data.lane_x(2, 25.0), 35.0) and is_equal_approx(Data.lane_x(2, -38.0), 27.0) and is_equal_approx(Data.lane_x(2, 70.0), 18.0), R)
+	_check("lane shape: Orchard mirrors Harbor and Midway stays on x 0 at 5 depths", sym and mid, R)
+	var bad := []
+	var ng := 0
+	for k in towers:
+		var tw = towers[k]
+		if not is_instance_valid(tw): continue
+		var off := Data.lane_offset(tw.lane, tw.global_position)
+		if tw.kind == "Bulwark" and absf(off - Data.BULWARK_DX) > 0.1: bad.append("%s %.2f" % [k, off])
+		elif tw.kind == "Colossus" and absf(off - Data.COLOSSUS_DX) > 0.1: bad.append("%s %.2f" % [k, off])
+	for t in 2:
+		for l in 3:
+			for gp in Data.GATEWARDEN_POS(t, l):     # all 12 sites (the selftest has already destroyed some towers)
+				ng += 1
+				var goff := Data.lane_offset(l, gp)
+				if absf(absf(goff) - Data.GATE_DX) > 0.1: bad.append("gate %d:%d %.2f" % [t, l, goff])
+	_check("lane shape: Bulwarks %+.1f m, Colossi %+.1f m, %d Gatewarden sites %.1f m off the bowed lane centre (+-0.1)%s" % [Data.BULWARK_DX, Data.COLOSSUS_DX, ng, Data.GATE_DX, "" if bad.is_empty() else ": " + ", ".join(bad)], bad.is_empty() and ng == 12, R)
+	var dmin := INF
+	for d in Data.DENS:
+		for l in 3: dmin = minf(dmin, World.lane_dist(l, d.pos))
+	_check("lane shape: every den >= 9.0 m from every lane centre line (closest %.1f m, %d dens)" % [dmin, Data.DENS.size()], dmin >= 9.0, R)
+	var wmin := INF
+	for k in towers:
+		var tw = towers[k]
+		if is_instance_valid(tw) and tw.kind == "Wardstone":
+			for l in 3: wmin = minf(wmin, World.lane_dist(l, tw.global_position))
+	_check("lane shape: Wardstones >= 7.0 m from every lane centre line (closest %.1f m)" % wmin, wmin >= 7.0 and wmin < INF, R)
+	var nw := get_tree().get_nodes_in_group("lozenge_wall").size()
+	_check("lane shape: lozenge outer walls built along both outer lanes (%d boxes), road pieces %d, lane stripes %d" % [nw, world.stats.get("road_pieces", 0), world.stats.get("stripes", 0)], nw >= 20 and world.stats.get("road_pieces", 0) >= 9 and world.stats.get("stripes", 0) >= 9, R)
+	var lo := Data.lane_of(Vector3(37.0, 0, 10.0)) == 2 and Data.lane_of(Vector3(-17.0, 0, 50.0)) == 0 and Data.lane_of(Vector3(3.0, 0, -20.0)) == 1
+	_check("lane shape: lane_of follows the bow (x 37 z 10 -> Orchard, x -17 z 50 -> Harbor, x 3 -> Midway)", lo, R)
 
 const BOTS_REPORT := [300.0, 600.0, 900.0]
 var _bots_i := 0
@@ -736,18 +857,20 @@ func lane_broken(team: int, lane: int) -> bool:
 	return w == null or not is_instance_valid(w) or not w.alive
 
 func _spawn_wave(team: int, lane: int) -> void:
-	var lx: float = Data.LANES[lane]
 	var from_z := Data.BLUE_BASE_Z - 4 if team == Data.BLUE else Data.RED_BASE_Z + 4
+	var lx: float = Data.lane_x(lane, from_z)       # round 10: the bowed lane's x at the spawn row
 	var dir := Vector3(0, 0, -1) if team == Data.BLUE else Vector3(0, 0, 1)
 	var ws := wave_scale() * lane_mult(team, lane) * float(ward_buff[team][lane])
 	for i in 3:
 		var c := Creep.new()
 		c.setup(team, false, dir, lx)
+		c.lane = lane
 		c.max_hp *= ws; c.hp = c.max_hp; c.atk_dmg *= ws
 		add_child(c)
 		c.global_position = Vector3(lx + Data.rng.randf_range(-2.0, 2.0), 0, from_z - dir.z * i * 1.6)
 	var r := Creep.new()
 	r.setup(team, true, dir, lx)
+	r.lane = lane
 	r.max_hp *= ws; r.hp = r.max_hp; r.atk_dmg *= ws
 	add_child(r)
 	r.global_position = Vector3(lx + Data.rng.randf_range(-1.5, 1.5), 0, from_z + dir.z * 2)
@@ -858,7 +981,7 @@ func _wardstone_down(tw: Tower, by_team: int) -> void:
 	if first:
 		lanes_now = [1, 0 if tw.global_position.x < 0.0 else 2]
 	else:
-		for l in Data.LANES.size():
+		for l in Data.LANE_NAMES.size():
 			if buffed[l] <= 1.0: lanes_now.append(l)
 	var names: Array = []
 	for l in lanes_now:
@@ -954,7 +1077,7 @@ func _on_player_died() -> void:
 	on_hero_killed(player, by)
 
 func _own_colossus_up(t: int) -> bool:
-	for l in Data.LANES.size():
+	for l in Data.LANE_NAMES.size():
 		var w = towers.get("%d:Colossus:%d" % [t, l])
 		if w != null and is_instance_valid(w) and w.alive: return true
 	return false
@@ -1179,7 +1302,7 @@ func _front_hit(sp: Vector3, fwd: Vector3, c: Vector3, half: Vector2) -> bool:
 func spawn_exit_blockers() -> Array:
 	var out: Array = []
 	for t in [Data.BLUE, Data.RED]:
-		for ln in Data.LANES.size():
+		for ln in Data.LANE_NAMES.size():
 			var sp := spawn_point(t, ln)
 			var fwd := Vector3(0, 0, -signf(sp.z))
 			for part in world._parts.keys():
@@ -1406,7 +1529,7 @@ func _demo_step(delta: float) -> void:
 	if not p.alive:
 		p.want_fire = false; p.want_move = Vector3.ZERO
 		return
-	var lx: float = Data.LANES[0]
+	var lx: float = Data.lane_x(0, 0.0)   # round 10: lanes bow; uses below go through Data.lane_*(0, z)
 	var eb = towers.get("%d:Bulwark:0" % Data.RED)
 	# round 4 MAIN 3: once the enemy left Bulwark has fallen (after the fixed views), the autopilot walks with its wave
 	# to the next objective and only fights grunts and heroes; the objectives are left to the wave and the bots, so the
@@ -1467,25 +1590,25 @@ func _demo_step(delta: float) -> void:
 	elif demo_t > 28.0:
 		var front := 99.0
 		for c in group_cached("creep"):
-			if is_instance_valid(c) and c.alive and c.team == Data.BLUE and absf(c.global_position.x - lx) < 7.0:
+			if is_instance_valid(c) and c.alive and c.team == Data.BLUE and absf(Data.lane_offset(0, c.global_position)) < 7.0:
 				front = minf(front, c.global_position.z)
 		push_z = maxf(push_z, (front + 3.5) if front < 98.0 else -3.0)
-	var dest := Vector3(lx, 0, push_z)
+	var dest := Data.lane_pos(0, push_z)
 	# round 6 MAIN 1a item 3: with both lane objectives down and the Keystone open, follow the wave to 16 m from the
 	# Keystone and shoot it (v1.5 held at z -28 and never finished a match)
 	if ks_open:
 		var kp: Vector3 = ks_open.global_position
-		var kdir := Vector3(lx - kp.x, 0, 16.0).normalized()
+		var kdir := Vector3(Data.lane_x(0, kp.z + 16.0) - kp.x, 0, 16.0).normalized()
 		var stand := kp + kdir * (7.0 if ks_open.phase == 2 else 16.0)   # round 8: phase 2 counts only from inside the ring
 		var wf := 99.0
 		for c in group_cached("creep"):
-			if is_instance_valid(c) and c.alive and c.team == Data.BLUE and c.global_position.z < -20.0 and absf(c.global_position.x - lx * 0.5) < 14.0:
+			if is_instance_valid(c) and c.alive and c.team == Data.BLUE and c.global_position.z < -20.0 and absf(c.global_position.x - Data.lane_x(0, c.global_position.z) * 0.5) < 14.0:
 				wf = minf(wf, c.global_position.z)
 		# no wave in front: hold in the lane just outside the beam (23.5 m) where the Keystone is in sight past the
 		# inner block at z -38 (from z -28 the block hid it: 533 hero damage in 4 minutes in run expB)
-		var hold_z: float = kp.z + signf(-kp.z) * sqrt(maxf(23.5 * 23.5 - (lx - kp.x) * (lx - kp.x), 1.0))
+		var hold_z: float = kp.z + signf(-kp.z) * sqrt(maxf(23.5 * 23.5 - (Data.lane_x(0, kp.z + 15.0) - kp.x) * (Data.lane_x(0, kp.z + 15.0) - kp.x), 1.0))
 		var dz: float = maxf(stand.z, wf + 9.0) if wf < 98.0 else hold_z
-		dest = Vector3(lx if dz > -36.0 else lerpf(lx, stand.x, clampf((-36.0 - dz) / maxf(-36.0 - stand.z, 0.1), 0.0, 1.0)), 0, dz)
+		dest = Vector3(Data.lane_x(0, dz) if dz > -36.0 else lerpf(Data.lane_x(0, dz), stand.x, clampf((-36.0 - dz) / maxf(-36.0 - stand.z, 0.1), 0.0, 1.0)), 0, dz)
 		var hero_close: bool = tgt != null and tgt.is_in_group("hero") and p.global_position.distance_to(tgt.global_position) < 15.0
 		hero_close = hero_close or (tgt != null and tgt.is_in_group("creep") and p.global_position.distance_to(tgt.global_position) < 12.0)   # clear grunts at arm's length first
 		if not hero_close and not orb and p.global_position.distance_to(kp) < p.gun_range and not ks_open._protected_from_hero():
@@ -1509,7 +1632,7 @@ func _demo_step(delta: float) -> void:
 	if _demo_retreat and (demo_t > _demo_retreat_until or p.hp > p.max_hp * (0.45 if late else 0.55)):   # follow mode: back to the wave once healed to 45 %
 		_demo_retreat = false
 	if _demo_retreat:
-		dest = Vector3(lx, 0, _demo_retreat_z)
+		dest = Data.lane_pos(0, _demo_retreat_z)
 	# round 5 MAIN 2 item 6 (QA 4: the demo hero ended with 27,678 unspent shards): from follow mode on (never before
 	# 60 s, so the fixed views do not change) it buys with its hero's bot build order
 	if late and demo_t > 60.0:
@@ -1586,7 +1709,7 @@ func _demo_step(delta: float) -> void:
 			if h.team == Data.RED: eh.append("(%.0f,%.0f,%s)" % [h.global_position.x, h.global_position.z, h.alive])
 		var rc := []
 		for c in group_cached("creep"):
-			if is_instance_valid(c) and c.alive and c.team == Data.RED and absf(c.global_position.x - lx) < 8: rc.append("%.0f" % c.global_position.z)
+			if is_instance_valid(c) and c.alive and c.team == Data.RED and absf(Data.lane_offset(0, c.global_position)) < 8: rc.append("%.0f" % c.global_position.z)
 		print("[demo] t=%.1f front_enemies_25m=%d enemy_heroes=%s red_grunts_lane_z=%s" % [demo_t, front_n, " ".join(eh), ",".join(rc)])
 		print("[demo] t=%.1f phase=%d shards=%d hp=%.0f/%.0f ap=%d lvl=%s kills=%d pos=(%.1f,%.1f) heroes_alive=%d creeps=%d enemyBulwarkL=%s" % [demo_t, demo_phase, p.shards, p.hp, p.max_hp, p.ap, str(p.ab_level), creep_kills, p.global_position.x, p.global_position.z, all_heroes().filter(func(x): return x.alive).size(), group_cached("creep").size(), ("%.0f/%.0f" % [ebl.hp, ebl.max_hp]) if is_instance_valid(ebl) and ebl.alive else "down"])
 		var rks = keystones.get(Data.RED)
@@ -1615,10 +1738,10 @@ var _follow_samples := {}     # whole second -> [hero z, alive, blue front z (99
 var _follow_sec := -1
 var _follow_wait := -1.0      # check time waiting for a later second with a grunt
 func _follow_sample() -> Array:
-	var lx: float = Data.LANES[0]
+	var lx: float = Data.lane_x(0, 0.0)   # round 10: lanes bow; uses below go through Data.lane_*(0, z)
 	var blue := 99.0; var red := -99.0
 	for c in group_cached("creep"):
-		if is_instance_valid(c) and c.alive and absf(c.global_position.x - lx) < 7.0:
+		if is_instance_valid(c) and c.alive and absf(Data.lane_offset(0, c.global_position)) < 7.0:
 			if c.team == Data.BLUE: blue = minf(blue, c.global_position.z)
 			elif c.team == Data.RED: red = maxf(red, c.global_position.z)
 	return [player.global_position.z, player.alive, blue, red]
@@ -1768,7 +1891,7 @@ func _demo_passive_step(delta: float) -> void:
 	if not p.alive:
 		p.want_fire = false; p.want_move = Vector3.ZERO
 		return
-	var lx: float = Data.LANES[0]
+	var lx: float = Data.lane_x(0, 0.0)   # round 10: lanes bow; uses below go through Data.lane_*(0, z)
 	var tgt = _nearest_enemy(true)
 	var orb = _nearest_orb()
 	var aim_pos := Vector3.ZERO
@@ -1811,7 +1934,7 @@ func _demo_passive_step(delta: float) -> void:
 			p.upgrade_ability(best)
 	if p.ammo == 0 and not p._reloading:
 		p.start_reload()
-	var mv := Vector3(lx, 0, 6.0) - p.global_position
+	var mv := Data.lane_pos(0, 6.0) - p.global_position
 	mv.y = 0
 	p.want_move = mv.normalized() if mv.length() > 0.6 else Vector3.ZERO
 
@@ -1828,7 +1951,7 @@ const DEMO_HOLD_MAX := 15.0
 func _demo_follow_z(lx: float) -> float:
 	var front := 99.0
 	for c in group_cached("creep"):
-		if is_instance_valid(c) and c.alive and c.team == Data.BLUE and absf(c.global_position.x - lx) < 7.0 + (16.0 if c.global_position.z < -Data.GATE_Z + 3.0 else 0.0):
+		if is_instance_valid(c) and c.alive and c.team == Data.BLUE and absf(Data.lane_offset(0, c.global_position)) < 7.0 + (16.0 if c.global_position.z < -Data.GATE_Z + 3.0 else 0.0):
 			front = minf(front, c.global_position.z)
 	# round 8: the lane's next enemy objective (Bulwark -> Colossus -> Gatewardens -> Wardstones); hold outside its reach
 	var hold := 20.0
@@ -2248,7 +2371,7 @@ func _selftest_spawn(R: Array) -> void:
 	p.global_position = sp + Vector3(0, 0, -10.0)
 	var t_out = b._find_target()
 	_check("bot ignores a hero inside its own spawn zone (in: target %s, scan %s; 2 m outside the zone: %s)" % [t_in.name if t_in else "-", scan_in.name if scan_in else "-", t_out.name if t_out else "-"], t_in != p and scan_in != p and t_out == p, R)
-	var rc := Creep.new(); rc.setup(Data.RED, false, Vector3(0, 0, 1), Data.LANES[0]); add_child(rc)
+	var rc := Creep.new(); rc.setup(Data.RED, false, Vector3(0, 0, 1), Data.lane_x(0, 0.0)); add_child(rc)
 	rc.global_position = sp + Vector3(0, 0, -3.0)
 	p.global_position = sp
 	var rc_t = rc._find_target()
@@ -2437,8 +2560,21 @@ func _selftest_phase2(R: Array, pr: Tower) -> void:
 	h0 = pr.hp
 	pr.hero_damage(100.0, Data.BLUE, player.global_position, false, pr.global_position + Vector3(0, 4, 0))
 	var s_two: float = h0 - pr.hp
+	# round 10 MAIN 2 item 4: the fray valve (KS_FRAY_AFTER s after the break: 2 defenders x0.25, 1 defender x0.75)
+	var mt_f := match_time
+	match_time = pr.phase2_at + Tower.KS_FRAY_AFTER + 1.0
+	h0 = pr.hp
+	pr.hero_damage(100.0, Data.BLUE, player.global_position, false, pr.global_position + Vector3(0, 4, 0))
+	var f_two: float = h0 - pr.hp
+	reds[1].global_position = Vector3(40, 0, 0)
+	h0 = pr.hp
+	pr.hero_damage(100.0, Data.BLUE, player.global_position, false, pr.global_position + Vector3(0, 4, 0))
+	var f_one: float = h0 - pr.hp
+	match_time = mt_f
 	reds[0].global_position = Vector3(40, 0, 0); reds[1].global_position = Vector3(40, 0, 0)
-	_check("phase 2 ring leak closed: ally in the ring + shooter at 18 m -> %.0f (with shooter pos) / %.0f (without)" % [leak_src, leak_nosrc], is_equal_approx(leak_src, 0.0) and is_equal_approx(leak_nosrc, 0.0), R)
+	_check("phase 2 ring frays %.0f s after the break: 2 defenders -> %.0f (x0.25), 1 defender -> %.0f (x0.75)" % [Tower.KS_FRAY_AFTER, f_two, f_one], is_equal_approx(f_two, hfull * 0.25) and is_equal_approx(f_one, hfull * 0.75), R)
+	# round 10 MAIN 2 item 1 (QA 9 S1): the fallback without a shooter position tests only "an attacker in the ring"
+	_check("phase 2 ring: shooter at 18 m with its position -> %.0f (blocked); a hit without a shooter position while an ally is in the ring -> %.0f (counts, round 10)" % [leak_src, leak_nosrc], is_equal_approx(leak_src, 0.0) and is_equal_approx(leak_nosrc, hfull), R)
 	_check("phase 2 hero shooter inside, 0 defenders -> %.0f (full %.0f)" % [s_full, hfull], is_equal_approx(s_full, hfull), R)
 	_check("phase 2 hero shooter inside, 1 defender -> %.0f (x0.5)" % s_one, is_equal_approx(s_one, hfull * 0.5), R)
 	_check("phase 2 hero shooter inside, 2 defenders -> %.0f (blocked)" % s_two, is_equal_approx(s_two, 0.0), R)
@@ -2845,7 +2981,7 @@ func _run_selftest() -> void:
 	var chain_ok := true
 	for t in [Data.BLUE, Data.RED]:
 		chain_ok = chain_ok and cnt.get("%d:Bulwark" % t, 0) == 3 and cnt.get("%d:Colossus" % t, 0) == 3 and cnt.get("%d:Gatewarden" % t, 0) == 6 and cnt.get("%d:Wardstone" % t, 0) == 2 and is_instance_valid(keystones[t])
-	_check("3 lanes (%s); per team 3 Bulwarks, 3 Colossi, 6 Gatewardens, 2 Wardstones, 1 Keystone (%s)" % [", ".join(Data.LANE_NAMES), str(cnt)], Data.LANES.size() == 3 and chain_ok, R)
+	_check("3 lanes (%s); per team 3 Bulwarks, 3 Colossi, 6 Gatewardens, 2 Wardstones, 1 Keystone (%s)" % [", ".join(Data.LANE_NAMES), str(cnt)], Data.LANE_NAMES.size() == 3 and chain_ok, R)
 	var lanes_ok := true
 	for b in bots:
 		if b.team == Data.BLUE and b.lane == 0: lanes_ok = false
@@ -2916,8 +3052,9 @@ func _run_selftest() -> void:
 	await get_tree().physics_frame
 	_check("second Wardstone down unlocks the Keystone and buffs Orchard (%s)" % str(ward_buff[Data.BLUE]), not keystone_locked(Data.RED) and float(ward_buff[Data.BLUE][2]) > 1.0 and float(ks_unlocked_at[Data.RED]) >= 0.0, R)
 	await _selftest_siege(R, pr)
+	_selftest_lanes(R)
 	_check("a destroyed objective leaves a rubble pile", get_tree().get_nodes_in_group("rubble").size() >= 1, R)
-	_check("street dressing: >= 12 signs, lamps, <= 16 lamp lights, >= 300 windows, 18 cover props (%s)" % str({"signs": world.stats.get("signs", 0), "lamps": world.stats.get("lamps", 0), "lights": world.lights, "windows": world.stats.get("windows", 0), "props": world.stats.get("props", 0), "mm": world.stats.get("multimeshes", 0)}), world.stats.get("signs", 0) >= 12 and world.stats.get("lamps", 0) >= 16 and world.lights <= 16 and world.stats.get("windows", 0) >= 300 and world.stats.get("props", 0) == 6 * Data.LANES.size(), R)
+	_check("street dressing: >= 12 signs, lamps, <= 16 lamp lights, >= 300 windows, 18 cover props (%s)" % str({"signs": world.stats.get("signs", 0), "lamps": world.stats.get("lamps", 0), "lights": world.lights, "windows": world.stats.get("windows", 0), "props": world.stats.get("props", 0), "mm": world.stats.get("multimeshes", 0)}), world.stats.get("signs", 0) >= 12 and world.stats.get("lamps", 0) >= 16 and world.lights <= 16 and world.stats.get("windows", 0) >= 300 and world.stats.get("props", 0) == 6 * Data.LANE_NAMES.size(), R)
 	_check("blade signs: >= 24 light boxes on brackets, two faces each (%d)" % world.stats.get("blade_signs", 0), world.stats.get("blade_signs", 0) >= 24 and get_tree().get_nodes_in_group("blade_sign").size() == 2 * world.stats.get("blade_signs", 0), R)
 	var php2 := pr.hp
 	pr.take_damage(500, Data.BLUE, false, pr.global_position + Vector3(0, 4, 0))
