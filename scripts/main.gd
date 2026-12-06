@@ -1061,7 +1061,7 @@ func _build_menu() -> void:
 	r.add_child(v)
 	var title := GameHUD.label(v, "LANEBREAK", 96, Color(0.55, 0.9, 1.0))
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	var sub := GameHUD.label(v, "third-person lane shooter · 2 lanes · 2v2 with bots · v" + Data.VERSION, 20, Color(0.7, 0.72, 0.8))
+	var sub := GameHUD.label(v, "third-person lane shooter · 3 lanes · 3v3 with bots · v" + Data.VERSION, 20, Color(0.7, 0.72, 0.8))
 	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	var pick := GameHUD.label(v, "CHOOSE YOUR HERO", 24, Color(1, 0.85, 0.5))
 	pick.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
