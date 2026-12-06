@@ -1,5 +1,23 @@
 # HANDOFF (top = newest)
 
+## Round 9 — speed, r8 breakage, jungle, v1.8 (BUILDER 9 MAIN = job 21cd + SIDE BUILDER a, 6–7 Dec 2026) → v1.8
+- State: master = MAIN round 9 + net-1 + side/09a merged (`iter_09/side_a_merge.py`, idempotent). `Data.VERSION`
+  "1.8", `Data.BUILD` "r9". Selftest 130/130 PASS, hudcheck PASS (watermark v1.8), ruler 36 PASS / 1 FAIL (lone hero
+  under a Bulwark + 2 heroes dies in 8.02 s, ceiling 8.00; 7.15 s before the merges, not root-caused).
+- Done: speed (bench mean 25.08 → 19.62 ms, p95 58.5 → 43.8 ms; creep 8.85 → 2.59 ms, tower 1.49 → 0.73 ms per
+  physics frame; `--bench --prof`); ring leak fix (`tower.hero_damage(..., src_pos)`, strict fallback, `[ring]` log);
+  alarm toast at 8 % (`ALARM_AT`), no toast within 3 s of a break; pause box centred (selftest at 1280x720 and
+  1920x1080); `--spawnscan` 0 blockers; Bulwark hit box = model (`BW_HIT_W`); map view top light; `[push]` line
+  every 60 s; jungle: `den.gd` (14 dens, 3 tiers, sleep / wake 14 m / leash 20 m, heal at home, `[den]` logs),
+  `breakable.gd` (24 crates, 8 heavy, 8 idols, 4 heal spots, drops), `Data.DENS` / `BREAKABLES()` / `DISTRICTS`,
+  `main.spawn_entity()` + NetIds for every den creature / breakable / pickup; `--qa=den|d1|d2|d3|d4`.
+- Not done: districts as places (only names + views), bots taking dens, parked-bot fix (r8 item 4), Keystone core
+  ≥ 200 px in the base view, idol buffs survive the player's `apply_items` only once SIDE A adds the `idol_buffs`
+  lines (see `iter_09/dev.md` FOR SIDE A). MAIN 4 match length: no lever applied — on the r9 base Vess ends 16:30
+  and Sable about 25:00 (band 20:00–35:00); lever (c) Wardstone 2000 tried and reverted.
+- How to run every check: as round 8, plus `-- --spawnscan`, `-- --bench --prof`, `-- --seed=<n> --statehash`,
+  `-- --demo --qa=den|d1..d4 --shots=3 --shotdir=<dir>`. Details and late evidence: `/work/deadlock/loop/iter_09/dev.md`.
+
 ## Round 8 — first full-scope round (BUILDER 8 MAIN = job 563b + SIDE BUILDER a = job 57ab, 6 Dec 2026) → master, no release
 - State: master 35b6cc1 = MAIN round 8 + side/08a (de244a6) merged at 18:10 (`iter_08/side_a_merge.py`, 5 × APPLIED).
   Selftest 110/110, ruler 37/37, hudcheck PASS, 60 s demo repeats. `Data.VERSION` "1.7", `Data.BUILD` "r8"; v1.8 ships

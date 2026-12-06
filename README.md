@@ -1,6 +1,6 @@
-# LANEBREAK — v1.7 (master: round 8 work toward v1.8)
+# LANEBREAK — v1.8
 
-An original third-person **lane-pusher / hero shooter** made in **Godot 4.7**. You play offline, alone with bots, in a 3v3 match on three lanes (master since round 8; the v1.7 release is 2v2 on two lanes).
+An original third-person **lane-pusher / hero shooter** made in **Godot 4.7**. You play offline, alone with bots, in a 3v3 match on three lanes (since v1.8; v1.7 was 2v2 on two lanes).
 The heroes, names, map, items, art direction and code are original. Third-party assets are CC0 only (see `CREDITS.md`).
 
 ## Play in 60 seconds
@@ -17,6 +17,19 @@ The heroes, names, map, items, art direction and code are original. Third-party 
    walk onto the enemy's pad.
 4. **Known limits:** 2 heroes (Vess, Sable), 3 lanes, you + 2 bots against 3 bots, no online play; the Windows and
    Linux builds are made on an ARM machine and are unsigned (Windows: **More info → Run anyway**).
+
+## New in v1.8 (round 9)
+- **Jungle.** 14 dens in 3 tiers between the lanes: small ones open at 2:00, large ones at 5:00, the elder den at
+  8:00; they respawn 90 / 180 / 360 s after they are cleared. Den creatures sleep until you come within 14 m, chase
+  you up to 20 m from their den, then walk home and heal.
+- **Breakables.** 24 crates (slide or dash through one: 12–18 shards; every 6th drops a heal pickup), 8 heavy crates
+  (400 hp, 60 shards), 8 idols (permanent small buffs: +3 % weapon damage, +30 health, +4 % arcane or +1.5 % move
+  speed per idol), 4 heal spots (25 % health over 3 s). Crates appear at 3:00.
+- **Faster.** About 22 % less time per frame (grunt and tower logic cached).
+- **Fixes.** Shots from outside a Keystone ring no longer leak damage; the "nearly down" alarm fires at 8 % (was
+  50 %); pause menu centred at every window size; spawn exits clear; Bulwark hit box matches its model; brighter
+  map view (`--qa=map`).
+- **Net groundwork** (no online play yet): every spawned unit gets a network id, `--seed=<n>`, `--statehash`.
 
 ## On master since v1.7 (round 8, ships as v1.8)
 - **The full map shape.** Three lanes, 3 v 3 (you in Harbor, two allied bots, three enemy bots), per lane Bulwark →
