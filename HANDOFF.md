@@ -1,5 +1,29 @@
 # HANDOFF (top = newest)
 
+## Round 7 — the last loop round (BUILDER 7 MAIN = job fc61 + SIDE BUILDER a = job be90, 6 Dec 2026) → v1.7
+- State: master = MAIN round 7 + side/07a (15f1a94) merged at 09:52 (`iter_07/side_a_merge.py`: 2 × APPLIED) +
+  music v3b (William msg 38342) + mouse turning on Deadlock's scale (William msg 38348) + VERSION 1.7.
+  Selftest 88/88, ruler 37/37, hudcheck PASS (watermark v1.7). Release v1.7 (Linux + Windows) and the fixed views come
+  from the heavy-queue ticket `lb-build07p` (`iter_07/final.sh`, release commit in `iter_07/final.go`).
+- End of match (1500 s headless demos, `iter_07/runs/`): standard [end] Covenant 11:30, heroes 39 % of the Keystone
+  (two byte-identical runs), passive (`--demo-passive`) [end] 14:29, idle (`--demo-idle`) Hollow 19:29 with
+  [spawnkill] 0; bots ≤ 12 deaths, [stuck] 0, [idle] 0.0 s. Numbers on the merged build: `iter_07/dev.md`.
+- Done (MAIN): spawn zone 7 m + ward 150 hp/s + 3 s respawn protection; Keystone gate grace 6 s, siege waves
+  +10 %/30 s (cap ×2.5), late beam ×0.35, Keystone heroes ×0.20 / grunts ×6, cracking fallback coded but off
+  (`LB_CRACK=1`); bots: rejoin only with support at ≥ 85 % (after retreat and respawn), 8 m behind the front, never
+  parked in the own base while the enemy Keystone is open; result screen 22–24 px; README "Play in 60 seconds";
+  `--demo-idle`, `--demo-passive`, `[spawnkill]`, `[siege]`; mouse 0.044°/count × sensitivity (default 1.25) +
+  pause-menu Mouse slider.
+- Done (SIDE A): hero emission floor 0.45 + rim, enemy rim, coat gain 1.5, char fill 1.4; spending bonus table
+  800–7200; no refill while dead; HUD hidden under the shop; Ashward amber ring; mix +8.8 dB, compressor, intro sting,
+  low-hp music low-pass, end fade; shoot_heavy.ogg removed.
+- How to run every check: `godot --headless --path . --fixed-fps 60 -- --selftest` · `-- --ruler` ·
+  `-- --demo --hudcheck --demo-end=34` · `-- --demo --demo-end=1500 [--demo-idle | --demo-passive]` (prints [end],
+  [pace], [follow], [idle], [stuck], [spawnkill]) · `-- --bench` · fixed views `loop/tools/shots.sh <game> <out>`.
+  Give each process its own `XDG_DATA_HOME`.
+- Left (the final report lists them): Vess back band (SIDE A 2 item 6), camera feel beyond the turn rate (offset,
+  FOV, pitch limits not re-measured against Deadlock), recoil climb, a second gun, kill-cam, more heroes, 3 v 3.
+
 ## Round 6 (BUILDER 6 MAIN = job 2bb0 + SIDE BUILDER a = job 424c, 6 Dec 2026) → v1.6
 - State: master = side/06a merged at minute 62 (`iter_06/side_a_merge.py`: 4 × APPLIED) + MAIN round 6 + VERSION 1.6.
   Selftest 71/71, ruler 37/38 (FAIL: Ashward screen box 2.7 % < 3 %, SIDE A's rim-only shell), hudcheck PASS.
