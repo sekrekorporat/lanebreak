@@ -94,6 +94,13 @@ func _ready() -> void:
 		if a.begins_with("--demo-end="): demo_end = float(a.substr(11))
 		if a == "--demo-idle": demo_idle = true
 		if a == "--demo-passive": demo_passive = true
+		if a.begins_with("--pace="):   # round 11: --pace=key=value[,key=value] overrides Data.PACE for one take
+			for kv in a.substr(7).split(","):
+				var pr: PackedStringArray = kv.split("=")
+				if pr.size() == 2 and Data.PACE.has(pr[0]):
+					var old_v = Data.PACE[pr[0]]
+					Data.PACE[pr[0]] = (pr[1] == "true") if old_v is bool else (int(pr[1]) if old_v is int else float(pr[1]))
+					print("[pace] override %s=%s (was %s)" % [pr[0], str(Data.PACE[pr[0]]), str(old_v)])
 		if a.begins_with("--demo-stage="): demo_stage = a.substr(13)   # round 11 MAIN 1 step 1: mid | gates | siege | ring
 		if a == "--stage-side=covenant": stage_def = Data.BLUE
 		if a.begins_with("--qa="): qa_view = a.substr(5)   # --qa=shop: the demo opens the shop at 1.5 s and keeps it open (fixed shop view)
@@ -983,6 +990,8 @@ func _push_tick(delta: float) -> void:
 		for b in bots:
 			if is_instance_valid(b) and b.team == tm: mine.append(b)
 		var want: int = int(Data.PACE.push_group) if mine.size() >= 3 else maxi(1, mine.size() - 1)
+		if step == 3 and int(Data.PACE.get("push_group_keystone", 0)) > 0:
+			want = mini(mine.size(), int(Data.PACE.push_group_keystone))
 		var members: Array = []
 		if lane_p >= 0:
 			var fo = front_objective(en, lane_p)
@@ -1059,6 +1068,7 @@ func _stage_setup() -> void:
 		if not player.owns(id) and player.shards >= int(it.cost): player.buy_item(it)
 	if hud: hud.refresh_items()
 	for b in bots:
+		b.level_t = T / 60.0                    # respawn time 8 + 2 / min as at T (it counts from the take's start)
 		b.add_shards(give)
 		for i in Data.MAX_ITEMS: b._try_buy()   # one item per call
 	_stage_on = true

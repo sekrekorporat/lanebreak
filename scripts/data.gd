@@ -186,13 +186,15 @@ func GATEWARDEN_POS(team:int, lane:int) -> Array:
 # ---------------- pace ----------------
 # round 11 MAIN 1 step 2 (spec 11, PLATEAU: focus): every match-pace number in one table, so a take changes numbers,
 # not code. [design] values, tuned on stage takes (iter_11/takes.txt). Tower.KS_FRAY_AFTER (180 s) stays a tower.gd
-# constant because tools/feel_ruler.gd reads it from that script's constant map.
-const PACE := {
+# constant because tools/feel_ruler.gd reads it from that script's constant map. A var (not const) so a take can
+# override one number from the command line: --pace=push_group_keystone=1 (main.gd _ready, logged as [pace] override).
+var PACE := {
 	"grunts_needed": {"Bulwark": 3, "Colossus": 0, "Gatewarden": 0, "Wardstone": 0},   # own grunts within grunt_r before a bot sieges it (round 10 lever (a): Bulwark 3)
 	"grunt_r": 12.0,
 	"defence_call": false,           # round 10 lever (b), still off
 	"push_call": true,               # round 11: enemy Colossus down in a lane -> push_group bots of that team go there
 	"push_group": 2,                 # of 3 bots (a team with 2 bots, e.g. the player's, sends 1)
+	"push_group_keystone": 3,        # at the Keystone step every bot of the team goes (ring take lever 1; 0 = push_group)
 	"push_timeout": 25.0,            # s without an own wave in the push lane -> the push ends
 	"push_check": 1.0,               # s between push-call checks
 	"late_soften_from": 1200.0,      # from 20:00 living Gatewardens / Wardstones take more damage ...
