@@ -370,6 +370,15 @@ func _physics_process(delta: float) -> void:
 		else: hold_off = tgt != null
 	# round 7 MAIN 2 item 2: no target -> stand 8 m behind the own lane front (3 m when there is something to fight)
 	var dest := _push_point(3.0 if tgt else 8.0)
+	# round 10 MAIN 2 item 5 lever (b): answering a defence call -> stand 4 m behind the called objective until it has
+	# had 8 s without hero damage (main.gd _defence_tick picks the bot)
+	if defend_tw != null:
+		if not is_instance_valid(defend_tw) or not defend_tw.alive or _retreating or _mtime() - float(defend_tw.last_hero_hit_t) > 8.0:
+			defend_tw = null
+		else:
+			var fz := -1.0 if team == Data.BLUE else 1.0
+			dest = defend_tw.global_position - Vector3(0, 0, fz * 4.0) + Vector3(_side() * 0.6, 0, 0)
+			hold_off = false
 	# round 8 MAIN 2 item 4: the own Keystone in phase 2 with enemies near it -> defenders above 40 % hp hold its ring
 	var ring_ks = _ring_duty()
 	if ring_ks:
@@ -807,6 +816,7 @@ func _find_target():
 # round 10 MAIN 2 item 3: attacker ring duty. Enemy Keystone in phase 2, this bot within 30 m of it and hp >= 35 % ->
 # stand 7 m from it on the own approach side and fire from inside the ring (2+ defenders: the weakest defender first);
 # leave below 25 % hp (RING_LEAVE replaces RETREAT_AT while on duty). [siege] ring_in once per entry into the ring.
+var defend_tw = null                 # round 10 MAIN 2 item 5 lever (b): objective this bot was called to
 const RING_ENTER := 0.35
 const RING_LEAVE := 0.25
 var _ring_on := false

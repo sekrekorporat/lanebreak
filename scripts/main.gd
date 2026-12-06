@@ -739,6 +739,7 @@ func _main_tick(delta: float) -> void:
 		_push_next += 60.0
 		for tm in [Data.BLUE, Data.RED]: print(push_line(tm))
 	_lane_tick(delta)
+	_defence_tick(delta)
 	if not player.alive:
 		player.respawn_timer -= delta
 		if player.respawn_timer <= 0.0:
@@ -780,6 +781,33 @@ func _lane_tick(delta: float) -> void:
 		print("[lane] max_off=%.2f grunts=%d t=%.0f fighting_max_off=%.2f" % [_lane_max_off, n, match_time, _lane_max_fight])
 		_lane_max_off = 0.0
 		_lane_max_fight = 0.0
+
+# round 10 MAIN 2 item 5 lever (b) defence call: an own Bulwark / Colossus that lost >= 15 % hp to heroes within 10 s
+# calls the nearest own bot from another lane; it stays until 8 s pass without hero damage on it (bot_hero.gd)
+const DEFENCE_CALL := true
+var _def_t := 0.0
+func _defence_tick(delta: float) -> void:
+	if not DEFENCE_CALL: return
+	_def_t -= delta
+	if _def_t > 0.0: return
+	_def_t = 0.5
+	for k in towers:
+		var tw = towers[k]
+		if not is_instance_valid(tw) or not tw.alive or not (tw.kind == "Bulwark" or tw.kind == "Colossus"): continue
+		if tw.hero_loss(10.0) < tw.max_hp * 0.15: continue
+		var on := false
+		for b in bots:
+			if b.get("defend_tw") == tw: on = true
+		if on: continue
+		var best = null
+		var bd := INF
+		for b in bots:
+			if b.team != tw.team or not b.alive or b._retreating or b.lane == tw.lane or b.get("defend_tw") != null: continue
+			var d: float = b.global_position.distance_to(tw.global_position)
+			if d < bd: bd = d; best = b
+		if best:
+			best.defend_tw = tw
+			print("[bot] defence_call lane=%s hero=%s t=%.1f (%s lost %.0f hp to heroes in 10 s, bot %.0f m away)" % [Data.LANE_NAMES[tw.lane], best.hero_name, match_time, tw.kind, tw.hero_loss(10.0), bd])
 
 # round 10 MAIN 2 item 5 pace lever (a): heroes (bots and the demo autopilot) attack an enemy Bulwark only with >= 3 own
 # grunts within 12 m of it (QA 9: the first Bulwark fell at 2:46-3:03 to lone dives; band 3:45-7:00)

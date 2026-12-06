@@ -897,6 +897,17 @@ func hero_damage(amount: float, from_team: int, src_pos: Vector3, crit := false,
 	take_damage(amount, from_team, crit, hit_pos)
 	_hero_src = Vector3.INF
 
+# round 10 MAIN 2 item 5 lever (b) defence call: hero hits on a Bulwark / Colossus ([match time, hp lost])
+var hero_hits: Array = []
+var last_hero_hit_t := -1000.0
+func hero_loss(window: float) -> float:
+	var now := _match_time()
+	while not hero_hits.is_empty() and now - float(hero_hits[0][0]) > window:
+		hero_hits.pop_front()
+	var sum := 0.0
+	for h in hero_hits: sum += float(h[1])
+	return sum
+
 func take_damage(amount: float, from_team: int, crit := false, hit_pos := Vector3.ZERO) -> void:
 	if not alive or from_team == team:
 		return
@@ -907,7 +918,7 @@ func take_damage(amount: float, from_team: int, crit := false, hit_pos := Vector
 		return
 	# heroes are blocked while protected; creeps always damage
 	var from_creep := _grunt_hit
-	if not from_creep:
+	if not from_creep and _hero_src == Vector3.INF:   # round 10 (SIDE A merge note 4): a hit with a shooter position is never guessed a grunt's
 		for u in _grp("creep"):
 			if is_instance_valid(u) and u.get("team") == from_team and hit_pos.distance_to(u.global_position) < 3.0:
 				from_creep = true; break
@@ -931,6 +942,9 @@ func take_damage(amount: float, from_team: int, crit := false, hit_pos := Vector
 	else:
 		amount *= hero_mult()
 		dmg_hero += minf(amount, maxf(hp, 0.0))
+		if kind == "Bulwark" or kind == "Colossus":
+			hero_hits.append([_match_time(), minf(amount, maxf(hp, 0.0))])
+			last_hero_hit_t = _match_time()
 		if _dmglog:
 			var st := get_stack()
 			var src := "?"
