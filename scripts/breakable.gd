@@ -141,7 +141,7 @@ func _physics_process(delta: float) -> void:
 				_heals.append([h, h.max_hp * HEAL_FRAC, HEAL_TIME])
 				broken_n += 1
 				_down(t)
-				Audio.play_at("heal_pickup", global_position)
+				Audio.play_at("heal_pickup", global_position, -19.0)   # round 10 AUDIO 7
 				break
 		return
 	if kind == "crate" or kind == "heavy":
@@ -190,7 +190,7 @@ func _break(h) -> void:
 		"crate":
 			crates_broken += 1
 			if h: h.add_shards(Data.rng.randi_range(12, 18))
-			Audio.play_at("crate_break", global_position)
+			Audio.play_at("crate_break", global_position, -15.0)   # round 10 AUDIO 7
 			if crates_broken % DROP_EVERY == 0 and _mn.has_method("spawn_entity"):
 				var pk := Breakable.new()
 				pk.setup("heal", "", false)
@@ -198,9 +198,9 @@ func _break(h) -> void:
 				_mn.breakables.append(pk)
 		"heavy":
 			if h: h.add_shards(PAY_HEAVY)
-			Audio.play_at("crate_break", global_position, -2.0, 0.7)
+			Audio.play_at("crate_break", global_position, -16.0, 0.7)   # round 10 AUDIO 7 (heavy crate, pitch stays; -11 measured +4.5 LU over target with the 0.7 pitch)
 		"idol":
-			Audio.play_at("idol_claim", global_position)
+			Audio.idol_claimed(global_position, h != null and _mn != null and h == _mn.get("player"))   # round 10 AUDIO 7: UI for the claimer, 3D -16 dB for the rest
 			if h: Breakable.give_idol(h, idol_kind, _mn)
 
 # the permanent idol buff: counted in the hero's idol_buffs (kind -> count; a field when the hero script has one, else

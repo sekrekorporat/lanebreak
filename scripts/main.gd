@@ -2595,6 +2595,12 @@ func _selftest_phase2(R: Array, pr: Tower) -> void:
 	_check("phase 2 hero shooter inside, 0 defenders -> %.0f (full %.0f)" % [s_full, hfull], is_equal_approx(s_full, hfull), R)
 	_check("phase 2 hero shooter inside, 1 defender -> %.0f (x0.5)" % s_one, is_equal_approx(s_one, hfull * 0.5), R)
 	_check("phase 2 hero shooter inside, 2 defenders -> %.0f (blocked)" % s_two, is_equal_approx(s_two, 0.0), R)
+	# round 10 SIDE A 1 (spec 10 MAIN 2 accept A-E): played through the player's gun (HeroCommand FIRE) and a bot's
+	# own _shoot() projectile, not by calling hero_damage by hand (tools/feel_ruler.gd ring_cases)
+	var fr10r = load("res://tools/feel_ruler.gd").new()
+	if fr10r.has_method("ring_cases"):
+		for c in await fr10r.ring_cases(self, pr): _check(c[0], c[1], R)
+	fr10r.free()
 	# a second break does not respawn again
 	dead_bot.alive = false; dead_bot._respawn_t = 30.0
 	on_keystone_phase2(pr)
@@ -2917,6 +2923,11 @@ func _run_selftest() -> void:
 	if fr9.has_method("side09a"):
 		for c in await fr9.side09a(self): _check(c[0], c[1], R)
 	fr9.free()
+	# SIDE A (round 10): idol buffs survive the shop, minimap from the lane shape, den marks, rails
+	var fr10 = load("res://tools/feel_ruler.gd").new()
+	if fr10.has_method("side10a"):
+		for c in await fr10.side10a(self): _check(c[0], c[1], R)
+	fr10.free()
 	# round 4 MAIN 2: objective models, beam, rubble, unchanged numbers
 	var tw_ok := true
 	var tw_bad := []

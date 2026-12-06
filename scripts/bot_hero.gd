@@ -653,6 +653,7 @@ func _patch(pos: Vector3, r: float, dps: float, life: float) -> void:
 	var patch = preload("res://scripts/fire_patch.gd").new()
 	get_tree().current_scene.add_child(patch)
 	patch.setup(pos, r, dps, life, team)
+	patch.owner_hero = self   # round 10 SIDE A 1: the phase-2 ring tests the patch owner's position
 
 func _later(t: float, f: Callable) -> void:
 	get_tree().create_timer(t, false, true).timeout.connect(f)   # physics-step timer: the demo repeats
@@ -890,6 +891,7 @@ func _shoot(tgt) -> void:
 	var pdmg: float = atk_dmg * (1.0 + gun_pct) + (12.0 * arcane if _capacitor_t > 0.0 else 0.0)
 	if tgt.is_in_group("hero"): pdmg *= _ramp()   # round 6 MAIN 1b: newcomer ramp on shots aimed at a hero
 	proj.setup(muzzle, (aim-muzzle).normalized(), team, pdmg, 60.0 if hero_id == "sable" else 46.0, col, false)
+	proj.src_pos = global_position   # round 10 SIDE A 1: the shooter's position at fire time (phase-2 ring)
 	# round 4 (spec SIDE A 1c): the player's streak in this hero's colour (visual only)
 	if hero_id == "sable": preload("res://scripts/tracer.gd").shoot(self, muzzle, aim, Color("#BFF3FF"), Color("#3FA9FF"))
 	else: preload("res://scripts/tracer.gd").shoot(self, muzzle, aim, Color("#FFB04A"), Color("#FF5A1E"))

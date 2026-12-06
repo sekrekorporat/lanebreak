@@ -106,6 +106,13 @@ func damage_number(world_pos: Vector3, amount: float, color := Color(1,1,1), cri
 		lbl.position = sp + Vector2(34.0, -30.0)
 	_stack[key] = [n, _gt, lbl]
 	lbl.z_index = 50
+	# round 10 SIDE A 2 item 4: only at the hit point on screen (no default (0,0,0) hit, not at the corner, not off
+	# the frame), at most GameHUD.DMG_CAP on screen (hud.gd)
+	if not GameHUD.dmg_number_ok(world_pos, sp, overlay.get_viewport().get_visible_rect()):
+		lbl.free()
+		return
+	GameHUD.dmg_number_cap(overlay)
+	lbl.add_to_group("dmg_number")
 	overlay.add_child(lbl)
 	var tw := create_tween()
 	tw.set_parallel(true)
