@@ -6,6 +6,9 @@ var dps := 40.0
 var life := 2.0
 var team := 0
 var by_player := false   # spawned by the player: its damage numbers are shown
+# round 10 SIDE A 1: the hero whose ability made the patch. An objective in the patch gets hero_damage() with the
+# owner's CURRENT position (patch centre once the owner is gone or dead), so the phase-2 ring tests the owner.
+var owner_hero: Node3D = null
 var _tick := 0.0
 var _decal: MeshInstance3D
 var _light: OmniLight3D
@@ -68,5 +71,13 @@ func _physics_process(delta: float) -> void:
 			if not is_instance_valid(u) or u.get("team") == team: continue
 			if u.has_method("take_damage") and global_position.distance_to(u.global_position) <= radius + 0.6:
 				Juice.by_player = by_player
-				u.take_damage(amt, team, false, u.global_position)
+				if u.has_method("hero_damage"):
+					u.hero_damage(amt, team, src_position(), false, u.global_position)
+				else:
+					u.take_damage(amt, team, false, u.global_position)
 				Juice.by_player = false
+
+func src_position() -> Vector3:
+	if owner_hero != null and is_instance_valid(owner_hero) and owner_hero.get("alive") != false:
+		return owner_hero.global_position
+	return global_position

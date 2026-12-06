@@ -620,11 +620,12 @@ func _try_fire() -> void:
 				crit = crit and hit.position.y > (col.global_position.y + (1.45 if col.is_in_group("hero") else 1.0))
 				var dmg := gun_damage * (crit_mult if crit else 1.0)
 				Juice.by_player = true
-				col.take_damage(dmg, team, crit, hit.position)
+				# round 10 SIDE A 1: an objective learns where the shooter stands (phase-2 Keystone ring tests the shooter)
+				deal_hit(col, dmg, crit, hit.position, global_position)
 				damage_dealt += dmg
 				if _capacitor_t > 0.0:
 					var bonus := 22.0 * arcane * ab_power(2)
-					col.take_damage(bonus, team, false, hit.position)
+					deal_hit(col, bonus, false, hit.position, global_position)
 					damage_dealt += bonus
 					_spark(hit.position)
 				Juice.by_player = false
@@ -818,9 +819,18 @@ func enemies_near(p: Vector3, r: float) -> Array:
 			out.append(u)
 	return out
 
-func arcane_hit(u, amount: float, crit := false) -> void:
+# round 10 SIDE A 1: every hit this hero lands goes through here. A target with hero_damage() (objectives) gets the
+# shooter's position: the hero's own for the gun and melee-range abilities, the owner's position at fire time for a
+# projectile (projectile.gd src_pos), the owner's current position for a fire patch (fire_patch.gd).
+func deal_hit(u, amount: float, crit: bool, hit_pos: Vector3, src: Vector3) -> void:
+	if u.has_method("hero_damage"):
+		u.hero_damage(amount, team, src, crit, hit_pos)
+	else:
+		u.take_damage(amount, team, crit, hit_pos)
+
+func arcane_hit(u, amount: float, crit := false, src := Vector3.INF) -> void:
 	Juice.by_player = true
-	u.take_damage(amount, team, crit, u.global_position + Vector3(0, 1, 0))
+	deal_hit(u, amount, crit, u.global_position + Vector3(0, 1, 0), global_position if src == Vector3.INF else src)
 	damage_dealt += amount
 	Juice.by_player = false
 	if arcane_lifesteal > 0.0: heal(amount * arcane_lifesteal)
@@ -855,6 +865,7 @@ func _ab_bloom() -> void:
 	var from := muzzle.global_position
 	proj.setup(from, (tgt - from).normalized(), team, 0.0, 34.0, Color(1.0,0.5,0.2), true)
 	proj.by_player = true
+	proj.src_pos = global_position   # round 10 SIDE A 1: the owner's position at fire time
 	FX.cast("cinderbloom", self, from, tgt, _fx_col())
 	var r := 3.4 * (1.6 if ab_level[1] >= 3 else 1.0)
 	var dmg := 90.0 * arcane * ab_power(1)
@@ -1019,6 +1030,7 @@ func _spawn_fire_patch(pos: Vector3, radius: float, dps: float, life: float) -> 
 	get_tree().current_scene.add_child(patch)
 	patch.setup(pos, radius, dps, life, team)
 	patch.by_player = true
+	patch.owner_hero = self   # round 10 SIDE A 1: an objective in the patch learns where its owner stands
 
 # ---------- item actives ----------
 func actives() -> Array:
@@ -1178,6 +1190,14 @@ func apply_items() -> void:
 	gun_fire_rate *= (1.0 + fr_pct)
 	gun_mag = int(round(gun_mag * (1.0 + mag_pct)))
 	gun_reload *= (1.0 + rl_pct)
+	# round 10 SIDE A 1 item 3 (QA 9 S2): idol buffs survive a shop rebuild. Same numbers and order as
+	# Breakable.give_idol (weapon x1.03 and move x1.015 per idol on the built stats, health +30, arcane +0.04), so the
+	# four stats are equal before and after a purchase or a sale for any idol count.
+	var ib: Dictionary = get_meta("idol_buffs", {})
+	gun_damage *= pow(1.03, int(ib.get("weapon", 0)))
+	max_hp += 30.0 * int(ib.get("health", 0))
+	arcane += 0.04 * int(ib.get("arcane", 0))
+	move_speed *= pow(1.015, int(ib.get("move", 0)))
 	cdr = min(cdr, 0.6)
 	dmg_reduction = min(dmg_reduction, 0.6)
 	if alive:   # round 7 (QA 6 bug 3): buying or selling while dead no longer refills hp before the respawn
