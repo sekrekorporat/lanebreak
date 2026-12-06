@@ -3,6 +3,19 @@
 An original third-person **lane-pusher / hero shooter** made in **Godot 4.7**. You play offline, alone with bots, in a 2v2 match on two lanes.
 The heroes, names, map, items, art direction and code are original. Third-party assets are CC0 only (see `CREDITS.md`).
 
+## Play in 60 seconds
+1. **Goal:** destroy the enemy **Keystone** (the big crystal at the far base). Push a lane with your grunts, break
+   the enemy **Bulwark**, then the **Colossus** behind it; one Colossus down opens the Keystone. The Keystone only takes
+   hero damage while your grunts stand in its beam (and for 6 s after the last one), so push with your wave.
+2. **Keys:** `WASD` move, mouse look, left mouse shoot, `R` reload, `Shift` dash, `Ctrl`/`C` slide, `Space` jump
+   (double jump), `1`–`4` abilities, `Alt`+`1`–`4` upgrade an ability, `Z` `X` `V` item actives, `B` shop (left click
+   buys, right click sells), `Esc` pause / volume / quit.
+3. **Safe ground:** you respawn with 3 s of protection (it ends when you shoot or cast). Your spawn pad is warded:
+   enemy heroes inside it burn (150 hp/s), and bots and grunts never pick you there. You get the same burn if you
+   walk onto the enemy's pad.
+4. **Known limits:** 2 heroes (Vess, Sable), 2 lanes, you + 1 bot against 2 bots, no online play; the Windows and
+   Linux builds are made on an ARM machine and are unsigned (Windows: **More info → Run anyway**).
+
 ## New in v1.6
 - **Matches end.** A lane whose enemy Colossus fell sends waves with +30 % health and damage; the Keystone's beam
   does half damage to grunts; an unlocked Keystone can only be hurt by heroes while the attackers' grunts stand
@@ -141,6 +154,11 @@ Developer flags go after `--`:
 - `--shots=2,7 --shotdir=DIR` saves screenshots at those times.
 - `--hudcheck` prints the HUD layout check 30 s into a match; `--audiolog` prints every sound that plays.
 - `--demo-end=SECONDS` ends the demo at that match time; a demo prints a `[pace]` line at its end (first enemy Bulwark down, band 3:30–7:00).
+- `--demo-idle` (with `--demo`): the hero never leaves its spawn and gives no input; the end prints `[spawnkill] N`
+  (deaths within 15 m of its own spawn while an own Colossus stands, target 0).
+- `--demo-passive` (with `--demo`): a newcomer that holds 6 m on its own side of mid, shoots what comes into range,
+  buys and never follows a wave (the end-of-match test with a human-like player).
+- A match demo prints `[end] winner=... t=m:ss keystone_dmg hero=..% grunts=..%` when a Keystone falls.
 
 Example: `godot --headless --path . --fixed-fps 60 -- --selftest`
 
