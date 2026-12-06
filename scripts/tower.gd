@@ -451,13 +451,13 @@ func unlocked_for() -> float:
 	var ua: float = float(mn.ks_unlocked_at.get(team, -1.0))
 	return -1.0 if ua < 0.0 else _match_time() - ua
 
-# round 7 MAIN 1b item 5 (fallback; the passive run had no [end] by 20:00: Keystone unlocked 8:36, under 50 % never
-# reached by 16:00): a Keystone unlocked for more than 5:00 "cracks", losing 1 % of max hp every 2 s, so a single-player
-# match on two lanes always ends. Toast + print once; the 50 % alarm as for any damage. LB_CRACK=0 switches it off.
+# round 7 MAIN 1b item 5, the spec's fallback, OFF by default: the passive run of 7e84907 ended by itself at 16:28
+# (band 12:00-20:00), and the spec allows the fallback only when it has no [end] by 20:00. LB_CRACK=1 switches it on:
+# a Keystone unlocked for more than 5:00 "cracks", losing 1 % of max hp every 2 s (toast + print once; 50 % alarm).
 const CRACK_AFTER := 300.0
 const CRACK_EVERY := 2.0
 const CRACK_FRAC := 0.01
-var CRACK_ON := OS.get_environment("LB_CRACK") != "0"
+var CRACK_ON := OS.get_environment("LB_CRACK") == "1"
 var dmg_crack := 0.0
 var _crack_t := 0.0
 var _crack_told := false
