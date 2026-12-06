@@ -15,6 +15,7 @@ var max_hp := 620.0
 var shield := 0.0
 var regen := 4.0
 var alive := true
+var spawn_safe_t := 0.0   # round 7 MAIN 1a item 3 (MAIN's one edit in this file): respawn protection, set by main.gd
 
 # tuning (recomputed by apply_items)
 var base_speed := 6.8
@@ -231,6 +232,7 @@ func in_combat() -> bool:
 func _physics_process(delta: float) -> void:
 	if not alive:
 		return
+	if spawn_safe_t > 0.0: spawn_safe_t = maxf(0.0, spawn_safe_t - delta)
 	# --- regen / buffs ---
 	if hp < max_hp:
 		hp = min(max_hp, hp + regen * delta * (0.5 if in_combat() else 1.0))
@@ -512,6 +514,7 @@ func _try_fire() -> void:
 	var rate := gun_fire_rate * (1.6 if _overclock_t > 0.0 else 1.0) * (1.4 if _capacitor_t > 0.0 else 1.0)
 	_fire_cd = 1.0 / rate
 	ammo -= 1
+	spawn_safe_t = 0.0   # round 7: the first shot ends respawn protection
 	if ammo <= 0:
 		start_reload.call_deferred()   # after this last shot is fired (spec SIDE A 2 item 2)
 	_combat_t = 0.0
@@ -717,6 +720,7 @@ func try_ability(i: int) -> bool:
 		return false
 	ab_cd[i] = ab_max[i] * (1.0 - cdr) * ab_cd_mult(i)
 	_combat_t = 0.0
+	spawn_safe_t = 0.0   # round 7: the first cast ends respawn protection
 	if model: model.one_shot("Spell_Simple_Shoot", 0.35)
 	if hero_id == "sable":
 		match i:
@@ -992,6 +996,8 @@ func use_active(slot: int) -> bool:
 # ---------- damage ----------
 func take_damage(amount: float, from_team: int, crit := false, hit_pos := Vector3.ZERO) -> void:
 	if not alive or from_team == team:
+		return
+	if spawn_safe_t > 0.0:   # round 7 MAIN 1a item 3: 3 s after a respawn
 		return
 	amount *= (1.0 - dmg_reduction)
 	_combat_t = 0.0

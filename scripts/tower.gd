@@ -32,6 +32,16 @@ var KEYSTONE_GRUNT_BEAM := float(OS.get_environment("LB_KSB")) if OS.get_environ
 # (end1/end2: 12:02) had heroes 97 %: grunts deal x KEYSTONE_GRUNT to it, heroes x KEYSTONE_HERO.
 var KEYSTONE_GRUNT := float(OS.get_environment("LB_KSG")) if OS.get_environment("LB_KSG") != "" else 6.0
 var KEYSTONE_HERO := float(OS.get_environment("LB_KSH")) if OS.get_environment("LB_KSH") != "" else 0.45
+# round 7 MAIN 1b (MUST 1, QA 6 bug 2: with a human-like player the Keystone phase ran 12.5 min or never ended, because
+# waves died right as they reached the beam and the gate shut the moment the last grunt fell):
+# item 1: the gate stays open to heroes GATE_GRACE s after the last attacking grunt was inside the beam;
+# item 3: the beam hits grunts x KEYSTONE_GRUNT_BEAM_LATE once the Keystone has been unlocked for 3:00.
+# Real game: the last objective falls to troopers and heroes together within a few minutes of being exposed
+# (IGN_FhJDzbVRSgE ~11:00-11:34, round-6 builder's reading; not re-measured).
+var GATE_GRACE := float(OS.get_environment("LB_GRACE")) if OS.get_environment("LB_GRACE") != "" else 6.0
+var KEYSTONE_GRUNT_BEAM_LATE := float(OS.get_environment("LB_KSB2")) if OS.get_environment("LB_KSB2") != "" else 0.35
+const BEAM_LATE_AFTER := 180.0
+var _gate_open_until := -1.0
 var dmg_hero := 0.0             # damage taken from heroes (gun, abilities) — the [end] line's keystone_dmg split
 var dmg_grunt := 0.0            # damage taken from grunts
 var _grunt_hit := false
@@ -414,11 +424,8 @@ func _protected_from_hero() -> bool:
 		# round 6 MAIN 1a: unlocked, it still needs the attackers' grunts inside its beam (22 m) before heroes can hurt
 		# it (run expC: a lone demo hero did 96 % of the Keystone's damage and the match ended at 8:16)
 		if locked(): return true
-		for u in get_tree().get_nodes_in_group("creep"):
-			if is_instance_valid(u) and u.get("team") != team and not u.get("neutral") and u.get("alive"):
-				if global_position.distance_to(u.global_position) < atk_range:
-					return false
-		return true
+		if _ks_grunt_in_beam(): return false
+		return _match_time() > _gate_open_until    # round 7 MAIN 1b item 1: open GATE_GRACE s after the last grunt
 	# exposed (weak-point open) once below 50% HP; round 6 MAIN 1a: a Bulwark only from 5:00 (fortification ends)
 	if hp < max_hp * 0.5 and (kind != "Bulwark" or _match_time() >= RAMP_TO):
 		return false
@@ -428,6 +435,20 @@ func _protected_from_hero() -> bool:
 				return false
 	return true
 
+func _ks_grunt_in_beam() -> bool:
+	for u in get_tree().get_nodes_in_group("creep"):
+		if is_instance_valid(u) and u.get("team") != team and not u.get("neutral") and u.get("alive"):
+			if global_position.distance_to(u.global_position) < atk_range:
+				return true
+	return false
+
+# seconds since this team's Keystone was unlocked (-1 = still locked / not a Keystone)
+func unlocked_for() -> float:
+	var mn = get_node_or_null("/root/Main")
+	if kind != "Keystone" or mn == null or not ("ks_unlocked_at" in mn): return -1.0
+	var ua: float = float(mn.ks_unlocked_at.get(team, -1.0))
+	return -1.0 if ua < 0.0 else _match_time() - ua
+
 var _t := 0.0
 var beam_frame := -1
 
@@ -436,6 +457,8 @@ func _physics_process(delta: float) -> void:
 		return
 	_t += delta
 	exposed = hp < max_hp * 0.5
+	if kind == "Keystone" and not locked() and _ks_grunt_in_beam():
+		_gate_open_until = _match_time() + GATE_GRACE
 	if _shield_mesh:
 		_shield_mesh.visible = team != Data.BLUE and _protected_from_hero()   # only enemy shields matter to the player; ally domes blocked the camera
 	if _atk_t > 0.0:
@@ -459,7 +482,7 @@ func _physics_process(delta: float) -> void:
 # round 6 MAIN 1a item 1: the Keystone's beam hits grunts for x0.5 so waves reach it; heroes take the full 95
 func beam_damage_to(tgt) -> float:
 	if kind == "Keystone" and tgt != null and tgt.is_in_group("creep"):
-		return atk_dmg * KEYSTONE_GRUNT_BEAM
+		return atk_dmg * (KEYSTONE_GRUNT_BEAM_LATE if unlocked_for() >= BEAM_LATE_AFTER else KEYSTONE_GRUNT_BEAM)
 	return atk_dmg
 
 func _find_target():

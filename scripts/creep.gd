@@ -149,10 +149,14 @@ func look_at_flat(p: Vector3) -> void:
 func _find_target():
 	var best = null
 	var bd := 12.0
+	var sc := get_tree().current_scene
+	var zone_ok: bool = sc != null and sc.has_method("in_spawn_zone")
 	for u in get_tree().get_nodes_in_group("unit"):
 		if not is_instance_valid(u) or u == self: continue
 		if u.get("team") == team or u.get("team") == Data.NEUTRAL: continue
 		if u.get("alive") == false: continue
+		# round 7 MAIN 1a item 1: grunts never pick a hero standing inside its own spawn zone
+		if zone_ok and u.is_in_group("hero") and sc.in_spawn_zone(u.team, u.global_position): continue
 		var d := global_position.distance_to(u.global_position)
 		if d < bd:
 			bd = d; best = u

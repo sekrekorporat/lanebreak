@@ -42,6 +42,9 @@ var _shot_mode := false
 var _clip_mode := false
 var _clip_n := 0
 var demo_end := 40.0
+var demo_idle := false      # round 7 MAIN 1a item 4: --demo-idle, the hero never leaves spawn and gives no input
+var demo_passive := false   # round 7 MAIN 1b item 4: --demo-passive, QA 6's newcomer harness (holds, shoots, buys)
+var spawnkills := 0         # player deaths within 15 m of its own spawn while >= 1 own Colossus stands ([spawnkill])
 # round 3 (MAIN 3): -- --bench runs the 60 s demo headless and prints mean / p95 ms per frame (process + physics).
 # The wall-clock monitors only measure; nothing in the game reads them.
 var bench := false
@@ -80,6 +83,8 @@ func _ready() -> void:
 				_shots.append(ct); ct += 1.0 / cf
 			_shot_mode = true; _clip_mode = true
 		if a.begins_with("--demo-end="): demo_end = float(a.substr(11))
+		if a == "--demo-idle": demo_idle = true
+		if a == "--demo-passive": demo_passive = true
 		if a.begins_with("--qa="): qa_view = a.substr(5)   # --qa=shop: the demo opens the shop at 1.5 s and keeps it open (fixed shop view)
 	_build_world()
 	_build_overlay()
@@ -316,6 +321,51 @@ func spawn_point(t: int, lane: int) -> Vector3:
 	var sgn := 1.0 if t == Data.BLUE else -1.0
 	return Vector3(Data.LANES[lane] * 0.6, 0, 46.0 * sgn)
 
+# round 7 MAIN 1a (MUST 1, QA 6 bug 1: an idle player died 13 times at its own spawn point with both own Colossi up).
+# Spawn zone = within SPAWN_ZONE_R of either spawn point of a team. [design, deviation from spec 7's 15 m: on this map
+# the own Keystone stands 10.8 m and the own Colossi 9.1 / 13.8 m from the spawn points, so a 15 m zone would burn
+# every hero sieging a Colossus and make the Keystone unreachable; 7 m covers the spawn pad and stays clear of the
+# bots' Keystone siege spot (7.8 m).] Enemy heroes inside take SPAWN_WARD_DPS; bots and grunts never pick a hero
+# standing inside its own zone; bots never path into an enemy zone. Real game: the spawn is safe ground and base
+# defences punish divers (QA 6 feel note 2; not measured from footage).
+const SPAWN_ZONE_R := 7.0
+const SPAWN_WARD_DPS := 150.0
+const SPAWN_WARD_TICK := 0.25
+const SPAWN_SAFE := 3.0          # round 7 MAIN 1a item 3: respawn protection, ended early by the hero's own shot / cast
+const SPAWNKILL_R := 15.0        # the [spawnkill] metric keeps spec 7's 15 m
+func in_spawn_zone(t: int, pos: Vector3) -> bool:
+	for l in Data.LANES.size():
+		var sp := spawn_point(t, l)
+		if Vector2(pos.x - sp.x, pos.z - sp.z).length() < SPAWN_ZONE_R: return true
+	return false
+
+# `pos` pushed out of team t's spawn zones (to the edge + margin), unchanged when outside
+func spawn_zone_clamp(t: int, pos: Vector3, margin := 0.6) -> Vector3:
+	for l in Data.LANES.size():
+		var sp := spawn_point(t, l)
+		var d := Vector2(pos.x - sp.x, pos.z - sp.z)
+		if d.length() < SPAWN_ZONE_R + margin:
+			var dir := d.normalized() if d.length() > 0.05 else Vector2(0, -signf(sp.z))   # straight out toward mid
+			return Vector3(sp.x + dir.x * (SPAWN_ZONE_R + margin), pos.y, sp.z + dir.y * (SPAWN_ZONE_R + margin))
+	return pos
+
+var _ward_t := 0.0
+var _ward_toast_t := -99.0
+var ward_hits := 0
+func _spawn_ward_tick(delta: float) -> void:
+	_ward_t += delta
+	if _ward_t < SPAWN_WARD_TICK: return
+	_ward_t -= SPAWN_WARD_TICK
+	for h in all_heroes():
+		if not is_instance_valid(h) or h.get("alive") == false: continue
+		var foe: int = 1 - int(h.team)
+		if not in_spawn_zone(foe, h.global_position): continue
+		ward_hits += 1
+		h.take_damage(SPAWN_WARD_DPS * SPAWN_WARD_TICK, foe, false, h.global_position + Vector3(0, 1, 0))
+		if h == player and match_time - _ward_toast_t > 3.0:
+			_ward_toast_t = match_time
+			_toast("The spawn ward burns you — leave")
+
 func _slab(pos: Vector3, size: Vector3, mat: Material, collide: bool) -> void:
 	var m := MeshInstance3D.new()
 	var bm := BoxMesh.new(); bm.size = size
@@ -453,10 +503,12 @@ func _physics_process(delta: float) -> void:
 		if _camp_respawn[k] <= 0.0:
 			_camp_respawn.erase(k)
 			_spawn_camp(k)
+	_spawn_ward_tick(delta)
 	if not player.alive:
 		player.respawn_timer -= delta
 		if player.respawn_timer <= 0.0:
 			player.respawn(spawn_point(Data.BLUE, 0))
+			player.spawn_safe_t = SPAWN_SAFE
 			_toast("Back in the fight.")
 
 const BOTS_REPORT := [300.0, 600.0, 900.0]
@@ -480,6 +532,19 @@ func wave_scale() -> float:
 # round 6 MAIN 1a item 1 [design, own rule]: a lane whose enemy Colossus is down sends waves with +30 % health and
 # damage (they march on to the Keystone; real game: a won lane rolls on into the base, IGN bot match 8:30-11:00)
 var SNOWBALL := float(OS.get_environment("LB_SNOW")) if OS.get_environment("LB_SNOW") != "" else 1.30
+# round 7 MAIN 1b item 2: from the moment a team's Keystone is unlocked, the attackers' waves in a broken lane gain
+# +SIEGE_STEP hp and damage every 30 s on top of SNOWBALL, the lane total capped at x2.5 [design]
+var SIEGE_STEP := float(OS.get_environment("LB_SIEGE")) if OS.get_environment("LB_SIEGE") != "" else 0.10
+const SIEGE_EVERY := 30.0
+const SIEGE_CAP := 2.5
+var ks_unlocked_at := {0: -1.0, 1: -1.0}   # team -> match time its Keystone was unlocked
+func lane_mult(team: int, lane: int) -> float:
+	if not lane_broken(team, lane): return 1.0
+	var m := SNOWBALL
+	var ua: float = float(ks_unlocked_at.get(1 - team, -1.0))
+	if ua >= 0.0:
+		m *= 1.0 + SIEGE_STEP * floorf(maxf(0.0, match_time - ua) / SIEGE_EVERY)
+	return minf(m, SIEGE_CAP)
 func lane_broken(team: int, lane: int) -> bool:
 	var w = towers.get("%d:Colossus:%d" % [1 - team, lane])
 	return w == null or not is_instance_valid(w) or not w.alive
@@ -488,7 +553,7 @@ func _spawn_wave(team: int, lane: int) -> void:
 	var lx: float = Data.LANES[lane]
 	var from_z := Data.BLUE_BASE_Z - 4 if team == Data.BLUE else Data.RED_BASE_Z + 4
 	var dir := Vector3(0, 0, -1) if team == Data.BLUE else Vector3(0, 0, 1)
-	var ws := wave_scale() * (SNOWBALL if lane_broken(team, lane) else 1.0)
+	var ws := wave_scale() * lane_mult(team, lane)
 	for i in 3:
 		var c := Creep.new()
 		c.setup(team, false, dir, lx)
@@ -583,6 +648,9 @@ func on_tower_down(tw: Tower, by_team: int) -> void:
 		_toast("Enemy %s down! +%d Shards" % [tw.kind, reward])
 	if tw.kind == "Colossus":
 		_toast("%s KEYSTONE is now vulnerable!" % ("Enemy" if tw.team == Data.RED else "Your"))
+		if float(ks_unlocked_at.get(tw.team, -1.0)) < 0.0:
+			ks_unlocked_at[tw.team] = match_time
+			print("[siege] %s Keystone unlocked t=%.1f" % [Data.team_name(tw.team), match_time])
 	if tw.kind == "Keystone":
 		_end(tw.team == Data.RED, tw)
 
@@ -626,10 +694,21 @@ func _note_last_hit() -> void:
 
 func _on_player_died() -> void:
 	player.respawn_timer = 6.0 + match_time / 60.0 * 1.5
+	if player.global_position.distance_to(spawn_point(Data.BLUE, 0)) < SPAWNKILL_R and _own_colossus_up(Data.BLUE):
+		spawnkills += 1
 	_last_php = -1.0
 	_toast("You were slain")
 	var by := Data.RED
 	on_hero_killed(player, by)
+
+func _own_colossus_up(t: int) -> bool:
+	for l in Data.LANES.size():
+		var w = towers.get("%d:Colossus:%d" % [t, l])
+		if w != null and is_instance_valid(w) and w.alive: return true
+	return false
+
+func _print_spawnkill() -> void:
+	print("[spawnkill] %d (player deaths within %d m of its own spawn while >= 1 own Colossus stands; target 0) | ward ticks on enemy heroes %d" % [spawnkills, int(SPAWNKILL_R), ward_hits])
 
 var end_win := false
 var match_over_at := -1.0
@@ -648,6 +727,7 @@ func _end(win: bool, ks: Tower = null) -> void:
 		for b in bots: print(b.report_line(match_time))
 		_print_idle()
 		_print_pace()
+		_print_spawnkill()
 		while _follow_i < FOLLOW_CHECKS.size():
 			print("[follow] %d:00 match over (ended %d:%02d)" % [int(FOLLOW_CHECKS[_follow_i]) / 60, int(match_time) / 60, int(match_time) % 60])
 			_follow_i += 1
@@ -931,13 +1011,20 @@ func _demo_step(delta: float) -> void:
 			print("[bench] %d frames, mean %.2f ms, p95 %.2f ms, max %.2f ms per frame (wall time between frames = process + physics, headless, %d cores)" % [srt.size(), tot / srt.size(), srt[int(srt.size() * 0.95)], srt[-1], OS.get_processor_count()])
 		_print_idle()
 		_print_pace()
+		_print_spawnkill()
 		print("[demo] reached end, quitting")
 		get_tree().quit()
 		return
 	if qa_view == "objectives":
 		_qa_objectives()
 		return
+	if demo_idle:   # round 7 MAIN 1a item 4: never leaves spawn, no input at all
+		player.want_fire = false; player.want_move = Vector3.ZERO
+		return
 	_follow_tick()
+	if demo_passive:
+		_demo_passive_step(delta)
+		return
 	var p := player
 	if not p.alive:
 		p.want_fire = false; p.want_move = Vector3.ZERO
@@ -1231,6 +1318,64 @@ func _qa_objectives() -> void:
 	var aim := tp + Vector3(0, tw._height() * 0.55, 0)
 	var dir := aim - p.cam.global_position
 	p.set_look(atan2(-dir.x, -dir.z), clampf(atan2(dir.y, maxf(0.1, Vector2(dir.x, dir.z).length())), -0.35, 0.35))
+
+# round 7 MAIN 1b item 4: --demo-passive = QA 6's newcomer harness. The hero holds 6 m on its own side of the left
+# lane's middle (z +6), aims at the nearest enemy (orbs first, as the demo) and fires when it is within gun range,
+# casts its two damage abilities at a grunt / hero within 22 m at most every 4 s, buys its bot build order from 1:00
+# (as the demo does; no scripted 6000-shard grant), spends ability points, uses a heal active below 45 % and reloads.
+# It never follows a wave and never retreats.
+var _pas_cast_t := 0.0
+func _demo_passive_step(delta: float) -> void:
+	var p := player
+	if not p.alive:
+		p.want_fire = false; p.want_move = Vector3.ZERO
+		return
+	var lx: float = Data.LANES[0]
+	var tgt = _nearest_enemy(true)
+	var orb = _nearest_orb()
+	var aim_pos := Vector3.ZERO
+	var has_aim := false
+	if orb:
+		aim_pos = orb.global_position; has_aim = true
+	elif tgt:
+		aim_pos = tgt.global_position + Vector3(0, 1.0 if not tgt.is_in_group("tower") else 3.0, 0); has_aim = true
+	if has_aim and p.global_position.distance_to(aim_pos) < p.gun_range:
+		var dir := aim_pos - p.cam.global_position
+		p.set_look(lerp_angle(p.yaw, atan2(-dir.x, -dir.z), 0.25), lerpf(p.pitch, clampf(atan2(dir.y, maxf(0.1, Vector2(dir.x, dir.z).length())), -0.35, 0.35), 0.25))
+		p.want_fire = true
+	else:
+		p.want_fire = false
+		p.set_look(lerp_angle(p.yaw, 0.0, 0.1), lerpf(p.pitch, -0.05, 0.1))
+	if demo_t > 60.0:
+		for id in Data.BOT_BUILDS.get(p.hero_id, []):
+			if p.owns(id): continue
+			var it: Dictionary = Data.item(id)
+			if p.shards >= int(it.cost) and p.buy_item(it): hud.refresh_items()
+			break
+	if tgt and is_instance_valid(tgt) and not tgt.is_in_group("tower") and p.global_position.distance_to(tgt.global_position) < 22.0:
+		_pas_cast_t -= delta
+		if _pas_cast_t <= 0.0:
+			for i in [1, 2]:
+				if p.ab_cd[i] <= 0.0 and p.try_ability(i):
+					_pas_cast_t = 4.0
+					break
+	if p.hp < p.max_hp * 0.45:
+		var acts := p.actives()
+		for i in acts.size():
+			if acts[i].active.kind == "heal":
+				p.use_active(i)
+	if p.ap > 0:
+		var best := -1
+		for i in 4:
+			if p.ab_level[i] < 3 and Data.AP_COST[p.ab_level[i]] <= p.ap and (best < 0 or p.ab_level[i] < p.ab_level[best]):
+				best = i
+		if best >= 0:
+			p.upgrade_ability(best)
+	if p.ammo == 0 and not p._reloading:
+		p.start_reload()
+	var mv := Vector3(lx, 0, 6.0) - p.global_position
+	mv.y = 0
+	p.want_move = mv.normalized() if mv.length() > 0.6 else Vector3.ZERO
 
 func _demo_keystone_open():
 	var ks = keystones.get(Data.RED)
@@ -1609,6 +1754,107 @@ func _death_screen_check() -> Array:
 	p.global_position = keep_pos
 	return [dead_ok, sat_dead, px, plate_ok, shop_ok, alive_ok, who, sat_back]
 
+# round 7 MAIN 1a selftests: spawn zone, spawn ward, respawn protection
+func _selftest_spawn(R: Array) -> void:
+	var p := player
+	var b: BotHero = null
+	for x in bots:
+		if x.team == Data.RED and x.lane == 0: b = x
+	var p_pos0 := p.global_position
+	var b_pos0 := b.global_position
+	var sp := spawn_point(Data.BLUE, 0)
+	b.process_mode = Node.PROCESS_MODE_DISABLED   # frozen: only the calls below act on it
+	p.global_position = sp
+	b.global_position = sp + Vector3(0, 0, -12.0)
+	var t_in = b._find_target()
+	b._scan()
+	var scan_in = b._hero_tgt
+	p.global_position = sp + Vector3(0, 0, -10.0)
+	var t_out = b._find_target()
+	_check("bot ignores a hero inside its own spawn zone (in: target %s, scan %s; 2 m outside the zone: %s)" % [t_in.name if t_in else "-", scan_in.name if scan_in else "-", t_out.name if t_out else "-"], t_in != p and scan_in != p and t_out == p, R)
+	var rc := Creep.new(); rc.setup(Data.RED, false, Vector3(0, 0, 1), Data.LANES[0]); add_child(rc)
+	rc.global_position = sp + Vector3(0, 0, -3.0)
+	p.global_position = sp
+	var rc_t = rc._find_target()
+	_check("grunt ignores a hero inside its own spawn zone (target %s)" % (rc_t.name if rc_t else "-"), rc_t != p, R)
+	rc.queue_free()
+	var clamp_d := Vector2(spawn_zone_clamp(Data.BLUE, sp + Vector3(1, 0, -2)).x - sp.x, spawn_zone_clamp(Data.BLUE, sp + Vector3(1, 0, -2)).z - sp.z).length()
+	_check("bot destinations are pushed out of an enemy spawn zone (%.1f m from the spawn point, zone %.0f m)" % [clamp_d, SPAWN_ZONE_R], clamp_d >= SPAWN_ZONE_R, R)
+	# ward: 4 ticks = 1 s
+	b.global_position = sp + Vector3(1, 0, 0)
+	b.hp = b.max_hp; b.shield = 0.0; b.spawn_safe_t = 0.0
+	var bh0 := b.hp
+	p.global_position = spawn_point(Data.RED, 0) + Vector3(-1, 0, 0)
+	p.hp = p.max_hp; p.shield = 0.0; p.spawn_safe_t = 0.0
+	var ph0 := p.hp
+	var toasts0 := toast_log.size()
+	for k in 4: _spawn_ward_tick(SPAWN_WARD_TICK)
+	var bdrop := bh0 - b.hp
+	var pdrop := ph0 - p.hp
+	var told := toast_log.slice(toasts0).any(func(x): return String(x).contains("spawn ward"))
+	_check("enemy hero in the spawn zone takes 150 hp/s (bot %.1f, player %.1f in 1 s, toast %s)" % [bdrop, pdrop, told], absf(bdrop - SPAWN_WARD_DPS * (1.0 - minf(b.dmg_red, 0.6))) < 0.6 and absf(pdrop - SPAWN_WARD_DPS * (1.0 - p.dmg_reduction)) < 0.6 and told, R)
+	# respawn protection
+	p.global_position = sp + Vector3(0, 0, -20.0)
+	p.hp = p.max_hp
+	p.spawn_safe_t = SPAWN_SAFE
+	var h1 := p.hp
+	p.take_damage(100.0, Data.RED, false, p.global_position)
+	var blocked := p.hp == h1
+	p._fire_cd = 0.0; p._reloading = false; p.ammo = maxi(p.ammo, 1)
+	p._try_fire()
+	var ended := p.spawn_safe_t == 0.0
+	p.take_damage(100.0, Data.RED, false, p.global_position)
+	var hurt := p.hp < h1
+	b.respawn()
+	var bsafe := b.spawn_safe_t
+	var bh1 := b.hp
+	b.take_damage(100.0, Data.BLUE, false, b.global_position)
+	var bblock := b.hp == bh1
+	_check("3 s respawn protection ends on the first shot (player blocked %s, ended %s, hurt after %s; bot %.1f s blocked %s)" % [blocked, ended, hurt, bsafe, bblock], blocked and ended and hurt and is_equal_approx(bsafe, SPAWN_SAFE) and bblock, R)
+	b.spawn_safe_t = 0.0
+	p.hp = p.max_hp
+	p.global_position = p_pos0
+	b.global_position = b_pos0
+	b.process_mode = Node.PROCESS_MODE_INHERIT
+	await get_tree().physics_frame
+
+# round 7 MAIN 1b selftests (enemy Keystone just unlocked): gate grace, siege waves, late beam on grunts
+func _selftest_siege(R: Array, pr: Tower) -> void:
+	var mt0 := match_time
+	var ua: float = float(ks_unlocked_at.get(Data.RED, -1.0))
+	var m0 := lane_mult(Data.BLUE, 0)
+	match_time = ua + 30.0
+	var m1 := lane_mult(Data.BLUE, 0)
+	match_time = ua + 300.0
+	var m2 := lane_mult(Data.BLUE, 0)
+	var m3 := lane_mult(Data.BLUE, 1)
+	_check("siege waves +10 %% per 30 s, cap x2.5 (unlocked at %.1f: x%.2f, +30 s x%.2f, +5:00 x%.2f, unbroken lane x%.2f)" % [ua, m0, m1, m2, m3], ua >= 0.0 and is_equal_approx(m0, SNOWBALL) and is_equal_approx(m1, SNOWBALL * (1.0 + SIEGE_STEP)) and is_equal_approx(m2, SIEGE_CAP) and is_equal_approx(m3, 1.0), R)
+	var tg := Creep.new(); tg.setup(Data.BLUE, false, Vector3(0, 0, -1), 0.0); add_child(tg)
+	match_time = ua + 10.0
+	var b_early := pr.beam_damage_to(tg)
+	match_time = ua + 181.0
+	var b_late := pr.beam_damage_to(tg)
+	_check("Keystone beam on grunts x%.2f -> x%.2f after 3:00 unlocked (%.1f -> %.1f)" % [pr.KEYSTONE_GRUNT_BEAM, pr.KEYSTONE_GRUNT_BEAM_LATE, b_early, b_late], is_equal_approx(b_early, pr.atk_dmg * pr.KEYSTONE_GRUNT_BEAM) and is_equal_approx(b_late, pr.atk_dmg * pr.KEYSTONE_GRUNT_BEAM_LATE), R)
+	match_time = mt0
+	tg.max_hp = 1000000.0; tg.hp = tg.max_hp   # the beam must not kill it inside the two frames
+	tg.global_position = pr.global_position + Vector3(0, 0, 12.0)
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	var open_with := not pr._protected_from_hero()
+	if is_instance_valid(tg): tg.alive = false
+	await get_tree().physics_frame
+	var open_after := not pr._protected_from_hero()
+	var t_gone := match_time
+	match_time = t_gone + pr.GATE_GRACE - 0.2
+	var open_59 := not pr._protected_from_hero()
+	match_time = t_gone + pr.GATE_GRACE + 0.2
+	var shut_61 := pr._protected_from_hero()
+	_check("Keystone gate stays open 6 s after the last grunt (with grunt %s, right after %s, 5.8 s %s, shut at 6.2 s %s)" % [open_with, open_after, open_59, shut_61], open_with and open_after and open_59 and shut_61, R)
+	match_time = mt0
+	pr._gate_open_until = -1.0
+	if is_instance_valid(tg): tg.queue_free()
+	await get_tree().physics_frame
+
 func _run_selftest() -> void:
 	_start_match()
 	await get_tree().create_timer(0.5).timeout
@@ -1759,6 +2005,7 @@ func _run_selftest() -> void:
 	_check("death screen: world saturation %.2f while down (<= 0.16), plate shown, count digits %d px (>= 28), last hit '%s'" % [dsr[1], dsr[2], dsr[6]], dsr[0] and dsr[1] <= 0.16 and dsr[3] and dsr[2] >= 28, R)
 	_check("shop opens while dead (B key)", dsr[4], R)
 	_check("world saturation back to normal after respawn (%.2f, normal %.2f)" % [dsr[7], death_screen.base_sat], dsr[5] and is_equal_approx(dsr[7], death_screen.base_sat), R)
+	await _selftest_spawn(R)
 	# keystone
 	var pr: Tower = keystones[Data.RED]
 	_check("enemy Keystone locked while both Colossi stand", keystone_locked(Data.RED), R)
@@ -1771,6 +2018,7 @@ func _run_selftest() -> void:
 	await get_tree().physics_frame
 	_check("Colossus down unlocks the Keystone", not keystone_locked(Data.RED), R)
 	var wave_after := [_wave_hp(Data.BLUE, 0), _wave_hp(Data.BLUE, 1)]
+	await _selftest_siege(R, pr)
 	_check("waves buffed +30 %% only after their lane's Colossus fell (lane 0 %.0f -> %.0f, lane 1 %.0f -> %.0f)" % [wave_before[0], wave_after[0], wave_before[1], wave_after[1]], is_equal_approx(wave_after[0], wave_before[0] * SNOWBALL) and is_equal_approx(wave_after[1], wave_before[1]), R)
 	_check("a destroyed objective leaves a rubble pile", get_tree().get_nodes_in_group("rubble").size() >= 1, R)
 	_check("street dressing: >= 12 signs, lamps, <= 16 lamp lights, >= 300 windows, 12 cover props (%s)" % str({"signs": world.stats.get("signs", 0), "lamps": world.stats.get("lamps", 0), "lights": world.lights, "windows": world.stats.get("windows", 0), "props": world.stats.get("props", 0), "mm": world.stats.get("multimeshes", 0)}), world.stats.get("signs", 0) >= 12 and world.stats.get("lamps", 0) >= 16 and world.lights <= 16 and world.stats.get("windows", 0) >= 300 and world.stats.get("props", 0) == 12, R)

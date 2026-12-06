@@ -70,6 +70,7 @@ var _stuck_pos := Vector3.ZERO
 var _stuck_t := 0.0
 var _idle_t := 0.0
 var _fx = null
+var spawn_safe_t := 0.0              # round 7 MAIN 1a item 3: 3 s respawn protection, ended by its own shot / cast
 
 func setup(t: int, ln: int, hid: String) -> void:
 	team = t
@@ -186,8 +187,10 @@ var _grunts_near := 0         # enemy grunts within 16 m
 
 func _scan() -> void:
 	_hero_tgt = null; _hero_d = 999.0; _grunts_near = 0
+	var m = _main()
 	for u in get_tree().get_nodes_in_group("hero"):
 		if not is_instance_valid(u) or u == self or u.get("team") == team or u.get("alive") == false: continue
+		if m and m.in_spawn_zone(u.team, u.global_position): continue   # round 7 MAIN 1a item 1: a hero in its own spawn is off limits
 		var d := global_position.distance_to(u.global_position)
 		if d < _hero_d: _hero_d = d; _hero_tgt = u
 	for c in get_tree().get_nodes_in_group("creep"):
@@ -234,6 +237,7 @@ func _physics_process(delta: float) -> void:
 		if _respawn_t <= 0.0:
 			respawn()
 		return
+	if spawn_safe_t > 0.0: spawn_safe_t = maxf(0.0, spawn_safe_t - delta)
 	level_t += delta / 60.0
 	var at_base := global_position.distance_to(home) < 9.0
 	if hp < max_hp:
@@ -297,6 +301,14 @@ func _physics_process(delta: float) -> void:
 			firing = true
 			if _atk_t <= 0.0:
 				_shoot(obj)
+	# round 7 MAIN 1a item 1: never path into an enemy spawn zone; inside one, leave at once
+	var mz = _main()
+	if mz and mz.has_method("spawn_zone_clamp"):
+		var foe := 1 - team
+		if mz.in_spawn_zone(foe, global_position):
+			dest = mz.spawn_zone_clamp(foe, global_position, 2.5)
+		else:
+			dest = mz.spawn_zone_clamp(foe, dest)
 	# travel: far from where it wants to be and nothing to fight -> mobility ability / dash toward it
 	var far: float = Vector2(dest.x - global_position.x, dest.z - global_position.z).length()
 	if not firing and far > 30.0 and _move_t <= 0.0:
@@ -444,6 +456,7 @@ func _cast(i: int, tgt, to: Vector3) -> void:
 	var cd: float = Data.hero(hero_id).abilities[i].cd
 	ab_cd[i] = cd * (1.0 - cdr)
 	casts[i] += 1
+	spawn_safe_t = 0.0
 	_cast_t = 0.6
 	if model: model.one_shot("Spell_Simple_Shoot", 0.35)
 	var from := global_position + Vector3(0, 1.2, 0)
@@ -570,10 +583,12 @@ func look_at_flat(p: Vector3) -> void:
 func _find_target():
 	var best = null
 	var bd := 30.0
+	var m = _main()
 	for g in ["hero","creep"]:
 		for u in get_tree().get_nodes_in_group(g):
 			if not is_instance_valid(u) or u == self: continue
 			if u.get("team") == team or u.get("team") == Data.NEUTRAL or u.get("alive") == false: continue
+			if g == "hero" and m and m.in_spawn_zone(u.team, u.global_position): continue   # round 7 MAIN 1a item 1
 			var d := global_position.distance_to(u.global_position)
 			if g == "hero": d -= 6.0    # prefer heroes
 			if d < bd: bd = d; best = u
@@ -588,6 +603,7 @@ func _siege_target():
 
 func _shoot(tgt) -> void:
 	_atk_t = atk_cd / (1.4 if _capacitor_t > 0.0 else 1.0)
+	spawn_safe_t = 0.0
 	var muzzle := global_position + Vector3(0,1.4,0)
 	if model and model.muzzle_tip: muzzle = model.muzzle_tip.global_position
 	var aim = tgt.global_position + Vector3(0, 1.0, 0)
@@ -605,7 +621,7 @@ func _shoot(tgt) -> void:
 	Audio.play_at("shoot_heavy" if hero_id == "sable" else "shoot", global_position, -12.0, 1.1)
 
 func take_damage(amount: float, from_team: int, crit := false, hit_pos := Vector3.ZERO) -> void:
-	if not alive or from_team == team:
+	if not alive or from_team == team or spawn_safe_t > 0.0:
 		return
 	amount *= (1.0 - minf(dmg_red, 0.6))
 	if shield > 0.0:
@@ -637,6 +653,7 @@ func respawn() -> void:
 	velocity = Vector3.ZERO
 	stamina = float(stamina_max)
 	_stuck_pos = home; _stuck_t = 0.0
+	spawn_safe_t = 3.0                   # round 7 MAIN 1a item 3
 	_update_bar()
 
 # spec MAIN 2 item 5: one [bots] line per bot at 5:00 / 10:00 / 15:00 (main.gd calls it)
