@@ -587,7 +587,8 @@ func step() -> void:
 # ---------------- round 8 (SOUND 7 AUDIO 5 item 2): late-game cues ----------------
 # keystone_crack(pos, own): a 0.8 s low cracking rumble (crackle bursts of mid-band noise + 45 Hz sine + dark rumble),
 # -8 dB, 2D for our own Keystone, 3D for the enemy's. main.gd calls it from on_keystone_cracking (merge script); the
-# phase-2 break (Tower.phase 1 -> 2, MAIN 2) is caught here by _poll_keystones, so no MAIN line is needed for it.
+# phase-2 break (Tower.phase 1 -> 2, MAIN 2) is caught here by _poll_keystones as well as by MAIN's on_keystone_phase2;
+# a 1.5 s gap keeps it to one crack.
 # spawn_ward_warn(): the hurt voice at pitch 0.7 + a 0.3 s 600 Hz buzz, at most once per 3 s (the toast's gate).
 # Both print a [sndobj] line (rare events, so always, not only under --audiolog) and append to snd_obj_log.
 const KS_CRACK_DB := -8.0
@@ -595,11 +596,28 @@ const WARD_GATE := 3.0
 var snd_obj_log: Array = []
 var _ward_snd_t := -99.0
 var _ks_phase := {}
-func keystone_crack(pos: Vector3, own := false) -> void:
+const KS_CRACK_GAP := 1.5   # MAIN's on_keystone_phase2 calls keystone_crack and _poll_keystones sees the same break
+var _ks_crack_t := -99.0
+## own: true = our Keystone (2D), false = enemy (3D at pos); null = work it out from the Keystone nearest to pos.
+func keystone_crack(pos: Vector3, own = null) -> bool:
+	if _t - _ks_crack_t < KS_CRACK_GAP: return false
+	_ks_crack_t = _t
+	if own == null: own = _ks_is_own(pos)
 	snd_obj_log.append("crack")
 	print("[sndobj] t=%.2f crack %s" % [_t, "own 2d" if own else "enemy 3d"])
 	if own: play("ks_crack", KS_CRACK_DB)
 	else: play_at("ks_crack", pos, KS_CRACK_DB)
+	return true
+
+func _ks_is_own(pos: Vector3) -> bool:
+	var m = get_tree().current_scene if get_tree() else null
+	if m == null or not ("keystones" in m) or m.get("player") == null: return false
+	var best = null; var bd := 1e9
+	for tw in m.keystones.values():
+		if tw == null or not is_instance_valid(tw): continue
+		var d: float = tw.global_position.distance_to(pos)
+		if d < bd: bd = d; best = tw
+	return best != null and bd < 6.0 and best.team == m.player.team
 
 func spawn_ward_warn() -> bool:
 	if _t - _ward_snd_t < WARD_GATE: return false

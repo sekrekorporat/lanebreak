@@ -834,7 +834,9 @@ func side08a(main: Node) -> Array:
 		cam_ok and absf(FX.GROUND_FX_K - 1.5) < 0.001 and ring_max >= 5.9])
 	# 6. SIDE A 3: late-game cues log [sndobj] lines, the ward cue keeps a 3 s gate, both voices sit apart from the alarm
 	var n0: int = Audio.snd_obj_log.size()
-	Audio.keystone_crack(pl.global_position + Vector3(0, 0, -20), false)
+	Audio._ks_crack_t = -99.0
+	var c1: bool = Audio.keystone_crack(pl.global_position + Vector3(0, 0, -20), false)
+	var c2: bool = Audio.keystone_crack(pl.global_position + Vector3(0, 0, -20))   # MAIN's phase-2 call + the poll: one crack
 	Audio._ward_snd_t = -99.0
 	var w1: bool = Audio.spawn_ward_warn()
 	var w2: bool = Audio.spawn_ward_warn()
@@ -844,8 +846,8 @@ func side08a(main: Node) -> Array:
 	var c_ward := centroid(Audio._streams.get("ward_buzz"))
 	var apart := func(a: float, b: float) -> float: return absf(a - b) / maxf(b, 1.0)
 	var st_ok: bool = Audio._streams.get("ks_crack") != null and absf(Audio._streams["ks_crack"].get_length() - 0.8) < 0.01
-	out.append(["late-game cues r8: log %s (second ward in 3 s blocked %s); centroid alarm %.0f Hz, crack %.0f Hz (%.0f %% apart), ward buzz %.0f Hz (%.0f %% apart)" % [str(got_log), str(w1 and not w2), c_alarm, c_crack, 100.0 * apart.call(c_crack, c_alarm), c_ward, 100.0 * apart.call(c_ward, c_alarm)],
-		got_log == ["crack", "ward"] and w1 and not w2 and st_ok and apart.call(c_crack, c_alarm) >= 0.15 and apart.call(c_ward, c_alarm) >= 0.15])
+	out.append(["late-game cues r8: log %s (second ward in 3 s blocked %s, double crack blocked %s); centroid alarm %.0f Hz, crack %.0f Hz (%.0f %% apart), ward buzz %.0f Hz (%.0f %% apart)" % [str(got_log), str(w1 and not w2), str(c1 and not c2), c_alarm, c_crack, 100.0 * apart.call(c_crack, c_alarm), c_ward, 100.0 * apart.call(c_ward, c_alarm)],
+		got_log == ["crack", "ward"] and c1 and not c2 and w1 and not w2 and st_ok and apart.call(c_crack, c_alarm) >= 0.15 and apart.call(c_ward, c_alarm) >= 0.15])
 	return out
 
 ## shoulder width as a fraction of the 16:9 frame width: clavicle-to-upperarm joints of both sides projected like
