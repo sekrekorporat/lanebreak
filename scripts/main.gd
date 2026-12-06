@@ -538,6 +538,40 @@ func front_objective(team: int, lane: int):
 	var p = keystones.get(team)
 	return p if p and is_instance_valid(p) and p.alive else null
 
+# round 9 MAIN 4 item 2: where a push stalls, every 60 s per attacking team: the enemy lanes whose gate pair is down,
+# the enemy Wardstones' hp, where this team's heroes are, how many of its grunts stand past the enemy gate line
+var _push_next := 60.0
+func hero_where(h) -> String:
+	if not h.alive: return "dead"
+	var p: Vector3 = h.global_position
+	var own := Data.team_sign(h.team)
+	if absf(p.z) > Data.GATE_Z:
+		return "own-base" if signf(p.z) == own else "enemy-base"
+	var best := -1; var bd := 1e9
+	for l in Data.LANES.size():
+		var d := absf(p.x - Data.LANES[l])
+		if d < bd: bd = d; best = l
+	return Data.LANE_NAMES[best] if bd <= Data.LANE_HALF_WIDTH + 3.0 else "jungle"
+func push_line(tm: int) -> String:
+	var en := 1 - tm
+	var open: Array = []
+	for l in Data.LANES.size():
+		if lane_gate_open(en, l): open.append(Data.LANE_NAMES[l])
+	var ws: Array = []
+	for i in 2:
+		var w = _alive_tower("%d:Wardstone:%d" % [en, i])
+		ws.append("%d" % int(w.hp) if w else "down")
+	var hs: Array = []
+	for h in all_heroes():
+		if is_instance_valid(h) and h.team == tm: hs.append(hero_where(h))
+	var past := 0
+	var esgn := Data.team_sign(en)
+	for c in group_cached("creep"):
+		if is_instance_valid(c) and c.get("team") == tm and c.get("alive") and c.global_position.z * esgn > Data.GATE_Z: past += 1
+	var ks = keystones.get(en)
+	var t := int(match_time)
+	return "[push] t=%d:%02d %s: gates open %s · wardstones hp %s · keystone %s · heroes at %s · grunts past gate %d" % [t / 60, t % 60, Data.team_name(tm), str(open), "/".join(ws), ("%d%s" % [int(ks.hp), " p2" if ks.phase == 2 else ""]) if ks and is_instance_valid(ks) and ks.alive else "down", ", ".join(hs), past]
+
 # the lane's chain before the base (Bulwark, Colossus, both Gatewardens) is down
 func lane_gate_open(team: int, lane: int) -> bool:
 	for i in 2:
@@ -627,6 +661,9 @@ func _main_tick(delta: float) -> void:
 			_camp_respawn.erase(k)
 			_spawn_camp(k)
 	_spawn_ward_tick(delta)
+	if match_time >= _push_next:
+		_push_next += 60.0
+		for tm in [Data.BLUE, Data.RED]: print(push_line(tm))
 	if not player.alive:
 		player.respawn_timer -= delta
 		if player.respawn_timer <= 0.0:
