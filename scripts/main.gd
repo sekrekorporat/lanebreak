@@ -1080,15 +1080,18 @@ func _toggle_pause() -> void:
 		_panel = CanvasLayer.new(); _panel.layer = 28; _panel.process_mode = Node.PROCESS_MODE_ALWAYS; add_child(_panel)
 		var r := Control.new(); r.set_anchors_preset(Control.PRESET_FULL_RECT); r.theme = hud.theme_; _panel.add_child(r)
 		var bg := ColorRect.new(); bg.color = Color(0.02, 0.03, 0.06, 0.8); bg.set_anchors_preset(Control.PRESET_FULL_RECT); r.add_child(bg)
-		var v := VBoxContainer.new(); v.set_anchors_preset(Control.PRESET_CENTER); v.position = Vector2(-200, -160); v.custom_minimum_size.x = 400
-		v.add_theme_constant_override("separation", 12); r.add_child(v)
+		# round 9 MAIN 2 item 1 (REGRESSION r8: a manual position after add_child put the box at the top-left corner, only
+		# its bottom-right showed): a full-rect CenterContainer centres the 480 px box at any window size (Godot docs,
+		# "Using Containers": CenterContainer keeps children at their minimum size in the centre)
+		var cc := CenterContainer.new(); cc.name = "PauseCenter"; cc.set_anchors_preset(Control.PRESET_FULL_RECT); r.add_child(cc)
+		var v := VBoxContainer.new(); v.name = "PauseBox"; v.custom_minimum_size.x = 480
+		v.add_theme_constant_override("separation", 12); cc.add_child(v)
 		GameHUD.label(v, "PAUSED", 48, Color(0.8, 0.9, 1.0)).horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		Audio.build_volume_rows(v)   # Master / Music / SFX / UI, saved to user://settings.cfg (SIDE A 3)
 		_build_sens_row(v)
 		var b := Button.new(); b.text = "Resume (Esc)"; b.pressed.connect(close_panel); v.add_child(b)
 		var q := Button.new(); q.text = "Quit"; q.pressed.connect(quit_game); v.add_child(q)
 		for pb in [b, q]: pb.pressed.connect(func(): Audio.play_ui("click", -10.0))
-		v.position = Vector2(-240, -190); v.custom_minimum_size.x = 480
 		_min_font(v, PAUSE_FONT)   # round 8 MAIN 4 item 6: pause text >= 20 px on the 1280x720 canvas (was 12 / 9.3 px)
 	elif state == S.PAUSE:
 		close_panel()
@@ -1098,6 +1101,12 @@ func _min_font(root: Node, px: int) -> void:
 	for n in root.find_children("*", "Control", true, false):
 		if n is Label or n is Button or n is LineEdit or n is CheckBox or n is OptionButton:
 			if n.get_theme_font_size("font_size") < px: n.add_theme_font_size_override("font_size", px)
+
+# round 9 MAIN 2 item 1: the pause box's rect and the viewport rect (selftest: box inside the viewport, centred)
+func pause_box_rect() -> Rect2:
+	if _panel == null or not is_instance_valid(_panel): return Rect2()
+	var v = _panel.find_child("PauseBox", true, false)
+	return v.get_global_rect() if v else Rect2()
 
 # smallest font size of the visible text in the pause panel (selftest)
 func pause_min_font() -> int:
@@ -1351,7 +1360,7 @@ func _demo_step(delta: float) -> void:
 			push_z = _demo_follow_z(lx)   # round 7 MAIN 2 item 4: the near enemy Bulwark fell -> follow the wave
 	elif demo_t > 28.0:
 		var front := 99.0
-		for c in get_tree().get_nodes_in_group("creep"):
+		for c in group_cached("creep"):
 			if is_instance_valid(c) and c.alive and c.team == Data.BLUE and absf(c.global_position.x - lx) < 7.0:
 				front = minf(front, c.global_position.z)
 		push_z = maxf(push_z, (front + 3.5) if front < 98.0 else -3.0)
@@ -1363,7 +1372,7 @@ func _demo_step(delta: float) -> void:
 		var kdir := Vector3(lx - kp.x, 0, 16.0).normalized()
 		var stand := kp + kdir * (7.0 if ks_open.phase == 2 else 16.0)   # round 8: phase 2 counts only from inside the ring
 		var wf := 99.0
-		for c in get_tree().get_nodes_in_group("creep"):
+		for c in group_cached("creep"):
 			if is_instance_valid(c) and c.alive and c.team == Data.BLUE and c.global_position.z < -20.0 and absf(c.global_position.x - lx * 0.5) < 14.0:
 				wf = minf(wf, c.global_position.z)
 		# no wave in front: hold in the lane just outside the beam (23.5 m) where the Keystone is in sight past the
@@ -1461,7 +1470,7 @@ func _demo_step(delta: float) -> void:
 		var ebl = towers.get("%d:Bulwark:0" % Data.RED)
 		var fwd := -p.cam.global_basis.z
 		var front_n := 0
-		for u in get_tree().get_nodes_in_group("unit"):
+		for u in group_cached("unit"):
 			if is_instance_valid(u) and u != p and u.get("team") == Data.RED and u.get("alive") and not u.is_in_group("tower"):
 				var dv: Vector3 = u.global_position - p.global_position
 				if dv.length() < 25.0 and dv.normalized().dot(fwd) > 0.5:
@@ -1470,16 +1479,16 @@ func _demo_step(delta: float) -> void:
 		for h in all_heroes():
 			if h.team == Data.RED: eh.append("(%.0f,%.0f,%s)" % [h.global_position.x, h.global_position.z, h.alive])
 		var rc := []
-		for c in get_tree().get_nodes_in_group("creep"):
+		for c in group_cached("creep"):
 			if is_instance_valid(c) and c.alive and c.team == Data.RED and absf(c.global_position.x - lx) < 8: rc.append("%.0f" % c.global_position.z)
 		print("[demo] t=%.1f front_enemies_25m=%d enemy_heroes=%s red_grunts_lane_z=%s" % [demo_t, front_n, " ".join(eh), ",".join(rc)])
-		print("[demo] t=%.1f phase=%d shards=%d hp=%.0f/%.0f ap=%d lvl=%s kills=%d pos=(%.1f,%.1f) heroes_alive=%d creeps=%d enemyBulwarkL=%s" % [demo_t, demo_phase, p.shards, p.hp, p.max_hp, p.ap, str(p.ab_level), creep_kills, p.global_position.x, p.global_position.z, all_heroes().filter(func(x): return x.alive).size(), get_tree().get_nodes_in_group("creep").size(), ("%.0f/%.0f" % [ebl.hp, ebl.max_hp]) if is_instance_valid(ebl) and ebl.alive else "down"])
+		print("[demo] t=%.1f phase=%d shards=%d hp=%.0f/%.0f ap=%d lvl=%s kills=%d pos=(%.1f,%.1f) heroes_alive=%d creeps=%d enemyBulwarkL=%s" % [demo_t, demo_phase, p.shards, p.hp, p.max_hp, p.ap, str(p.ab_level), creep_kills, p.global_position.x, p.global_position.z, all_heroes().filter(func(x): return x.alive).size(), group_cached("creep").size(), ("%.0f/%.0f" % [ebl.hp, ebl.max_hp]) if is_instance_valid(ebl) and ebl.alive else "down"])
 		var rks = keystones.get(Data.RED)
 		if is_instance_valid(rks) and rks.alive and not keystone_locked(Data.RED) and int(demo_t / 30.0) != _ks_tick:
 			_ks_tick = int(demo_t / 30.0)
 			var near := 0
 			var best_z := 99.0
-			for c in get_tree().get_nodes_in_group("creep"):
+			for c in group_cached("creep"):
 				if is_instance_valid(c) and c.get("team") == Data.BLUE and c.get("alive"):
 					if c.global_position.distance_to(rks.global_position) < 25.0: near += 1
 					best_z = minf(best_z, c.global_position.z)
@@ -1502,7 +1511,7 @@ var _follow_wait := -1.0      # check time waiting for a later second with a gru
 func _follow_sample() -> Array:
 	var lx: float = Data.LANES[0]
 	var blue := 99.0; var red := -99.0
-	for c in get_tree().get_nodes_in_group("creep"):
+	for c in group_cached("creep"):
 		if is_instance_valid(c) and c.alive and absf(c.global_position.x - lx) < 7.0:
 			if c.team == Data.BLUE: blue = minf(blue, c.global_position.z)
 			elif c.team == Data.RED: red = maxf(red, c.global_position.z)
@@ -1687,7 +1696,7 @@ const DEMO_HOLD := 13.5
 const DEMO_HOLD_MAX := 15.0
 func _demo_follow_z(lx: float) -> float:
 	var front := 99.0
-	for c in get_tree().get_nodes_in_group("creep"):
+	for c in group_cached("creep"):
 		if is_instance_valid(c) and c.alive and c.team == Data.BLUE and absf(c.global_position.x - lx) < 7.0 + (16.0 if c.global_position.z < -Data.GATE_Z + 3.0 else 0.0):
 			front = minf(front, c.global_position.z)
 	# round 8: the lane's next enemy objective (Bulwark -> Colossus -> Gatewardens -> Wardstones); hold outside its reach
@@ -1704,7 +1713,7 @@ func _demo_follow_z(lx: float) -> float:
 func _nearest_enemy(towers_too := true):
 	var best = null; var bd := 50.0
 	for g in (["creep", "hero", "tower"] if towers_too else ["creep", "hero"]):
-		for u in get_tree().get_nodes_in_group(g):
+		for u in group_cached(g):
 			if not is_instance_valid(u) or u.get("team") != Data.RED or u.get("alive") == false: continue
 			if g == "tower" and u._protected_from_hero(): continue
 			var d := player.global_position.distance_to(u.global_position)
@@ -1713,7 +1722,7 @@ func _nearest_enemy(towers_too := true):
 
 func _nearest_orb():
 	var best = null; var bd := 30.0
-	for o in get_tree().get_nodes_in_group("orb"):
+	for o in group_cached("orb"):
 		if not is_instance_valid(o): continue
 		var d := player.global_position.distance_to(o.global_position)
 		if d < bd: bd = d; best = o

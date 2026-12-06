@@ -40,9 +40,23 @@ func setup(t: int, is_ranged: bool, dir: Vector3, lx := 0.0) -> void:
 	else:
 		max_hp = 100.0; hp = 100.0; atk_range = 2.3; atk_dmg = 20.0; atk_cd = 1.0; speed = 4.8
 
+# round 9 MAIN 1: per-tick lists from main, a 10 Hz target look (slot = spawn order % 6), neighbourhood search
+static var _next_slot := 0
+var _slot := 0
+var _tgt = null
+var _never_looked := true
+var _mn = null
+const LOOK_EVERY := 6
+func _grp(n: String) -> Array:
+	if _mn != null and is_instance_valid(_mn): return _mn.group_cached(n)
+	return get_tree().get_nodes_in_group(n)
+
 func _ready() -> void:
 	add_to_group("unit")
 	add_to_group("creep")
+	_slot = _next_slot % LOOK_EVERY; _next_slot += 1
+	var m0 = get_node_or_null("/root/Main")
+	if m0 != null and m0.has_method("group_cached"): _mn = m0
 	collision_layer = UNIT
 	collision_mask = WORLD
 	var cs := CollisionShape3D.new()
@@ -79,7 +93,15 @@ func _tick(delta: float) -> void:
 		return
 	if _atk_t > 0.0:
 		_atk_t -= delta
-	var tgt = _find_target()
+	# round 9 MAIN 1 item 2: den creatures only fight their aggro (their search result was thrown away); grunts look
+	# at 10 Hz and keep their target between looks while it stays valid
+	var tgt = null
+	if not neutral:
+		if _never_looked or (Engine.get_physics_frames() + _slot) % LOOK_EVERY == 0:
+			_tgt = _find_target(); _never_looked = false
+		elif not _keep_ok(_tgt):
+			_tgt = null
+		tgt = _tgt
 	var moving := not neutral
 	if neutral:
 		if aggro and (not is_instance_valid(aggro) or aggro.get("alive") == false or global_position.distance_to(home) > 14.0):
@@ -157,20 +179,28 @@ func look_at_flat(p: Vector3) -> void:
 func _base_target_x() -> float:
 	var best := 0.0
 	var bd := 1e9
-	for tw in get_tree().get_nodes_in_group("tower"):
+	for tw in _grp("tower"):
 		if not is_instance_valid(tw) or tw.get("team") == team or tw.get("alive") == false: continue
 		if tw.get("kind") != "Wardstone" or tw.locked(): continue
 		var d := absf(tw.global_position.x - global_position.x)
 		if d < bd: bd = d; best = tw.global_position.x
 	return best
 
+func _keep_ok(u) -> bool:
+	if u == null or not is_instance_valid(u) or u.get("alive") == false: return false
+	if u is Tower and u.locked(): return false
+	return global_position.distance_to(u.global_position) < 12.5
+
 func _find_target():
 	var best = null
 	var bd := 12.0
 	var sc := get_tree().current_scene
 	var zone_ok: bool = sc != null and sc.has_method("in_spawn_zone")
-	for u in get_tree().get_nodes_in_group("unit"):
+	# round 9 MAIN 1: only the units of the surrounding 12 m grid cells (towers are searched below, with the lock rule)
+	var near: Array = _mn.lane_units(team, 0, global_position) if _mn != null and is_instance_valid(_mn) else _grp("unit")
+	for u in near:
 		if not is_instance_valid(u) or u == self: continue
+		if u is Tower: continue
 		if u.get("team") == team or u.get("team") == Data.NEUTRAL: continue
 		if u.get("alive") == false: continue
 		# round 7 MAIN 1a item 1: grunts never pick a hero standing inside its own spawn zone
@@ -179,7 +209,7 @@ func _find_target():
 		if d < bd:
 			bd = d; best = u
 	# towers also targetable (round 8: never a locked one: grunts walked into a locked Gatewarden and stood there)
-	for tw in get_tree().get_nodes_in_group("tower"):
+	for tw in _grp("tower"):
 		if not is_instance_valid(tw) or tw.get("team") == team or tw.get("alive") == false: continue
 		if tw.has_method("locked") and tw.locked(): continue
 		var d := global_position.distance_to(tw.global_position)
@@ -240,7 +270,7 @@ func _die(from_team: int, last_hit: bool) -> void:
 func _attacker_of(from_team: int, _p: Vector3):
 	var best = null
 	var bd := 60.0
-	for h in get_tree().get_nodes_in_group("hero"):
+	for h in _grp("hero"):
 		if is_instance_valid(h) and h.get("team") == from_team and h.get("alive") != false:
 			var d := global_position.distance_to(h.global_position)
 			if d < bd: bd = d; best = h

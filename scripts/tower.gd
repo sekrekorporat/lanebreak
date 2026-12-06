@@ -92,9 +92,24 @@ func setup(t: int, k: String, ln := 0, idx := 0) -> void:
 		max_hp = 1500.0; atk_dmg = 48.0; atk_range = 18.0
 	hp = max_hp
 
+# round 9 MAIN 1: per-tick group lists from main (one copy per tick for all units) and a 10 Hz look slot
+static var _next_slot := 0
+var _slot := 0
+var _tgt = null
+var _mn = null
+func _grp(n: String) -> Array:
+	if _mn != null and is_instance_valid(_mn): return _mn.group_cached(n)
+	return get_tree().get_nodes_in_group(n)
+func _look_tick() -> bool:
+	return (Engine.get_physics_frames() + _slot) % LOOK_EVERY == 0
+const LOOK_EVERY := 6    # 60 Hz / 6 = 10 looks per second
+
 func _ready() -> void:
 	add_to_group("unit")
 	add_to_group("tower")
+	_slot = _next_slot % LOOK_EVERY; _next_slot += 1
+	var m0 = get_node_or_null("/root/Main")
+	if m0 != null and m0.has_method("group_cached"): _mn = m0
 	collision_layer = UNIT
 	collision_mask = 0
 	var cs := CollisionShape3D.new()
@@ -529,7 +544,7 @@ func _build_ring() -> void:
 # living heroes of `t` inside the ring (flat distance)
 func heroes_in_ring(t: int) -> int:
 	var n := 0
-	for hh in get_tree().get_nodes_in_group("hero"):
+	for hh in _grp("hero"):
 		if is_instance_valid(hh) and hh.get("team") == t and hh.get("alive") != false:
 			if Vector2(hh.global_position.x - global_position.x, hh.global_position.z - global_position.z).length() <= RING_R:
 				n += 1
@@ -546,7 +561,7 @@ func ring_factor(from_team: int, from_creep: bool) -> float:
 	if from_creep and _src_pos != Vector3.INF:
 		inside = in_ring(_src_pos)
 	elif from_creep:
-		for u in get_tree().get_nodes_in_group("creep"):
+		for u in _grp("creep"):
 			if is_instance_valid(u) and u.get("team") == from_team and u.get("alive") and in_ring(u.global_position):
 				inside = true; break
 	else:
@@ -620,14 +635,14 @@ func _protected_from_hero() -> bool:
 	# exposed (weak-point open) once below 50% HP; round 6 MAIN 1a: a Bulwark only from 5:00 (fortification ends)
 	if hp < max_hp * 0.5 and (kind != "Bulwark" or _match_time() >= RAMP_TO):
 		return false
-	for u in get_tree().get_nodes_in_group("creep"):
+	for u in _grp("creep"):
 		if is_instance_valid(u) and u.get("team") != team and u.get("alive"):
 			if global_position.distance_to(u.global_position) < guard_radius:
 				return false
 	return true
 
 func _ks_grunt_in_beam() -> bool:
-	for u in get_tree().get_nodes_in_group("creep"):
+	for u in _grp("creep"):
 		if is_instance_valid(u) and u.get("team") != team and not u.get("neutral") and u.get("alive"):
 			if global_position.distance_to(u.global_position) < atk_range:
 				return true
@@ -685,18 +700,27 @@ func _tick(delta: float) -> void:
 		_gate_open_until = _match_time() + GATE_GRACE
 	if kind == "Keystone" and CRACK_ON and unlocked_for() > CRACK_AFTER:
 		_crack_tick(delta)
-	if _shield_mesh:
+	if _shield_mesh and _look_tick():   # round 9 MAIN 1: 10 Hz (it scanned every grunt every tick)
 		_shield_mesh.visible = team != Data.BLUE and _protected_from_hero()   # only enemy shields matter to the player; ally domes blocked the camera
 	if _atk_t > 0.0:
 		var _atk_prev := _atk_t
 		_atk_t -= delta
-		if _atk_prev > WINDUP and _atk_t <= WINDUP and Audio.has_method("objective_charge") and _find_target():
+		if _atk_prev > WINDUP and _atk_t <= WINDUP and Audio.has_method("objective_charge") and _target_ok(_tgt):
 			Audio.objective_charge(global_position)   # round 5 SIDE A 2 item 4
 	_animate(delta)
 	if kind == "Keystone": _ring_tick(delta)
 	if atk_dmg <= 0.0: return          # round 8: the Wardstone does not attack
 	if _atk_t <= 0.0:
-		var tgt = _find_target()
+		# round 9 MAIN 1 item 2: a locked objective does not look for targets; an open one re-targets at 10 Hz and keeps
+		# its target between looks while it stays valid, alive and in range
+		if locked():
+			_tgt = null
+			return
+		if _look_tick() or _never_looked:
+			_tgt = _find_target(); _never_looked = false
+		elif not _target_ok(_tgt):
+			_tgt = null
+		var tgt = _tgt
 		if tgt:
 			_atk_t = atk_cd
 			# round 5 (QA 4 feel note 2: the beam showed at once, the 30 m/s bolt landed 0.40-0.66 s later): the beam IS
@@ -713,16 +737,21 @@ func beam_damage_to(tgt) -> float:
 		return atk_dmg * (KEYSTONE_GRUNT_BEAM_LATE if unlocked_for() >= BEAM_LATE_AFTER else KEYSTONE_GRUNT_BEAM)
 	return atk_dmg
 
+var _never_looked := true
+func _target_ok(u) -> bool:
+	return u != null and is_instance_valid(u) and u.get("alive") != false and u.get("team") != team \
+		and global_position.distance_to(u.global_position) < atk_range
+
 func _find_target():
 	var best = null
 	var bd := atk_range
 	# prioritise creeps, then hero
-	for u in get_tree().get_nodes_in_group("creep"):
+	for u in _grp("creep"):
 		if not is_instance_valid(u) or u.get("team") == team or u.get("team") == Data.NEUTRAL or not u.get("alive"): continue
 		var d := global_position.distance_to(u.global_position)
 		if d < bd: bd = d; best = u
 	if best == null:
-		for u in get_tree().get_nodes_in_group("hero"):
+		for u in _grp("hero"):
 			if not is_instance_valid(u) or u.get("team") == team or not u.get("alive"): continue
 			var d := global_position.distance_to(u.global_position)
 			if d < bd: bd = d; best = u
@@ -770,7 +799,7 @@ func take_damage(amount: float, from_team: int, crit := false, hit_pos := Vector
 	# heroes are blocked while protected; creeps always damage
 	var from_creep := _grunt_hit
 	if not from_creep:
-		for u in get_tree().get_nodes_in_group("creep"):
+		for u in _grp("creep"):
 			if is_instance_valid(u) and u.get("team") == from_team and hit_pos.distance_to(u.global_position) < 3.0:
 				from_creep = true; break
 	if locked():
