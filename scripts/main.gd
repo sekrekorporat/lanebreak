@@ -2974,6 +2974,17 @@ func _selftest_jungle(R: Array, p) -> void:
 		if p.alive: break
 	_check("idol buff counted twice after two weapon idols (%d), still there after a death (%d, dead then %s)" % [two, after, not p.alive], two == 2 and after == 2, R)
 	p.apply_items()
+	# round 11 MAIN 3 (QA 10 S2 1): a bot gets all four idol kinds and keeps them through a purchase (_apply_items)
+	if bots.size() > 0:
+		var bb = bots[0]
+		var ib0: Dictionary = (bb.get_meta("idol_buffs", {}) as Dictionary).duplicate()
+		var g0: float = bb.gun_pct; var s0: float = bb.speed; var a0: float = bb.arcane; var m0: float = bb.max_hp
+		for ik in ["weapon", "health", "arcane", "move"]: Breakable.give_idol(bb, ik, null)
+		bb._apply_items()
+		var bok: bool = bb.gun_pct > g0 + 0.02 and bb.speed > s0 * 1.01 and bb.arcane > a0 + 0.03 and bb.max_hp >= m0 + 29.0
+		var btxt := "gun %+.3f speed x%.3f arcane %+.2f max hp %+.0f" % [bb.gun_pct - g0, bb.speed / maxf(s0, 0.01), bb.arcane - a0, bb.max_hp - m0]
+		bb.set_meta("idol_buffs", ib0); bb._apply_items()
+		_check("a bot keeps 4 idol buffs through a purchase (%s)" % btxt, bok, R)
 	# a heal pickup ignores a hero at full health, heals 25 % over 3 s otherwise
 	var hp_spot = null
 	for b in breakables:
