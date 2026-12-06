@@ -273,7 +273,7 @@ func _add_char_fill() -> void:
 	char_fill = DirectionalLight3D.new()
 	char_fill.name = "CharFill"
 	char_fill.light_color = Color8(0xFF, 0xE2, 0xC4)
-	char_fill.light_energy = 0.8
+	char_fill.light_energy = 1.4   # round 7 (spec SIDE A 1 item 5, via side_a_merge.py): hero ratio >= 0.70
 	char_fill.light_indirect_energy = 0.0
 	char_fill.light_specular = 0.25
 	char_fill.shadow_enabled = false
@@ -2007,6 +2007,11 @@ func _run_selftest() -> void:
 	var fr6 = load("res://tools/feel_ruler.gd").new()
 	for c in await fr6.side06a(self): _check(c[0], c[1], R)
 	fr6.free()
+	# SIDE A (round 7): hero emission floor, spending bonus table, no refill while dead, HUD hidden under the shop
+	var fr7 = load("res://tools/feel_ruler.gd").new()
+	if fr7.has_method("side07a"):
+		for c in await fr7.side07a(self): _check(c[0], c[1], R)
+	fr7.free()
 	# round 4 MAIN 2: objective models, beam, rubble, unchanged numbers
 	var tw_ok := true
 	var tw_bad := []
