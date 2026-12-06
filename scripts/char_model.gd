@@ -600,7 +600,7 @@ func grunt_report() -> Dictionary:
 
 # mean colour (linear) of the green coat-cloth pixels of T_Ranger_BaseColor.png (44 % of the atlas), measured 5 Dec
 const COAT_TEX_LIN := Color(0.0195, 0.0482, 0.0095)
-const COAT_GAIN := 1.0
+const COAT_GAIN := 1.5   # round 7 (spec SIDE A 1, probe-tuned): the coat albedo x1.5 (sRGB); see side_a.md
 static func coat_flat(tint: Color) -> Color:
 	var l := tint.lightened(0.25).srgb_to_linear()
 	return Color(l.r * COAT_TEX_LIN.r, l.g * COAT_TEX_LIN.g, l.b * COAT_TEX_LIN.b).linear_to_srgb() * COAT_GAIN

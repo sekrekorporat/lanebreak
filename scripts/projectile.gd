@@ -42,9 +42,14 @@ func _core(c: Color) -> Color:
 func _apply_color() -> void:
 	if _mat == null: return
 	var c := _core(color)
-	_mat.albedo_color = c
+	var enemy := team != Data.BLUE   # the player is always Data.BLUE
+	if enemy:
+		# round 7 (spec SIDE A 2 item 5): an enemy ball's core is its TEAM colour, not a near-white tint: unshaded albedo
+		# + emission added up to ~2.3 x a light colour and blew out (V5 white 0.043). Now red at ~1.45 x (reads red).
+		c = _core(Data.team_color(team))
+	_mat.albedo_color = c * 0.55 if enemy else c
 	_mat.emission = c
-	_mat.emission_energy_multiplier = 1.3 if color.s > 0.15 else 2.0
+	_mat.emission_energy_multiplier = 0.9 if enemy else (1.3 if color.s > 0.15 else 2.0)
 	_light.light_color = c
 	_streak_mat.albedo_color = Color(c.r, c.g, c.b, 0.75)
 	_streak_mat.emission = c
