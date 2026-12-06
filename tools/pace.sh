@@ -7,7 +7,7 @@ set -u
 G="${1:?game dir}"; O="${2:?out dir}"; shift 2
 mkdir -p "$O"
 JOBS="${PACE_JOBS:-3}"
-REV=$(git -C "$G" rev-parse --short HEAD 2>/dev/null || echo "?")
+REV="${PACE_REV:-$(git -C "$G" rev-parse --short HEAD 2>/dev/null || echo "?")}"
 TAKES=(
   "vess_s20261205|--hero=vess --seed=20261205"
   "sable_s20261205|--hero=sable --seed=20261205"

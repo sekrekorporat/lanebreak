@@ -41,7 +41,9 @@ func _ready() -> void:
 	light.light_energy = 0.9
 	add_child(light)
 
-func _process(delta: float) -> void:
+# round 11 MAIN 3 item 1 (net-ready rule 2, QA 10 S3 6): life count, bob (the orb's height decides hits) and payout
+# run in _physics_process; _process only draws (spin, near-camera alpha).
+func _physics_process(delta: float) -> void:
 	if Prof.on:
 		var t0 := Time.get_ticks_usec(); _tick(delta); Prof.add("orb", t0)
 	else:
@@ -51,6 +53,10 @@ func _tick(delta: float) -> void:
 	_life -= delta
 	_t += delta
 	position.y += sin(_t * 4.0) * delta * 0.5
+	if _life <= 0.0 and not _secured:
+		_grant(amount_passive, false)
+
+func _process(delta: float) -> void:
 	if _mesh:
 		_mesh.rotation.y += delta * 3.0
 	# round 8 MAIN 3 item 2: close to the camera the orb is a see-through disc (alpha 0.35 inside 3 m, full from 5 m);
@@ -60,8 +66,6 @@ func _tick(delta: float) -> void:
 		var a := lerpf(NEAR_ALPHA, 1.0, clampf((cam.global_position.distance_to(global_position) - 3.0) / 2.0, 0.0, 1.0))
 		_mat.albedo_color.a = a
 		_mat.emission_energy_multiplier = 0.55 * a
-	if _life <= 0.0 and not _secured:
-		_grant(amount_passive, false)
 
 func secure(hero) -> void:
 	if _secured:

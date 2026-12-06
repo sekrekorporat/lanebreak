@@ -525,8 +525,7 @@ func _strip_house(pos: Vector3, hgt: float, fp: Vector3) -> void:
 func _make_tower(team: int, kind: String, lane: int, pos: Vector3, idx := 0) -> Tower:
 	var t := Tower.new()
 	t.setup(team, kind, lane, idx)
-	add_child(t)
-	t.global_position = pos
+	spawn_entity(t, "objective", pos)   # round 11 MAIN 3 item 1: objectives get net ids
 	return t
 
 # ---------------- round 9 MAIN 3: jungle v2 (dens, crates, idols, heal pickups) ----------------
@@ -722,10 +721,14 @@ func _physics_process(delta: float) -> void:
 	else:
 		_main_tick(delta)
 
+var _net_told := false
 func _main_tick(delta: float) -> void:
 	if state != S.PLAY:
 		return
 	match_time += delta
+	if not _net_told and match_time >= 200.0:   # round 11 MAIN 3 item 1: every kind that got a net id this match
+		_net_told = true
+		print("[net] kinds=%s t=%.0f" % [NetIds.seen_line(), match_time])
 	if player and player.alive:
 		if _last_php >= 0.0 and player.hp < _last_php - 0.01: _note_last_hit()
 		_last_php = player.hp
@@ -924,14 +927,12 @@ func _spawn_wave(team: int, lane: int) -> void:
 		c.setup(team, false, dir, lx)
 		c.lane = lane
 		c.max_hp *= ws; c.hp = c.max_hp; c.atk_dmg *= ws
-		add_child(c)
-		c.global_position = Vector3(lx + Data.rng.randf_range(-2.0, 2.0), 0, from_z - dir.z * i * 1.6)
+		spawn_entity(c, "grunt", Vector3(lx + Data.rng.randf_range(-2.0, 2.0), 0, from_z - dir.z * i * 1.6))   # round 11 net ids
 	var r := Creep.new()
 	r.setup(team, true, dir, lx)
 	r.lane = lane
 	r.max_hp *= ws; r.hp = r.max_hp; r.atk_dmg *= ws
-	add_child(r)
-	r.global_position = Vector3(lx + Data.rng.randf_range(-1.5, 1.5), 0, from_z + dir.z * 2)
+	spawn_entity(r, "grunt", Vector3(lx + Data.rng.randf_range(-1.5, 1.5), 0, from_z + dir.z * 2))
 
 # ---------------- round 11 MAIN 1 (spec 11, PLATEAU: focus): a match that ends ----------------
 # [pace] milestone lines (once per event and team; team = the team that reached it), the push call, the late soften
@@ -2951,6 +2952,11 @@ func _selftest_jungle(R: Array, p) -> void:
 			kinds[b.kind] += 1
 			if b.alive: up += 1
 	_check("jungle at 181 s: %d crates, %d heavy crates, %d idols, %d heal spots (want 24 / 8 / 8 / 4), %d of them up; NetIds crates+heavy %d idols %d (player alive at the start %s)" % [kinds.crate, kinds.heavy, kinds.idol, kinds.heal, up, NetIds.count("crate"), NetIds.count("idol"), pa0], kinds.crate == 24 and kinds.heavy == 8 and kinds.idol == 8 and kinds.heal == 4 and up >= 40, R)
+	# round 11 MAIN 3 item 1: objectives and lane grunts get net ids through spawn_entity
+	var live_obj := 0
+	for k in towers: if is_instance_valid(towers[k]): live_obj += 1
+	for t in [Data.BLUE, Data.RED]: if is_instance_valid(keystones[t]): live_obj += 1
+	_check("net ids: %d objectives with an id (live objectives %d), kinds seen %s" % [NetIds.count("objective"), live_obj, NetIds.seen_line()], live_obj > 0 and NetIds.count("objective") == live_obj and int(NetIds.seen.get("grunt", 0)) > 0, R)
 	# a crate breaks when a hero slides through it (and pays 12-18 shards)
 	var cr = null
 	for b in breakables:

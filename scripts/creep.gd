@@ -321,8 +321,11 @@ func _die(from_team: int, last_hit: bool) -> void:
 		if neutral:
 			orb.amount_hit = int(Data.SHARD_JUNGLE * pay_mult)
 			orb.amount_passive = int(Data.SHARD_JUNGLE * 0.5 * pay_mult)
-		get_tree().current_scene.add_child(orb)
-		orb.global_position = global_position + Vector3(0, 1.0, 0)
+		var mn0 = get_node_or_null("/root/Main")
+		if mn0 and mn0.has_method("spawn_entity"): mn0.spawn_entity(orb, "orb", global_position + Vector3(0, 1.0, 0))   # round 11 net ids
+		else:
+			get_tree().current_scene.add_child(orb)
+			orb.global_position = global_position + Vector3(0, 1.0, 0)
 	if den != null and is_instance_valid(den): den.on_creature_died(self, last_hitter_id)
 	var main = get_node_or_null("/root/Main")
 	if main and main.has_method("on_creep_died"):

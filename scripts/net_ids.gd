@@ -11,6 +11,7 @@ static var _next: int = HERO_SLOTS + 1
 static var _next_hero: int = 1
 static var _nodes: Dictionary = {}   # id -> Node
 static var _kinds: Dictionary = {}   # id -> kind
+static var seen: Dictionary = {}     # kind -> registrations this match (round 11: the [net] kinds= line)
 
 static func reset() -> void:
 	# Nodes of the old match that leave later are ignored by _on_exit (it checks the node too).
@@ -18,6 +19,7 @@ static func reset() -> void:
 	_next_hero = 1
 	_nodes.clear()
 	_kinds.clear()
+	seen.clear()
 
 ## Gives `n` the next id (or its existing one), sets meta net_id / net_kind and forgets the id when
 ## the node leaves the tree. Safe to call before or after add_child.
@@ -36,6 +38,7 @@ static func register(n: Node, kind: String) -> int:
 		_next += 1
 	_nodes[id] = n
 	_kinds[id] = kind
+	seen[kind] = int(seen.get(kind, 0)) + 1
 	n.set_meta("net_id", id)
 	n.set_meta("net_kind", kind)
 	var wr: WeakRef = weakref(n)
@@ -80,3 +83,10 @@ static func ids() -> Array:
 
 static func kind_of(id: int) -> String:
 	return String(_kinds.get(id, ""))
+
+## "hero:6,grunt:412,..." — every kind registered this match with its count, sorted by kind (round 11 [net] kinds=).
+static func seen_line() -> String:
+	var ks := seen.keys(); ks.sort()
+	var parts: Array = []
+	for k in ks: parts.append("%s:%d" % [k, int(seen[k])])
+	return ",".join(parts)
