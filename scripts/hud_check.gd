@@ -71,6 +71,37 @@ static func run(hud) -> Array[String]:
 	var b1: bool = Juice.blocked_ok(jz); var b2: bool = Juice.blocked_ok(jz)
 	if not b1 or b2: fails.append("BLOCKED dedupe (%s, %s) != (true, false)" % [b1, b2])
 	if not ("v" + Data.VERSION) in str(h.watermark.text): fails.append("watermark '%s' lacks v%s" % [h.watermark.text, Data.VERSION])
+	# round 8 (SIDE A 1): i. minimap draws every lane of Data.LANES and a mark for every objective kind on the map;
+	# j. one top-bar disc per hero, discs + K/D line clear of the objective plate; k. Tab board fits the canvas with all
+	# heroes, text >= 20 px; l. new text sizes >= 20 px canvas
+	if mm.last.lanes < Data.LANES.size(): fails.append("minimap lanes drawn %d < %d" % [mm.last.lanes, Data.LANES.size()])
+	var kinds := {}
+	for t in hud.get_tree().get_nodes_in_group("tower"):
+		if is_instance_valid(t): kinds[t.kind] = true
+	for kd in kinds:
+		if not HudGlyphs.has_objective(kd): fails.append("no minimap mark for " + kd)
+		elif int(mm.last.get("kinds", {}).get(kd, 0)) < 1: fails.append("minimap drew no " + kd)
+	var heroes: Array = hud.main.all_heroes()
+	var pr = h.get("portraits")
+	if pr and pr.last.discs != heroes.size(): fails.append("top bar discs %d != heroes %d" % [pr.last.discs, heroes.size()])
+	for hh in heroes:
+		if is_instance_valid(hh) and not HudGlyphs.has_hero(hh.hero_id): fails.append("no hero glyph for " + str(hh.hero_id))
+	var per_side := 0
+	for side in [Data.BLUE, Data.RED]:
+		per_side = maxi(per_side, heroes.filter(func(x): return is_instance_valid(x) and x.team == side).size())
+	var pa: Rect2 = GameHUD.Portraits.area(per_side)
+	var opr := Rect2(op.position, op.size)
+	if pa.intersects(opr): fails.append("top bar %s overlaps objective plate %s" % [str(pa), str(opr)])
+	var bd = h.get("board")
+	if bd == null: fails.append("no Tab board")
+	else:
+		var bh: float = bd.board_height(heroes.size())
+		if GameHUD.Board.BW > 1920.0 - 40.0 or bh > 1080.0 - 40.0: fails.append("board %.0f x %.0f does not fit 1920x1080" % [GameHUD.Board.BW, bh])
+		if GameHUD.Board.TEXT_PX < 20: fails.append("board text %d px < 20" % GameHUD.Board.TEXT_PX)
+	if GameHUD.Portraits.TEXT_PX < 20: fails.append("top bar text %d px < 20" % GameHUD.Portraits.TEXT_PX)
+	var tk = h.get("obj_tick")
+	if tk == null or not Rect2(h.obj_bar.position - Vector2(0, 4), h.obj_bar.size + Vector2(0, 8)).encloses(Rect2(tk.position, tk.size)):
+		fails.append("Keystone 60/40 tick missing or off the objective bar")
 	# no process_mode set by the HUD itself (MAIN owns that, rule of spec 3)
 	return fails
 
