@@ -204,6 +204,17 @@ func _ready_ab(i: int) -> bool:
 # retreat threshold (spec MAIN 2 item 4 says 30 %; 40 % in v1.5: at 30 % the outnumbered Hollow bots died 11-13
 # times in 15 min against the demo hero + a bot, spec band 1-10)
 const RETREAT_AT := 0.40
+const REJOIN_HP := 0.85        # round 7 MAIN 2 item 1
+const OWN_BASE_R := 18.0       # round 7 MAIN 2 item 2: "inside the own base" = within 18 m of the own spawn
+var _rejoin := false
+func _supported() -> bool:
+	for c in get_tree().get_nodes_in_group("creep"):
+		if is_instance_valid(c) and c.get("team") == team and c.get("alive") != false and global_position.distance_to(c.global_position) < 12.0:
+			return true
+	for t in get_tree().get_nodes_in_group("tower"):
+		if is_instance_valid(t) and t.team == team and t.alive and global_position.distance_to(t.global_position) < 20.0:
+			return true
+	return false
 
 # round 6 MAIN 1b item 1 [design]: damage a bot deals TO A HERO (gun and abilities) is x0.65 at 0:00, linear to x1.0 at
 # 4:00 (grunts and objectives take full damage, so the lane pace does not change). Real game: the easy bots of the
@@ -220,8 +231,9 @@ func _ramp() -> float:
 # round 6 MAIN 1b item 2: [idle] = seconds a bot with > 60 % health stood within 6 m of its spawn for more than 3 s
 var idle_total := 0.0
 var _idle_run := 0.0
-func _idle_tick(delta: float) -> void:
-	if alive and not _retreating and hp > max_hp * 0.60 and global_position.distance_to(home) < 6.0:
+# round 7 MAIN 2 item 3: a second in which the bot fired or an enemy was within 30 m is not idle
+func _idle_tick(delta: float, busy := false) -> void:
+	if alive and not busy and not _retreating and hp > max_hp * 0.60 and global_position.distance_to(home) < 6.0:
 		_idle_run += delta
 	else:
 		if _idle_run > 3.0: idle_total += _idle_run
@@ -259,10 +271,18 @@ func _physics_process(delta: float) -> void:
 	if not _retreating and hp < max_hp * RETREAT_AT:
 		_retreating = true; retreats += 1
 	if _retreating and hp >= max_hp * 0.90:
-		_retreating = false
-	_idle_tick(delta)
+		_retreating = false; _rejoin = true
+	# round 7 MAIN 2 item 1: back from a retreat, a bot fights again only with hp >= 85 % AND support (an own grunt
+	# within 12 m or an own standing objective within 20 m); below 85 % before that it goes back to heal
+	if _rejoin and not _retreating and hp < max_hp * REJOIN_HP:
+		_retreating = true
 	var tgt = _find_target()
-	var dest := _push_point()
+	var hold_off := false
+	if _rejoin and not _retreating:
+		if _supported(): _rejoin = false
+		else: hold_off = tgt != null
+	# round 7 MAIN 2 item 2: no target -> stand 8 m behind the own lane front (3 m when there is something to fight)
+	var dest := _push_point(3.0 if tgt else 8.0)
 	var firing := false
 	var aimed_hero = _hero_tgt if _hero_tgt and _hero_d < 30.0 else null
 	if _retreating:
@@ -273,6 +293,12 @@ func _physics_process(delta: float) -> void:
 			if _ready_ab(0): _cast(0, _hero_tgt, global_position + away.normalized() * 10.0)
 			elif stamina >= 1.0 and _dash_gap <= 0.0: _dash(away)
 		if tgt and global_position.distance_to(tgt.global_position) <= atk_range:
+			if _atk_t <= 0.0: _shoot(tgt)
+			firing = true
+	elif hold_off:
+		# walk back to the lane (dest = push point); shoot what is in reach on the way, never chase it
+		if global_position.distance_to(tgt.global_position) <= atk_range:
+			look_at_flat(tgt.global_position)
 			if _atk_t <= 0.0: _shoot(tgt)
 			firing = true
 	elif tgt:
@@ -301,6 +327,11 @@ func _physics_process(delta: float) -> void:
 			firing = true
 			if _atk_t <= 0.0:
 				_shoot(obj)
+	# round 7 MAIN 2 item 2: with nothing to fight, never wait inside the own base while the enemy Keystone is open
+	var mb = _main()
+	if mb and not _retreating and tgt == null and not firing and float(mb.ks_unlocked_at.get(1 - team, -1.0)) >= 0.0 \
+			and Vector2(dest.x - home.x, dest.z - home.z).length() < OWN_BASE_R:
+		dest = Vector3(lane_x, 0, home.z + (-1.0 if team == Data.BLUE else 1.0) * (OWN_BASE_R + 2.0))
 	# round 7 MAIN 1a item 1: never path into an enemy spawn zone; inside one, leave at once
 	var mz = _main()
 	if mz and mz.has_method("spawn_zone_clamp"):
@@ -344,6 +375,7 @@ func _physics_process(delta: float) -> void:
 	if not is_on_floor(): velocity.y -= 24*delta
 	else: velocity.y = max(velocity.y, 0)
 	move_and_slide()
+	_idle_tick(delta, firing or tgt != null or _hero_d < 30.0)
 	_unblock(delta, want, sp)
 	_stuck_check(delta, at_base, tgt, firing, dest)
 	if model:
@@ -380,6 +412,8 @@ func _stuck_check(delta: float, at_base: bool, tgt, firing: bool, dest := Vector
 	_stuck_t += delta
 	if _stuck_t < 8.0: return
 	var moved := global_position.distance_to(_stuck_pos)
+	var mo = _main()
+	if mo and mo.has_method("match_over") and mo.match_over(): moved = 99.0   # round 7 MAIN 2 item 3: no [stuck] after the end
 	if moved < 1.0 and not at_base and _cast_t <= 0.0 and not firing and not _retreating:
 		var m = _main()
 		print("[stuck] t=%.1f %s (%s, lane %d) pos=(%.1f,%.1f) moved %.2f m in 8 s, tgt=%s hero_d=%.0f grunts=%d dest=(%.1f,%.1f) vel=%.1f" % [m.match_time if m else _gt, hero_id, Data.team_name(team), lane, global_position.x, global_position.z, moved, (tgt.name if tgt else "-"), _hero_d, _grunts_near, dest.x, dest.z, Vector2(velocity.x, velocity.z).length()])
@@ -538,17 +572,17 @@ func _cast(i: int, tgt, to: Vector3) -> void:
 func _side() -> float:
 	return 2.5 if (hash(hero_name + str(team)) & 1) == 0 else -2.5
 
-func _push_point() -> Vector3:
+func _push_point(back := 3.0) -> Vector3:
 	var fwd := -1.0 if team == Data.BLUE else 1.0      # BLUE pushes toward -Z
 	var front := home.z
 	var have_wave := false
 	for c in get_tree().get_nodes_in_group("creep"):
-		if is_instance_valid(c) and c.get("team") == team and absf(c.global_position.x - lane_x) < 8.0 + (14.0 if absf(c.global_position.z) > 36.0 else 0.0):
+		if is_instance_valid(c) and c.get("team") == team and c.get("alive") != false and absf(c.global_position.x - lane_x) < 8.0 + (14.0 if absf(c.global_position.z) > 36.0 else 0.0):
 			if not have_wave or (c.global_position.z - front) * fwd > 0.0:
 				front = c.global_position.z
 				have_wave = true
 	var x := lane_x
-	var z := front - fwd * 3.0
+	var z := front - fwd * (back if have_wave else 3.0)
 	var m = _main()
 	if m and m.has_method("front_objective"):
 		if not have_wave:
@@ -654,6 +688,7 @@ func respawn() -> void:
 	stamina = float(stamina_max)
 	_stuck_pos = home; _stuck_t = 0.0
 	spawn_safe_t = 3.0                   # round 7 MAIN 1a item 3
+	_rejoin = true                       # round 7 MAIN 2 item 1: a respawned bot also waits for support before fighting
 	_update_bar()
 
 # spec MAIN 2 item 5: one [bots] line per bot at 5:00 / 10:00 / 15:00 (main.gd calls it)

@@ -1091,7 +1091,11 @@ func _demo_step(delta: float) -> void:
 	if late:
 		push_z = _demo_follow_z(lx)
 	elif demo_t > 44.0:
-		push_z = -2.0    # hold just outside the enemy Bulwark's 18 m reach (heroes can't dive it without grunts)
+		var nb = towers.get("%d:Bulwark:0" % Data.RED)
+		if is_instance_valid(nb) and nb.alive:
+			push_z = -2.0    # hold just outside the enemy Bulwark's 18 m reach (heroes can't dive it without grunts)
+		else:
+			push_z = _demo_follow_z(lx)   # round 7 MAIN 2 item 4: the near enemy Bulwark fell -> follow the wave
 	elif demo_t > 28.0:
 		var front := 99.0
 		for c in get_tree().get_nodes_in_group("creep"):
