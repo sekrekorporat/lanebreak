@@ -119,8 +119,11 @@ func setup(gfx_safe: bool) -> void:
 		var lc: Color = Data.LANE_COLORS[li]
 		var lt := StandardMaterial3D.new(); lt.albedo_color = lc.lerp(C_LANTERN, 0.35).darkened(0.3); lt.emission_enabled = true
 		lt.emission = lc.lerp(C_LANTERN, 0.35); lt.emission_energy_multiplier = 3.6
-		var st := StandardMaterial3D.new(); st.albedo_color = lc.darkened(0.75); st.emission_enabled = true; st.emission = lc   # dark albedo: lit from above it stays its own hue (try 1 read white)
-		st.emission_energy_multiplier = 1.5; st.roughness = 0.8
+		# round 11 SIDE A 1 item 1: the emissive stripe washed to white in the map view (emission + the QA light): unshaded,
+		# albedo = the lane colour, no emission, so every light setting shows the same gold / teal / violet
+		var st := StandardMaterial3D.new(); st.albedo_color = lc
+		st.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		st.emission_enabled = false
 		for pp in [["lantern_%d" % li, lt], ["stripe_%d" % li, st]]:
 			_part_mesh[pp[0]] = unit
 			_part_mat[pp[0]] = pp[1]
@@ -439,6 +442,8 @@ const SIGHT_Z1 := 58.0
 const MEET_Z := 8.0              # first-meet zone: |z| <= 8 ...
 const MEET_CLEAR := 3.0          # ... no solid within 3 m of a lane centre line
 const COVER_OFF := 3.2           # cover box centre across the lane (round 10)
+const STRIPE_W := 1.0           # round 11 SIDE A 1 item 1: lane colour stripe width (was 0.5 m)
+const C_OUTSIDE := Color8(0x15, 0x17, 0x1C)   # round 11 SIDE A 1 item 2: ground outside the lozenge wall line (no cobble)
 const COVER_OFF_MEET := 4.4      # in the first-meet zone the 2.2 m box keeps its inner face 3.3 m off the centre line
 var skipped_houses := {}         # reason -> count (selftest / side_a.md)
 var skipped_parts := 0           # lamps, blade signs, arches left out of the plaza / sight line / spawn view
@@ -462,7 +467,7 @@ static func on_sight_line(p: Vector3, r := SIGHT_CLEAR) -> bool:
 static func house_blocked(pos: Vector3, size: Vector3, yaw: float) -> String:
 	# the straight house rows on the base sides (|x| 30, |z| 53..73) read as four leftover roads in the map view
 	var base_half_x: float = Data._outer_x(Data.GATE_Z) + Data.LANE_OUTER_WALL
-	if absf(pos.z) > Data.GATE_Z + 4.0 and absf(pos.z) < Data.MAP_HALF_Z and absf(pos.x) > base_half_x - 0.5:
+	if absf(yaw) < 0.01 and absf(pos.z) > Data.GATE_Z + 4.0 and absf(pos.z) < Data.MAP_HALF_Z and absf(pos.x) > base_half_x - 0.5:
 		return "straight_row"
 	for p in footprint_points(pos, size, yaw):
 		if in_plaza(p): return "plaza"
@@ -475,6 +480,73 @@ func part_blocked(p: Vector3, r := SIGHT_CLEAR) -> bool:
 		skipped_parts += 1
 		return true
 	return false
+
+# round 11 SIDE A 1 item 4: no look-only part within 6 m in front of a spawn point (50 degree half-angle cone toward the
+# map centre); the same zone main.gd's spawn_exit_blockers() uses at 8 m for houses and parts taller than 1.2 m
+const SPAWN_VIEW_R := 6.0
+func spawn_view_blocked(p: Vector3) -> bool:
+	for sgn in [1.0, -1.0]:
+		for ln in 3:
+			var sp := Vector3((float(ln) - 1.0) * 6.0, 0, Data.SPAWN_Z * sgn)
+			var d := Vector2(p.x - sp.x, p.z - sp.z)
+			if d.length() >= SPAWN_VIEW_R: continue
+			var ahead: float = -d.y * sgn
+			if d.length() < 0.01 or (ahead > 0.0 and ahead >= d.length() * cos(deg_to_rad(50.0))):
+				skipped_parts += 1
+				return true
+	return false
+
+# round 11 SIDE A 1 item 2: the ground outside the lozenge wall line is flat dark (#15171C, no cobble), so the outline
+# reads as a shape in the map view: one strip per side from the wall line (outer lane centre + LANE_OUTER_WALL + 0.5,
+# offset across each straight lane piece) out to the slab edge, plus the two ends behind the bases (|z| > MAP_HALF_Z).
+var outside_mesh: MeshInstance3D
+func outside_ground(parent: Node3D) -> void:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	st.set_normal(Vector3.UP)
+	var y := 0.016                       # above the ground slab (top 0.0), under the roads (0.01 + 0.02) and the plazas
+	var ex: float = Data.MAP_HALF_X + 8.0
+	var ez: float = Data.MAP_HALF_Z + 8.0
+	var d: float = Data.LANE_OUTER_WALL + 0.5
+	var tris := 0
+	for sx in [-1.0, 1.0]:
+		var pl: PackedVector2Array = Data.lane_polyline(0 if sx < 0.0 else 2)
+		var inner: Array = [Vector2(sx * (absf(pl[0].x) + d), -ez)]
+		for i in range(pl.size() - 1):
+			var a: Vector2 = pl[i]; var b: Vector2 = pl[i + 1]
+			var t := (b - a).normalized()
+			var n := Vector2(t.y, -t.x)            # across the piece, toward +x
+			if n.x * sx < 0.0: n = -n              # outward
+			inner.append(a + n * d)
+			inner.append(b + n * d)
+		inner.append(Vector2(sx * (absf(pl[pl.size() - 1].x) + d), ez))
+		for i in range(inner.size() - 1):
+			var a: Vector2 = inner[i]; var b: Vector2 = inner[i + 1]
+			if absf(b.y - a.y) < 0.001: continue
+			var ao := Vector2(sx * ex, a.y); var bo := Vector2(sx * ex, b.y)
+			for q in [[a, b, bo], [a, bo, ao]]:
+				for v in q:
+					st.add_vertex(Vector3(v.x, y, v.y))
+				tris += 1
+	# behind each base: |z| from MAP_HALF_Z + 0.5 to the slab edge, between the two side strips
+	var bx: float = Data._outer_x(Data.SPAWN_Z) + d
+	for sz in [-1.0, 1.0]:
+		var z0: float = sz * (Data.MAP_HALF_Z + 0.5); var z1: float = sz * ez
+		var c := [Vector3(-bx, y, z0), Vector3(bx, y, z0), Vector3(bx, y, z1), Vector3(-bx, y, z1)]
+		for q in [[c[0], c[1], c[2]], [c[0], c[2], c[3]]]:
+			for v in q: st.add_vertex(v)
+			tris += 1
+	var m := StandardMaterial3D.new()
+	m.albedo_color = C_OUTSIDE
+	m.roughness = 1.0
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	outside_mesh = MeshInstance3D.new()
+	outside_mesh.mesh = st.commit()
+	outside_mesh.material_override = m
+	outside_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	outside_mesh.name = "OutsideGround"
+	parent.add_child(outside_mesh)
+	stats["outside_tris"] = tris
 
 # cover box position (main.gd _cover): 3.2 m across the lane, 4.4 m in the first-meet zone (|z| <= 8)
 static func cover_spot(l: int, z: float, side: float) -> Vector3:
@@ -514,6 +586,9 @@ func blade_signs(parent: Node3D, half_w: float) -> void:
 				var nrm: Vector3 = rb.x
 				var mount: Vector3 = Data.lane_pos(li, z) + nrm * side * (half_w + 0.9)
 				var toward: Vector3 = -nrm * side                # from the post into the lane
+				if part_blocked(mount) or part_blocked(mount + toward * 3.0) or spawn_view_blocked(mount):   # round 11 SIDE A 1 item 3: the "awning block" of the base view
+					z += 14.0
+					continue
 				var nm: String = names[ni % names.size()]
 				ni += 5
 				var lines := blade_lines(nm)
@@ -628,6 +703,10 @@ func street(parent: Node3D, half_w: float, max_lights := 12) -> void:
 				var nrm: Vector3 = rb.x
 				var mount: Vector3 = Data.lane_pos(li, z) + nrm * side * (half_w + 1.4)
 				var toward: Vector3 = -nrm * side
+				if part_blocked(mount) or spawn_view_blocked(mount):   # round 11 SIDE A 1 items 3-4
+					z += 14.0
+					j += 1
+					continue
 				_add("iron", mount + Vector3(0, 2.1, 0), Vector3(0.14, 4.2, 0.14), rb)
 				var arm_y := 4.1
 				_add("iron", mount + toward * 0.4 + Vector3(0, arm_y, 0), Vector3(0.8, 0.07, 0.07), rb)
@@ -676,7 +755,7 @@ func street(parent: Node3D, half_w: float, max_lights := 12) -> void:
 		for pc in lane_pieces(li, -54.0, 54.0):
 			var pbas := Basis(Vector3.UP, float(pc[2]))
 			_add("strip", (pc[0] as Vector3) + Vector3(0, 0.035, 0), Vector3(2.6, 0.01, float(pc[1]) + 0.6), pbas)
-			_add("stripe_%d" % li, (pc[0] as Vector3) + Vector3(0, 0.045, 0), Vector3(0.5, 0.01, float(pc[1]) + 0.3), pbas)
+			_add("stripe_%d" % li, (pc[0] as Vector3) + Vector3(0, 0.045, 0), Vector3(STRIPE_W, 0.01, float(pc[1]) + 0.3), pbas)   # round 11: 1.0 m
 			stats["stripes"] = stats.get("stripes", 0) + 1
 		var zm := -48.0
 		while zm <= 48.0:
@@ -687,6 +766,7 @@ func street(parent: Node3D, half_w: float, max_lights := 12) -> void:
 # the road slabs of the bowed lanes (round 10 MAIN 1 item 5): one cobbled piece per straight lane segment, a little
 # longer than the segment so the joints close; alternate pieces 4 mm apart in height (no z-fighting)
 func road(parent: Node3D, half_w: float, road_mat: Material) -> void:
+	outside_ground(parent)   # round 11 SIDE A 1 item 2 (look only, no collider)
 	for li in 3:
 		var k := 0
 		for pc in lane_pieces(li, -(Data.GATE_Z + 4.0), Data.GATE_Z + 4.0):
