@@ -1470,6 +1470,14 @@ func rails11a(main: Node) -> Array:
 	pl.command_source = Callable()
 	pl.spawn_safe_t = 60.0
 	pl.rail_lock_t = 0.0; pl.rail_hurt_t = 9.0
+	# round 11 MAIN (merge): in the full selftest enemy units are alive by now and the ride's FIRE ends the spawn
+	# protection, so a stray hit knocked the rider off (ride 10.2 m/s, "still riding false"). Freeze every other unit,
+	# hero, projectile, patch and orb for the timing lines (restored at the end), as the MAIN 0 beam probe does.
+	var frozen11: Array = []
+	for g in ["unit", "hero", "projectile", "fire_patch", "orb", "tower"]:
+		for nd in tree.get_nodes_in_group(g):
+			if is_instance_valid(nd) and nd != pl and nd.process_mode != Node.PROCESS_MODE_DISABLED:
+				frozen11.append([nd, nd.process_mode]); nd.process_mode = Node.PROCESS_MODE_DISABLED
 	# 1. mount within 4 m: 4.5 m -> no mount (a plain jump), 3.6 m -> mount
 	await _stand11(pl, r, 6.0, 4.5)
 	var hint_far: bool = pl.rail_hint
@@ -1590,6 +1598,8 @@ func rails11a(main: Node) -> Array:
 	pl.hp = keep_hp
 	pl.bot_mode = keep_bot
 	pl.command_source = keep_src
+	for f in frozen11:
+		if is_instance_valid(f[0]): f[0].process_mode = f[1]
 	pl.spawn_safe_t = 0.0
 	pl.rail_lock_t = 0.0
 	print("[rails11a] ", " | ".join(out.map(func(c): return ("PASS " if c[1] else "FAIL ") + str(c[0]))))
