@@ -174,6 +174,12 @@ func building(parent: Node3D, pos: Vector3, hgt: float, footprint := Vector3(8, 
 	var wall_i := rng.randi() % _wall_mats.size(); draws += 1
 	rng.randf_range(0.2, 0.8); draws += 1          # round 3's window-strip emission draw (kept for the sequence)
 	var sz := Vector3(footprint.x, hgt, footprint.z)
+	# round 11 SIDE A 1 items 2-3: a house in the base plaza, on the base camera's sight line or in a straight base-side
+	# row is not built (its rng draws above are still taken, so every other house keeps its height and wall)
+	var why := house_blocked(pos, sz, yaw)
+	if why != "":
+		skipped_houses[why] = int(skipped_houses.get(why, 0)) + 1
+		return
 	var sb := StaticBody3D.new()
 	sb.collision_layer = 1
 	var cs := CollisionShape3D.new()
@@ -422,6 +428,58 @@ func _sign(parent: Node3D, at: Vector3, rot: Basis) -> void:
 	l.add_to_group("sign")
 	parent.add_child(l)
 	stats["signs"] = stats.get("signs", 0) + 1
+
+# ---------------- round 11 SIDE A 1 (spec 11, briefs iter_11/visual/map.md + base.md) ----------------
+# William msg 38769 ("why the lane like that not like deadlock map"), LEAD 10: the outline must read as a lozenge, the
+# base as an open plaza and the first frame as a street, not a wall.
+const PLAZA_CLEAR_R := 16.0      # no house, awning, sign or prop within 16 m of a Keystone centre
+const SIGHT_CLEAR := 6.0         # ... nor within 6 m of the base camera's sight line (x = 0, |z| 32..58; both bases)
+const SIGHT_Z0 := 32.0
+const SIGHT_Z1 := 58.0
+const MEET_Z := 8.0              # first-meet zone: |z| <= 8 ...
+const MEET_CLEAR := 3.0          # ... no solid within 3 m of a lane centre line
+const COVER_OFF := 3.2           # cover box centre across the lane (round 10)
+const COVER_OFF_MEET := 4.4      # in the first-meet zone the 2.2 m box keeps its inner face 3.3 m off the centre line
+var skipped_houses := {}         # reason -> count (selftest / side_a.md)
+var skipped_parts := 0           # lamps, blade signs, arches left out of the plaza / sight line / spawn view
+
+# 5 x 5 points over a box footprint (centre, size x across / z along, yaw)
+static func footprint_points(pos: Vector3, size: Vector3, yaw: float) -> Array:
+	var bb := Basis(Vector3.UP, yaw)
+	var out: Array = []
+	for ix in 5:
+		for iz in 5:
+			out.append(pos + bb * Vector3((float(ix) / 4.0 - 0.5) * size.x, 0, (float(iz) / 4.0 - 0.5) * size.z))
+	return out
+
+static func in_plaza(p: Vector3, r := PLAZA_CLEAR_R) -> bool:
+	return Vector2(p.x, absf(p.z) - Data.KEYSTONE_Z).length() < r
+
+static func on_sight_line(p: Vector3, r := SIGHT_CLEAR) -> bool:
+	return absf(p.x) < r and absf(p.z) >= SIGHT_Z0 - 1.0 and absf(p.z) <= SIGHT_Z1 + 1.0
+
+# "" = build it; else the reason it is left out
+static func house_blocked(pos: Vector3, size: Vector3, yaw: float) -> String:
+	# the straight house rows on the base sides (|x| 30, |z| 53..73) read as four leftover roads in the map view
+	var base_half_x: float = Data._outer_x(Data.GATE_Z) + Data.LANE_OUTER_WALL
+	if absf(pos.z) > Data.GATE_Z + 4.0 and absf(pos.z) < Data.MAP_HALF_Z and absf(pos.x) > base_half_x - 0.5:
+		return "straight_row"
+	for p in footprint_points(pos, size, yaw):
+		if in_plaza(p): return "plaza"
+		if on_sight_line(p): return "sight_line"
+	return ""
+
+# a look-only part (lamp, blade sign, arch pillar) at p is left out of the plaza and off the base sight line
+func part_blocked(p: Vector3, r := SIGHT_CLEAR) -> bool:
+	if in_plaza(p) or on_sight_line(p, r):
+		skipped_parts += 1
+		return true
+	return false
+
+# cover box position (main.gd _cover): 3.2 m across the lane, 4.4 m in the first-meet zone (|z| <= 8)
+static func cover_spot(l: int, z: float, side: float) -> Vector3:
+	var off: float = COVER_OFF_MEET if absf(z) <= MEET_Z else COVER_OFF
+	return lane_side(l, z, off * side)
 
 # ---------------- blade signs (round 6 MAIN 2 item 2) ----------------
 # Light-box signs on iron brackets, perpendicular to the lane (they read from down the street), 3.45-4.55 m up, every
