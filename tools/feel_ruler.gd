@@ -756,8 +756,8 @@ func side08a(main: Node) -> Array:
 	for kd in kinds:
 		if int(mm.last.kinds.get(kd, 0)) < int(kinds[kd]): mk_ok = false
 	var fits: bool = 2.0 * mm.hx * mm.sc <= mm.W + 0.5 and 2.0 * mm.hz * mm.sc <= mm.H + 0.5
-	out.append(["minimap r8: %d lanes of %d, marks %s for objectives %s, map %.0f x %.0f m at %.2f px/m fits %s" % [mm.last.lanes, Data.LANES.size(), str(mm.last.kinds), str(kinds), 2.0 * mm.hx, 2.0 * mm.hz, mm.sc, str(fits)],
-		mm.last.lanes == Data.LANES.size() and mk_ok and fits])
+	out.append(["minimap r8: %d lanes of %d, marks %s for objectives %s, map %.0f x %.0f m at %.2f px/m fits %s" % [mm.last.lanes, Data.LANE_NAMES.size(), str(mm.last.kinds), str(kinds), 2.0 * mm.hx, 2.0 * mm.hz, mm.sc, str(fits)],
+		mm.last.lanes == Data.LANE_NAMES.size() and mk_ok and fits])
 	# 2. SIDE A 1 item 2: one top-bar disc per hero; a dead bot's disc shows its respawn countdown
 	var victim = null
 	for b in main.bots:
@@ -1237,6 +1237,60 @@ func side10a(main: Node) -> Array:
 	pl.hp = keep_hp
 	out.append(["idol buffs after purchase and after sale (2 weapon, 1 health, 1 arcane, 1 move; item %s bought %s): before %s / after sale %s, idols kept with the item on %s" % [str(item.get("id", "?")), str(bought), _fmt4(before), _fmt4(after), str(kept_with_item)],
 		bought and same and kept_with_item])
+	# SIDE A 2 items 1 + 3: minimap lanes from Data.lane_polyline (3, distinct colours, outer lanes bow) and den marks
+	var tree: SceneTree = main.get_tree()
+	var mm = main.hud.h.minimap
+	var dens: Array = tree.get_nodes_in_group("den").filter(func(d): return is_instance_valid(d))
+	var cd = null
+	var cd_keep := []
+	for d in dens:
+		if not d.alive: cd = d; break
+	if cd == null and dens.size() > 0: cd = dens[0]
+	if cd: cd_keep = [cd.alive, cd.cleared_n]; cd.alive = false; cd.cleared_n = maxi(1, int(cd.cleared_n))
+	var ld = null
+	for d in dens:
+		if d != cd: ld = d; break
+	var ld_keep: bool = ld.alive if ld else false
+	if ld: ld.alive = true
+	mm.queue_redraw()
+	await tree.process_frame
+	await tree.process_frame
+	var bow: Dictionary = HudCheck.minimap_bow(mm)
+	var dn: Dictionary = mm.last.get("dens", {})
+	var dpx: Dictionary = mm.last.get("den_px", {})
+	if cd: cd.alive = cd_keep[0]; cd.cleared_n = cd_keep[1]
+	if ld: ld.alive = ld_keep
+	var px_ok := true
+	for tr in dpx: px_ok = px_ok and is_equal_approx(float(dpx[tr]), {1: 4.0, 2: 6.0, 3: 8.0}.get(int(tr), -1.0))
+	var fits: bool = 2.0 * mm.hx * mm.sc <= mm.W + 0.5 and 2.0 * mm.hz * mm.sc <= mm.H + 0.5
+	out.append(["minimap r10: %d lane polylines, colours distinct %s, outer lanes %.1f px apart at z 0 vs %.1f px at the gates (ratio %.2f, want >= 2.0); map %.0f x %.0f m fits %s" % [bow.polylines, str(bow.distinct), bow.mid_px, bow.gate_px, bow.ratio, 2.0 * mm.hx, 2.0 * mm.hz, str(fits)],
+		bow.polylines == 3 and bow.distinct and bow.ratio >= 2.0 and fits and is_equal_approx(mm.hx, 54.0)])
+	out.append(["minimap den marks by tier: %d dens drawn of %d (live %d / cleared %d / not open %d), px by tier %s (want 4 / 6 / 8)" % [int(dn.get("live", 0)) + int(dn.get("cleared", 0)) + int(dn.get("dormant", 0)), dens.size(), int(dn.get("live", 0)), int(dn.get("cleared", 0)), int(dn.get("dormant", 0)), str(dpx)],
+		dens.size() > 0 and int(dn.get("live", 0)) + int(dn.get("cleared", 0)) + int(dn.get("dormant", 0)) == dens.size() and int(dn.get("cleared", 0)) >= 1 and int(dn.get("live", 0)) >= 1 and px_ok and dpx.size() >= 2])
+	# SIDE A 2 item 4: damage numbers only at the hit point on screen, never for a (0,0,0) hit, at most 12 at once
+	var ov: Node = Juice.overlay
+	var patched: bool = Juice.get_script().source_code.contains("GameHUD.dmg_number_ok(")
+	var n_zero := -1; var n_behind := -1; var n_cap := -1
+	if patched and is_instance_valid(ov) and is_instance_valid(Juice.cam):
+		var bp: bool = Juice.by_player
+		Juice.by_player = true
+		var cnt := func() -> int: return ov.get_children().filter(func(c): return c.is_in_group("dmg_number") and not c.is_queued_for_deletion()).size()
+		for c in ov.get_children():
+			if c.is_in_group("dmg_number"): c.remove_from_group("dmg_number"); c.queue_free()
+		Juice.damage_number(Vector3.ZERO, 50.0)
+		n_zero = cnt.call()
+		var cam3: Camera3D = Juice.cam
+		Juice.damage_number(cam3.global_position + cam3.global_basis.z * 10.0, 50.0)   # behind the camera
+		Juice.damage_number(cam3.global_position - cam3.global_basis.z * 10.0 + cam3.global_basis.x * 400.0, 50.0)   # far off to the side
+		n_behind = cnt.call()
+		for i in 20:
+			Juice.damage_number(cam3.global_position - cam3.global_basis.z * 12.0 + cam3.global_basis.x * (i - 10) * 0.25 + cam3.global_basis.y * (i % 3) * 0.4, 10.0 + i)
+		n_cap = cnt.call()
+		Juice.by_player = bp
+		for c in ov.get_children():
+			if c.is_in_group("dmg_number"): c.remove_from_group("dmg_number"); c.queue_free()
+	out.append(["damage numbers: juice.gd patch in %s; a (0,0,0) hit -> %d numbers (want 0), behind / off the frame -> %d (want 0), 20 hits in view -> %d on screen (want 12)" % [str(patched), n_zero, n_behind, n_cap],
+		patched and n_zero == 0 and n_behind == 0 and n_cap == 12])
 	return out
 
 func _fmt4(a: Array) -> String:

@@ -28,6 +28,25 @@ const ABIL_BG := Color("1A1F2B")
 const UPGRADE_RING := Color("FFD24A")
 const EMPTY_SLOT := Color("3A4252")
 const MAP_PLATE := Color("101826D9")     # #101826 at 85 %
+
+# round 10 SIDE A 2 item 4 (stray damage numbers, carried from round 9): Juice.damage_number (MAIN's juice.gd, one
+# patch through iter_10/side_a_merge.py) asks these two before it adds a number. A number shows only at its hit point
+# projected on screen: never for a default hit position (Vector3.ZERO leaking from a caller), never at or near the
+# screen corner (0, 0), never off the visible frame; at most DMG_CAP numbers at once (the oldest goes first).
+const DMG_CAP := 12
+static func dmg_number_ok(world_pos: Vector3, sp: Vector2, vis: Rect2) -> bool:
+	if world_pos.is_equal_approx(Vector3.ZERO): return false
+	if sp.length() < 24.0: return false
+	return vis.grow(-2.0).has_point(sp)
+static func dmg_number_cap(overlay: Node, cap := DMG_CAP) -> int:
+	var live: Array = []
+	for c in overlay.get_children():
+		if c.is_in_group("dmg_number") and not c.is_queued_for_deletion(): live.append(c)
+	while live.size() >= cap:
+		var old: Node = live.pop_front()
+		old.remove_from_group("dmg_number")
+		old.queue_free()
+	return live.size()
 const LANE_BLUE := Color("4FB3FF")
 const LANE_RED := Color("FF6658")
 const CAMP_COL := Color("E6C84F")
@@ -299,19 +318,21 @@ class Minimap extends Control:
 		return Data.get_script().get_script_constant_map()
 	func fit() -> void:
 		var cm := _cmap()
-		var mx := 0.0
-		for lx in Data.LANES: mx = maxf(mx, absf(float(lx)))
-		hx = float(cm.get("MAP_HALF_X", mx + 16.0))
+		# round 10 SIDE A 2 item 1: the map is the bowed lozenge of Data.lane_x (MAP_HALF_X 54 x MAP_HALF_Z 78)
+		hx = float(cm.get("MAP_HALF_X", 54.0))
 		var kz := float(cm.get("KEYSTONE_Z", 52.0))
 		hz = float(cm.get("MAP_HALF_Z", maxf(kz, absf(Data.base_z(Data.BLUE))) + 10.0))
 		sc = minf((W - 8.0) / (2.0 * hx), (H - 8.0) / (2.0 * hz))
 	func _w2m(p: Vector3) -> Vector2:
 		return Vector2(W * 0.5 + p.x * sc, H * 0.5 + p.z * sc)
-	func lane_front(lx: float) -> float:
+	func _v2m(v: Vector2) -> Vector2:   # (x, z) of a lane polyline point
+		return Vector2(W * 0.5 + v.x * sc, H * 0.5 + v.y * sc)
+	# mean z of the three leading grunts of each team in a lane (lane by Data.lane_of, so the bowed lanes count right)
+	func lane_front(lane: int) -> float:
 		var blue := []; var red := []
 		for c in hud.get_tree().get_nodes_in_group("creep"):
 			if not is_instance_valid(c) or not c.alive or c.neutral: continue
-			if absf(c.global_position.x - lx) > 8.0: continue
+			if Data.lane_of(c.global_position) != lane or absf(Data.lane_offset(lane, c.global_position)) > 8.0: continue
 			(blue if c.team == Data.BLUE else red).append(c.global_position.z)
 		blue.sort(); red.sort()          # blue pushes toward -z (its leaders have the smallest z), red toward +z
 		var fb = null; var fr = null
@@ -327,38 +348,71 @@ class Minimap extends Control:
 		if fb != null: return fb
 		if fr != null: return fr
 		return 0.0
+	# the map outline: the outer lanes' polylines pushed LANE_OUTER_WALL (8 m) outward, closed across both base ends
+	func outline() -> PackedVector2Array:
+		var wall := float(_cmap().get("LANE_OUTER_WALL", 8.0))
+		var left := Data.lane_polyline(0)
+		var right := Data.lane_polyline(2)
+		var pts := PackedVector2Array()
+		for v in right: pts.append(Vector2(v.x + wall, v.y))
+		for i in range(left.size() - 1, -1, -1): pts.append(Vector2(left[i].x - wall, left[i].y))
+		pts.append(pts[0])
+		return pts
+	# round 10 SIDE A 2 item 3: den marks by tier, squares 4 / 6 / 8 px; live = alpha 1.0, cleared (respawn pending) =
+	# alpha 0.4 with a 1 px ring, not opened yet = alpha 0.4
+	const DEN_PX := {1: 4.0, 2: 6.0, 3: 8.0}
+	const DEN_COL := {1: Color("7CFC9A"), 2: Color("FFD24A"), 3: Color("FF7A4A")}
+	static func den_state(d) -> String:
+		if d.get("alive"): return "live"
+		if int(d.get("cleared_n") if d.get("cleared_n") != null else 0) > 0: return "cleared"
+		return "dormant"
 	func _draw() -> void:
 		fit()
-		var stat := {"lanes": 0, "diamonds": 0, "camps": 0, "heroes": 0, "kinds": {}, "locked": 0, "dead": 0}
+		var stat := {"lanes": 0, "diamonds": 0, "camps": 0, "heroes": 0, "kinds": {}, "locked": 0, "dead": 0,
+			"lane_cols": [], "lane_pts": [], "dens": {"live": 0, "cleared": 0, "dormant": 0}, "den_px": {}}
 		draw_rect(Rect2(Vector2.ZERO, Vector2(W, H)), MAP_PLATE)
 		var tree = hud.get_tree()
-		var xs: Array = Data.LANES.duplicate(); xs.sort()
-		var x0 := float(xs[0]); var x1 := float(xs[xs.size() - 1])
 		var bz := absf(Data.base_z(Data.BLUE))
-		# street grid: base connectors + one jungle street per camp row, in dim stone
+		# map outline (1 px, white 35 %)
+		var ol := outline()
+		var olm := PackedVector2Array()
+		for v in ol: olm.append(_v2m(v))
+		draw_polyline(olm, Color(1, 1, 1, 0.35), 1.0)
+		# base connectors (dim stone) between the outer lanes at each base row
 		var street := Color(0.32, 0.34, 0.38, 0.75)
-		for s in [1.0, -1.0]:
-			draw_line(_w2m(Vector3(x0, 0, bz * s)), _w2m(Vector3(x1, 0, bz * s)), street, 6.0)
-		var rows := {}
-		for c in Data.JUNGLE_CAMPS: rows[snappedf(c.z, 0.5)] = true
-		for jz in rows.keys():
-			draw_line(_w2m(Vector3(x0, 0, jz)), _w2m(Vector3(x1, 0, jz)), Color(0.32, 0.34, 0.38, 0.45), 4.0)
-		# lanes: blue from our base (+z) to the front, red beyond
-		for li in Data.LANES.size():
-			var lx := float(Data.LANES[li])
-			var fz := clampf(lane_front(lx), -bz, bz)
-			draw_line(_w2m(Vector3(lx, 0, bz)), _w2m(Vector3(lx, 0, fz)), LANE_BLUE, 7.5)
-			draw_line(_w2m(Vector3(lx, 0, fz)), _w2m(Vector3(lx, 0, -bz)), LANE_RED, 7.5)
+		for sg in [1.0, -1.0]:
+			var z: float = bz * sg
+			draw_line(_w2m(Data.lane_pos(0, z)), _w2m(Data.lane_pos(2, z)), street, 4.0)
+		# lanes: the lane's own polyline, 3 px in its colour (alpha 0.9); a tick across the lane at the grunt front
+		for li in 3:
+			var pl := Data.lane_polyline(li)
+			var pm := PackedVector2Array()
+			for v in pl: pm.append(_v2m(v))
+			var lc: Color = Data.LANE_COLORS[li]
+			draw_polyline(pm, Color(lc.r, lc.g, lc.b, 0.9), 3.0)
+			var fz := clampf(lane_front(li), -bz, bz)
+			var fp := _w2m(Data.lane_pos(li, fz))
+			var tg := Data.lane_tangent(li, fz)
+			var nrm := Vector2(tg.z, -tg.x).normalized() * 5.0
+			draw_line(fp - nrm, fp + nrm, Color(1, 1, 1, 0.85), 2.0)
 			stat.lanes += 1
-		# jungle camps
-		for i in Data.JUNGLE_CAMPS.size():
-			var alive := false
-			for cr in tree.get_nodes_in_group("creep"):
-				if is_instance_valid(cr) and cr.alive and cr.neutral and cr.has_meta("camp") and cr.get_meta("camp") == i:
-					alive = true; break
-			if alive:
-				draw_circle(_w2m(Data.JUNGLE_CAMPS[i]), 4.5, CAMP_COL)
-				stat.camps += 1
+			stat.lane_cols.append(lc)
+			stat.lane_pts.append(pm)
+		# dens by tier (real x / z of the den nodes)
+		for d in tree.get_nodes_in_group("den"):
+			if not is_instance_valid(d): continue
+			var tr := int(d.get("tier") if d.get("tier") != null else 1)
+			var px: float = float(DEN_PX.get(tr, 4.0))
+			var dc: Color = DEN_COL.get(tr, DEN_COL[1])
+			var dst := den_state(d)
+			var cp := _w2m(d.global_position)
+			var rc := Rect2(cp - Vector2(px, px) * 0.5, Vector2(px, px))
+			draw_rect(rc, Color(dc.r, dc.g, dc.b, 1.0 if dst == "live" else 0.4))
+			if dst == "cleared":
+				draw_rect(rc.grow(1.5), Color(dc.r, dc.g, dc.b, 0.9), false, 1.0)
+			stat.dens[dst] = int(stat.dens[dst]) + 1
+			stat.den_px[tr] = px
+			stat.camps += 1
 		# objectives (remembered, so a destroyed one stays as a grey cross)
 		var live := {}
 		var lock := {}
@@ -829,7 +883,7 @@ func update(delta: float) -> void:
 		h.obj_tick.visible = false
 	if h.board.visible: h.board.queue_redraw()
 	var lanes := []
-	for l in Data.LANES.size():
+	for l in Data.LANE_NAMES.size():
 		lanes.append("%s %s" % [Data.LANE_NAMES[l], main.lane_status(l)])
 	h.lanes.text = " · ".join(lanes)
 

@@ -284,14 +284,13 @@ static func mouse_turn(e: InputEventMouseMotion) -> Vector2:
 func in_combat() -> bool:
 	return _combat_t < OOC_SPRINT_DELAY
 
-static func lane_of_x(x: float) -> int:
-	var best := 0
-	for l in Data.LANES.size():
-		if absf(x - float(Data.LANES[l])) < absf(x - float(Data.LANES[best])): best = l
-	return best
+# round 10 SIDE A 2 item 2: lanes bow (Data.lane_x(lane, z)), so the lane needs the hero's z too. Kept for callers
+# that pass x only (z = 0, mid map).
+static func lane_of_x(x: float, z := 0.0) -> int:
+	return Data.lane_of(Vector3(x, 0.0, z))
 
 func _physics_process(delta: float) -> void:
-	lane = lane_of_x(global_position.x)
+	lane = Data.lane_of(global_position)
 	if not alive:
 		return
 	# --- this tick's command (look first: the mouse used to turn the camera before the tick) ---
