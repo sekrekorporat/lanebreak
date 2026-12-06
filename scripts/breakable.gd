@@ -147,10 +147,19 @@ func _physics_process(delta: float) -> void:
 	if kind == "crate" or kind == "heavy":
 		for h in _mn.group_cached("hero"):
 			if not is_instance_valid(h) or h.get("alive") == false: continue
-			var fast: bool = h.get("_sliding") == true or float(h.get("_dash_t") if h.get("_dash_t") != null else 0.0) > 0.0
-			if fast and Vector2(h.global_position.x - global_position.x, h.global_position.z - global_position.z).length() <= 1.1:
+			var sliding: bool = h.get("_sliding") == true
+			# round 11 MAIN 3 item 4 (QA 10 S3 3): a dash breaks it too. The 0.18 s dash ends before the hero reaches the
+			# crate and the crate's collider stops the hero ~1 m short of its centre, so: a dash in the last DASH_WINDOW s
+			# (dash + its carried momentum) and the hero within DASH_REACH m.
+			var dashed: bool = float(h.get("_dash_t") if h.get("_dash_t") != null else 0.0) > 0.0 \
+					or float(h.get("_since_dash") if h.get("_since_dash") != null else 99.0) < DASH_WINDOW
+			var reach: float = 1.1 if sliding else DASH_REACH
+			if (sliding or dashed) and Vector2(h.global_position.x - global_position.x, h.global_position.z - global_position.z).length() <= reach:
 				_break(h)
 				return
+
+const DASH_WINDOW := 0.8
+const DASH_REACH := 1.6
 
 func _heal_tick(delta: float) -> void:
 	for e in _heals:

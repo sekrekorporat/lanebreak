@@ -2973,6 +2973,19 @@ func _selftest_jungle(R: Array, p) -> void:
 	var paid: int = p.shards - sh0
 	p._sliding = false
 	_check("a crate breaks when a hero slides through it (%s), pays %d shards (12-18) [player alive %s, in hero group %s]" % [slid, paid, p.alive, p.is_in_group("hero")], slid and paid >= 12 and paid <= 18, R)
+	# round 11 MAIN 3 item 4 (QA 10 S3 3): a dash breaks one too — the hero stopped 1.3 m from the centre 0.3 s after a dash
+	var cr2 = null
+	for b in breakables:
+		if b.kind == "crate" and b.alive: cr2 = b; break
+	var dashed_ok := false
+	if cr2:
+		p.global_position = cr2.global_position + Vector3(1.3, 0, 0)
+		p._since_dash = 0.3
+		await get_tree().physics_frame
+		await get_tree().physics_frame
+		dashed_ok = not cr2.alive
+		p._since_dash = 9.0
+	_check("a crate breaks when a hero dashed into it (stopped 1.3 m from its centre 0.3 s after the dash): %s" % dashed_ok, dashed_ok, R)
 	# two weapon idols -> idol_buffs weapon 2, still 2 after a death
 	var idols: Array = breakables.filter(func(b): return b.kind == "idol" and b.idol_kind == "weapon" and b.alive)
 	for idl in idols.slice(0, 2):
