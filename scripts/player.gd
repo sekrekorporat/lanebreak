@@ -106,12 +106,12 @@ const CAM_PIVOT_Y := 1.62
 # IGN_FhJDzbVRSgE @ 2:40) and cut at the waist; the camera now stands 1.62 m back (was 1.30) so hood-to-belt is
 # 230-250 px and the frame shows down to the upper thigh; the shoulder offset grows 0.50 -> 0.55 to keep the hero
 # centre at 0.31-0.37 W.
-const CAM_SHOULDER := 0.55      # round 3: 0.50 (torso edge >= 70 px left of the crosshair, hero centre 0.31-0.37 W)
+const CAM_SHOULDER := 0.533     # round 8 (SIDE A 2): 0.55 x 1.57/1.62 so the hero centre stays at 0.34 W; round 3: 0.50 (torso edge >= 70 px left of the crosshair, hero centre 0.31-0.37 W)
 const CAM_UP := 0.08            # round 3: rendered head top (Head bone after the aim pose) 0.47 H; 0.20 put the hood at 0.55 H in look render 2 (round 2: 0.12)
 const CAM_UP_PER_RAD := 0.0     # extra camera height per radian of upward pitch (round 4 1d: head top stays 0.44-0.52 H at +8 deg)
 const CAM_MIN_HEAD := 1.0       # round 4 (QA 2/3 S2): near walls the camera keeps >= 1.0 m from the head ...
 const CAM_FADE_HEAD := 1.2      # ... and the hero fades to 30 % when the camera is closer than 1.2 m
-var cam_dist := 1.62              # round 4 (was 1.30; round 2 was 2.45)
+var cam_dist := 1.57              # round 8 SIDE A 2 (reference shoulders ~15 % W vs our 12 %): trial 1.46 (-10 %) failed the ruler line "hood top to belt" (267 px > 250); 1.57 is the closest passing value (1.56 read 250.2); round 4 1.62 (was 1.30; round 2 was 2.45)
 var _faded := false
 var _fade_meshes: Array = []
 var fov_base := 62.0              # vertical FOV (≈ 90° horizontal at 16:9)

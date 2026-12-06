@@ -15,6 +15,11 @@ const IDS := ["emberdash", "cinderbloom", "ashward", "pyreclaim", "arcstep", "ch
 const VOICE_DB := {"emberdash": -5.0, "cinderbloom": -5.0, "ashward": -6.0, "pyreclaim": -2.0, "arcstep": -5.0,
 	"chainspark": -4.0, "capacitor": -6.0, "thunderhead": -2.0}
 const EMBER := Color("#FF7A2A")
+# round 8 (spec SIDE A 2 item 2, ref_compare V3): the impact of the two ground abilities x1.5 (Cinderbloom's burst ring,
+# shell, flash, flame height and light; each Thunderhead strike's scorch, glow, column and flash). The lingering
+# Cinderbloom pool and the storm's footprint keep their size, because they show the damage area (fire_patch r 3 m,
+# strikes within 5 m). The additive burst shell goes 2.4 -> 1.9 energy so the bigger shell does not add white.
+const GROUND_FX_K := 1.5
 const STORM := Color("#4FC3FF")
 
 static var casts := {}            # id -> casts so far (selftest / audiolog)
@@ -375,20 +380,20 @@ static func hit(id: String, pos: Vector3, color: Color, caster: Node = null) -> 
 		"cinderbloom":
 			var g := Vector3(pos.x, pos.y, pos.z)
 			var ring := _part(root, id, _plane(Vector2(2, 2)), _mat(color, 3.0, 1), g + Vector3(0, 0.12, 0), [0.02, 0.15, 0.45])
-			ring.s0 = Vector3(0.4, 1, 0.4); ring.s1 = Vector3(4.0, 1, 4.0); ring.s_time = 0.35
-			var burst := _part(root, id, _sphere(1.0), _mat(color, 2.4, 3), g + Vector3(0, 0.6, 0), [0.02, 0.1, 0.35])
-			burst.s0 = Vector3.ONE * 0.4; burst.s1 = Vector3.ONE * 2.2; burst.s_time = 0.3
+			ring.s0 = Vector3(0.4, 1, 0.4); ring.s1 = Vector3(4.0 * GROUND_FX_K, 1, 4.0 * GROUND_FX_K); ring.s_time = 0.35
+			var burst := _part(root, id, _sphere(1.0), _mat(color, 1.9, 3), g + Vector3(0, 0.6 * GROUND_FX_K, 0), [0.02, 0.1, 0.35])
+			burst.s0 = Vector3.ONE * 0.4; burst.s1 = Vector3.ONE * 2.2 * GROUND_FX_K; burst.s_time = 0.3
 			var pool := _part(root, id, _plane(Vector2(2, 2)), _mat(color, 1.6, 5), g + Vector3(0, 0.1, 0), [0.1, 1.6, 0.5])
 			pool.scale = Vector3(3.6, 1, 3.6)
-			_flame_cards(root, id, g, 3.0, 9, color, [0.15, 2.4, 0.6], Vector2(1.1, 1.8))
+			_flame_cards(root, id, g, 3.0, 9, color, [0.15, 2.4, 0.6], Vector2(1.1, 1.8) * GROUND_FX_K)
 			var er := _part(root, id, _plane(Vector2(2, 2)), _hot_mat(color, 1), g + Vector3(0, 0.09, 0), [0.1, 2.4, 0.6])
 			er.scale = Vector3(3.4, 1, 3.4); er.a_max = 0.9
 			er.mat.set_shader_parameter("inner", 0.8)
-			_light(root, g + Vector3(0, 1.0, 0), color, 4.0, 9.0, 1.2)
+			_light(root, g + Vector3(0, 1.0, 0), color, 4.0, 9.0 * GROUND_FX_K, 1.2)
 			# round 6 (spec SIDE A 2, effects in the stills): a 3 m saturated flash that holds 0.5 s, so a still taken
 			# near the impact shows the burst (v1.5: ~40 px at 30 m, glow 0.000 in V3). Mix-blend (_hot), never white.
 			var flash := _part(root, id, _sphere(1.0), _hot_mat(color, 3), g + Vector3(0, 0.9, 0), [0.02, 0.5, 0.3])
-			flash.s0 = Vector3.ONE * 0.6; flash.s1 = Vector3.ONE * 1.5; flash.s_time = 0.12; flash.a_max = 0.8
+			flash.s0 = Vector3.ONE * 0.6; flash.s1 = Vector3.ONE * 1.5 * GROUND_FX_K; flash.s_time = 0.12; flash.a_max = 0.8
 		"chainspark":
 			var fl := _part(root, id, _sphere(1.0), _mat(color, 3.0, 5), pos, [0.01, 0.08, 0.22])
 			fl.scale = Vector3.ONE * 1.1
@@ -574,13 +579,13 @@ static func _thunderhead(root: Node, caster: Node3D, center: Vector3, c: Color) 
 		var g := center + Vector3(cos(ang) * rr, 0.0, sin(ang) * rr)
 		bolt(caster, "thunderhead", top + Vector3(cos(ang) * rr * 0.5, -0.8, sin(ang) * rr * 0.5), g, c, 2.2, t)
 		var sc := _part(root, "thunderhead", _plane(Vector2(2, 2)), _mat(Color(0.03, 0.03, 0.04), 1.0, 1, false), g + Vector3(0, 0.07, 0), [0.05, 1.8, 1.2])
-		sc.delay = t; sc.scale = Vector3(1.4, 1, 1.4); sc.a_max = 0.7
+		sc.delay = t; sc.scale = Vector3(1.4, 1, 1.4) * GROUND_FX_K; sc.a_max = 0.7
 		sc.mat.set_shader_parameter("inner", 0.3)
 		var gl := _part(root, "thunderhead", _plane(Vector2(2, 2)), _hot_mat(c, 1), g + Vector3(0, 0.09, 0), [0.03, 1.4, 0.8])
-		gl.delay = t; gl.scale = Vector3(1.9, 1, 1.9); gl.a_max = 0.9
+		gl.delay = t; gl.scale = Vector3(1.9, 1, 1.9) * GROUND_FX_K; gl.a_max = 0.9
 		gl.mat.set_shader_parameter("inner", 0.72)
-		var col := CylinderMesh.new(); col.top_radius = 0.35; col.bottom_radius = 0.55; col.height = 3.0; col.cap_top = false; col.cap_bottom = false
-		var sm := _part(root, "thunderhead", col, _hot_mat(c, 4), g + Vector3(0, 1.5, 0), [0.02, 0.5, 0.6])
+		var col := CylinderMesh.new(); col.top_radius = 0.35 * GROUND_FX_K; col.bottom_radius = 0.55 * GROUND_FX_K; col.height = 3.0 * GROUND_FX_K; col.cap_top = false; col.cap_bottom = false
+		var sm := _part(root, "thunderhead", col, _hot_mat(c, 4), g + Vector3(0, 1.5 * GROUND_FX_K, 0), [0.02, 0.5, 0.6])
 		sm.delay = t; sm.a_max = 0.8
 		var fl := _part(root, "thunderhead", _sphere(1.0), _mat(c, 3.0, 5), g + Vector3(0, 0.6, 0), [0.01, 0.06, 0.2])
-		fl.delay = t; fl.scale = Vector3.ONE * 1.3
+		fl.delay = t; fl.scale = Vector3.ONE * 1.3 * GROUND_FX_K

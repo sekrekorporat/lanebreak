@@ -715,3 +715,154 @@ func side07a(main: Node) -> Array:
 	out.append(["music states + mix (SFX +%.1f dB, comp %s; sting %.2f s; low hp -> %.0f Hz, back %.0f Hz; end fade keeps playing %s then stops %s; edge 30 m %.1f dB, 40 m %.1f dB)" % [Audio.BUS_DEFAULT.SFX, "2:1 @ -12" if mix_ok else "?", st_len, cut_low, cut_back, str(mid_fade), str(stopped), e30, e40],
 		mix_ok and absf(st_len - 1.5) < 0.01 and cut_low < 1000.0 and cut_back > 19000.0 and mid_fade and stopped and e30 == 0.0 and e40 < -4.0 and e40 > -6.5])
 	return out
+
+# ---- round 8 SIDE A (spec 08): HUD for the whole map, Tab board, camera, ground fx, mix, late-game cues ----
+# Spectral centroid (Hz) of a 16-bit mono AudioStreamWAV: magnitudes at 48 log-spaced frequencies 60 Hz - 9 kHz over
+# the first 4096 samples (direct DFT sums; enough to tell two voices apart, not a lab number).
+static func centroid(w: AudioStreamWAV) -> float:
+	if w == null: return 0.0
+	var d: PackedByteArray = w.data
+	var n := mini(4096, d.size() / 2)
+	var sr := float(w.mix_rate)
+	var x := PackedFloat32Array(); x.resize(n)
+	for i in n: x[i] = float(d.decode_s16(i * 2)) / 32768.0
+	var num := 0.0; var den := 0.0
+	for k in 48:
+		var f := 60.0 * pow(9000.0 / 60.0, float(k) / 47.0)
+		if f >= sr * 0.5: break
+		var re := 0.0; var im := 0.0
+		var dw := TAU * f / sr
+		for i in n:
+			re += x[i] * cos(dw * i); im -= x[i] * sin(dw * i)
+		var m := sqrt(re * re + im * im) * f   # x f: per-octave weight for the log spacing
+		num += f * m; den += m
+	return num / maxf(den, 1e-9)
+
+func side08a(main: Node) -> Array:
+	var out: Array = []
+	var tree: SceneTree = main.get_tree()
+	var pl: Node = main.player
+	var hud = main.hud
+	var heroes: Array = main.all_heroes()
+	# 1. SIDE A 1 item 1: minimap draws every lane and a mark per objective kind, the map fits the box
+	hud.h.minimap.queue_redraw()
+	await tree.process_frame
+	await tree.process_frame
+	var mm = hud.h.minimap
+	var kinds := {}
+	for t in tree.get_nodes_in_group("tower"):
+		if is_instance_valid(t): kinds[t.kind] = int(kinds.get(t.kind, 0)) + 1
+	var mk_ok := true
+	for kd in kinds:
+		if int(mm.last.kinds.get(kd, 0)) < int(kinds[kd]): mk_ok = false
+	var fits: bool = 2.0 * mm.hx * mm.sc <= mm.W + 0.5 and 2.0 * mm.hz * mm.sc <= mm.H + 0.5
+	out.append(["minimap r8: %d lanes of %d, marks %s for objectives %s, map %.0f x %.0f m at %.2f px/m fits %s" % [mm.last.lanes, Data.LANES.size(), str(mm.last.kinds), str(kinds), 2.0 * mm.hx, 2.0 * mm.hz, mm.sc, str(fits)],
+		mm.last.lanes == Data.LANES.size() and mk_ok and fits])
+	# 2. SIDE A 1 item 2: one top-bar disc per hero; a dead bot's disc shows its respawn countdown
+	var victim = null
+	for b in main.bots:
+		if is_instance_valid(b) and b.alive: victim = b; break
+	var dead_n := 0; var cds: Array = []
+	if victim:
+		victim.take_damage(victim.hp + 5000.0, 1 - int(victim.team), false, victim.global_position)
+		for i in 3: await tree.process_frame
+		hud.h.portraits.queue_redraw()
+		await tree.process_frame
+		await tree.process_frame
+		dead_n = int(hud.h.portraits.last.dead); cds = hud.h.portraits.last.countdowns.duplicate()
+		if not victim.alive and victim.has_method("respawn"): victim.respawn()
+	var cd_ok: bool = dead_n >= 1 and cds.size() >= 1 and int(cds[0]) >= 1
+	out.append(["top bar r8: %d discs for %d heroes; dead bot disc shows %s s" % [hud.h.portraits.last.discs, heroes.size(), str(cds)],
+		int(hud.h.portraits.last.discs) == heroes.size() and cd_ok])
+	# 3. SIDE A 1 item 3: the plate names the nearest enemy objective within 40 m in front, not one behind
+	var keep_pos: Vector3 = pl.global_position; var keep_yaw: float = pl.yaw
+	var tgt = null
+	for t in tree.get_nodes_in_group("tower"):
+		if is_instance_valid(t) and t.alive and t.team != pl.team and t.kind != "Keystone": tgt = t; break
+	var front_name := ""; var behind_ok := false; var txt_ok := false
+	if tgt:
+		var tp: Vector3 = tgt.global_position
+		pl.global_position = Vector3(tp.x, keep_pos.y, tp.z + (20.0 if tp.z < 0 else -20.0))
+		var dv: Vector3 = tp - pl.global_position
+		pl.yaw = atan2(-dv.x, -dv.z)
+		var got = hud.near_objective()
+		front_name = hud.objective_text(got) if got else "(none)"
+		txt_ok = got == tgt and tgt.kind.to_upper() in front_name
+		pl.yaw += PI
+		var got2 = hud.near_objective()
+		behind_ok = got2 != tgt
+		pl.global_position = keep_pos; pl.yaw = keep_yaw
+	var ks = main.keystones.get(1 - int(pl.team))
+	var ks_txt: String = hud.objective_text(ks) if ks else ""
+	out.append(["objective plate r8: 20 m in front -> '%s', turned away -> other %s; Keystone '%s'; 60/40 tick on the bar %s" % [front_name, str(behind_ok), ks_txt, str(hud.h.get("obj_tick") != null)],
+		txt_ok and behind_ok and "KEYSTONE" in ks_txt and hud.h.get("obj_tick") != null])
+	# 4. SIDE A 1 item 5: Tab opens the board through real key events, release closes it; rows = heroes, own team first
+	var was_paused: bool = tree.paused
+	tree.paused = false
+	var e := InputEventKey.new(); e.keycode = KEY_TAB; e.physical_keycode = KEY_TAB; e.pressed = true
+	Input.parse_input_event(e); Input.flush_buffered_events()
+	await tree.process_frame
+	await tree.process_frame
+	var opened: bool = hud.board_open()
+	var rows: Array = hud.h.board.rows.duplicate()
+	var e2 := InputEventKey.new(); e2.keycode = KEY_TAB; e2.physical_keycode = KEY_TAB; e2.pressed = false
+	Input.parse_input_event(e2); Input.flush_buffered_events()
+	await tree.process_frame
+	var closed: bool = not hud.board_open()
+	tree.paused = was_paused
+	var order_ok := rows.size() == heroes.size() and rows.size() > 0 and int(rows[0][0]) == int(pl.team)
+	var seen_other := false
+	for r in rows:
+		if int(r[0]) != int(pl.team): seen_other = true
+		elif seen_other: order_ok = false
+	out.append(["Tab board r8 (real key events): opens %s, %d rows for %d heroes, own team on top %s, closes on release %s, first row %s" % [str(opened), rows.size(), heroes.size(), str(order_ok), str(closed), str(rows[0].slice(0, 9)) if rows.size() > 0 else "-"],
+		opened and closed and order_ok])
+	# 5. SIDE A 2: camera 1.57 m (closest value to the 1.46 trial that passes every framing ruler line) with the shoulder re-fit; ground-ability impacts x1.5
+	var fr: Vector3 = framing(pl)
+	var cam_ok: bool = absf(float(pl.cam_dist) - 1.57) < 0.001 and fr.x >= 0.31 and fr.x <= 0.37 and fr.y >= 0.44 and fr.y <= 0.52 and fr.z >= 0.84 and fr.z <= 0.95
+	var sw := shoulder_width(pl)
+	var FX = load("res://scripts/ability_fx.gd")
+	FX.hit("cinderbloom", pl.global_position + Vector3(0, 0, -12), Color("#FF7A2A"), pl)
+	await tree.process_frame
+	var ring_max := 0.0
+	for prt in FX.FxPart.live_parts():
+		if is_instance_valid(prt) and prt.get("fx_id") == "cinderbloom" and prt.get("s1") != null: ring_max = maxf(ring_max, prt.s1.x)
+	if ring_max == 0.0:
+		for prt in FX.FxPart.live_parts():
+			if is_instance_valid(prt) and prt.get("s1") != null: ring_max = maxf(ring_max, prt.s1.x)
+	out.append(["camera r8: cam_dist %.2f, shoulder %.2f; framing x %.3f W, head %.3f H, hips %.3f H; shoulder joints %.1f %% W (bone estimate); Cinderbloom impact ring %.1f m (k %.1f)" % [pl.cam_dist, pl.CAM_SHOULDER, fr.x, fr.y, fr.z, sw * 100.0, ring_max, FX.GROUND_FX_K],
+		cam_ok and absf(FX.GROUND_FX_K - 1.5) < 0.001 and ring_max >= 5.9])
+	# 6. SIDE A 3: late-game cues log [sndobj] lines, the ward cue keeps a 3 s gate, both voices sit apart from the alarm
+	var n0: int = Audio.snd_obj_log.size()
+	Audio.keystone_crack(pl.global_position + Vector3(0, 0, -20), false)
+	Audio._ward_snd_t = -99.0
+	var w1: bool = Audio.spawn_ward_warn()
+	var w2: bool = Audio.spawn_ward_warn()
+	var got_log: Array = Audio.snd_obj_log.slice(n0)
+	var c_alarm := centroid(Audio._streams.get("alert"))
+	var c_crack := centroid(Audio._streams.get("ks_crack"))
+	var c_ward := centroid(Audio._streams.get("ward_buzz"))
+	var apart := func(a: float, b: float) -> float: return absf(a - b) / maxf(b, 1.0)
+	var st_ok: bool = Audio._streams.get("ks_crack") != null and absf(Audio._streams["ks_crack"].get_length() - 0.8) < 0.01
+	out.append(["late-game cues r8: log %s (second ward in 3 s blocked %s); centroid alarm %.0f Hz, crack %.0f Hz (%.0f %% apart), ward buzz %.0f Hz (%.0f %% apart)" % [str(got_log), str(w1 and not w2), c_alarm, c_crack, 100.0 * apart.call(c_crack, c_alarm), c_ward, 100.0 * apart.call(c_ward, c_alarm)],
+		got_log == ["crack", "ward"] and w1 and not w2 and st_ok and apart.call(c_crack, c_alarm) >= 0.15 and apart.call(c_ward, c_alarm) >= 0.15])
+	return out
+
+## shoulder width as a fraction of the 16:9 frame width: clavicle-to-upperarm joints of both sides projected like
+## framing() (+ a 0.06 m deltoid margin each side). A joint estimate; the rendered number needs a frame.
+func shoulder_width(pl: Node) -> float:
+	var m = pl.get("model")
+	if m == null or m.get("skel") == null: return 0.0
+	var sk: Skeleton3D = m.skel
+	var cam: Camera3D = pl.cam
+	var inv := cam.global_transform.affine_inverse()
+	var tv := tan(deg_to_rad(cam.fov) * 0.5)
+	var xs: Array = []
+	for bn in ["upperarm_l", "upperarm_r"]:
+		var bi := sk.find_bone(bn)
+		if bi < 0: return 0.0
+		var wp: Vector3 = sk.global_transform * sk.get_bone_global_pose(bi).origin
+		var right: Vector3 = cam.global_transform.basis.x * (0.06 if bn.ends_with("_r") else -0.06)
+		var c: Vector3 = inv * (wp + right)
+		xs.append(0.5 + (c.x / -c.z) / (2.0 * tv * 16.0 / 9.0))
+	return absf(float(xs[1]) - float(xs[0]))
