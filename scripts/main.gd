@@ -784,7 +784,7 @@ func _lane_tick(delta: float) -> void:
 
 # round 10 MAIN 2 item 5 lever (b) defence call: an own Bulwark / Colossus that lost >= 15 % hp to heroes within 10 s
 # calls the nearest own bot from another lane; it stays until 8 s pass without hero damage on it (bot_hero.gd)
-const DEFENCE_CALL := true
+const DEFENCE_CALL := false     # lever (b) ready but OFF: lever (a) alone held the first Bulwark past 240 s in long demos #2/#3 (spec: one lever at a time)
 var _def_t := 0.0
 func _defence_tick(delta: float) -> void:
 	if not DEFENCE_CALL: return

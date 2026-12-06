@@ -172,7 +172,8 @@ func _tick(delta: float) -> void:
 			var fwd: float = signf(lane_dir.z)
 			dir = Data.lane_tangent(lane, global_position.z) * fwd
 			lx = Data.lane_x(lane, global_position.z + fwd * 1.5)
-			dir.x += clampf((lx - global_position.x) * 0.08, -0.7, 0.7)
+			# round 10: back to the centre line faster after a chase (long demos: lane-walking grunts up to 15 m off)
+			dir.x += clampf((lx - global_position.x) * 0.15, -1.2, 1.2)
 		else:
 			# round 8: past the enemy gate line, converge on the nearest standing enemy Wardstone, then the Keystone
 			if in_enemy_base:
