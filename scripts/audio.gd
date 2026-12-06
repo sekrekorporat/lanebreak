@@ -20,7 +20,9 @@ const SETTINGS := "user://settings.cfg"
 # Music +3 dB against the old numbers (start point of the package; the master limiter keeps peaks under 0 dBFS).
 # Round 7 (SOUND 6 AUDIO 4 item 1): the v1.6 capture read -20.8 LUFS integrated, LRA 5.2 LU, peak -4.3 dBFS, 0 clipped,
 # so SFX moves by (-18 - -20.8) = +2.8 dB -> +8.8, and because LRA < 6 LU the SFX compressor goes to 2:1 at -12 dB.
-const BUS_DEFAULT := {"Master": 0.0, "Music": -10.0, "SFX": 8.8, "UI": 0.0}
+# Round 8 (SOUND 7 AUDIO 5 item 1): the v1.7 capture read -14.9 LUFS, LRA 6.2 LU, true peak -0.6 dBFS, so SFX moves by
+# (-18 - -14.9) = -3.1 dB -> +5.7 and Master by the peak excess over -1 dBTP (0.4 dB); LRA >= 6, so the compressor stays.
+const BUS_DEFAULT := {"Master": -0.4, "Music": -10.0, "SFX": 5.7, "UI": 0.0}
 const SFX_COMP_RATIO := 2.0
 const SFX_COMP_THRESHOLD := -12.0
 const EDGE_FADE := 9.0        # round 7 AUDIO 4 item 3: linear fade over the last 9 m before the 45 m 3D cut

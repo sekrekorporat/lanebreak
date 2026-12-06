@@ -689,7 +689,7 @@ func side07a(main: Node) -> Array:
 	# 5. SIDE A 3 (AUDIO 4): mix numbers, intro sting, low-hp low-pass, 2 s end fade, 9 m edge fade
 	var sfx_i := AudioServer.get_bus_index("SFX")
 	var comp = AudioServer.get_bus_effect(sfx_i, 0) if AudioServer.get_bus_effect_count(sfx_i) > 0 else null
-	var mix_ok: bool = absf(float(Audio.BUS_DEFAULT.SFX) - 8.8) < 0.01 and comp is AudioEffectCompressor and absf(comp.ratio - 2.0) < 0.01 and absf(comp.threshold + 12.0) < 0.01
+	var mix_ok: bool = absf(float(Audio.BUS_DEFAULT.SFX) - 5.7) < 0.01 and absf(float(Audio.BUS_DEFAULT.Master) + 0.4) < 0.01 and comp is AudioEffectCompressor and absf(comp.ratio - 2.0) < 0.01 and absf(comp.threshold + 12.0) < 0.01
 	var st = Audio._streams.get("music_sting")
 	var st_len: float = st.get_length() if st else 0.0
 	var was_playing: bool = Audio.music.playing
