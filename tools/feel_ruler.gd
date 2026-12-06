@@ -1315,3 +1315,87 @@ func side10a(main: Node) -> Array:
 
 func _fmt4(a: Array) -> String:
 	return "[%.2f, %.0f, %.2f, %.3f]" % [float(a[0]), float(a[1]), float(a[2]), float(a[3])]
+
+# ---------------- round 11 SIDE A (spec 11 SIDE A 1-2): map remark finished + lane rails ----------------
+# Colliders (StaticBody3D boxes on layer 1) per zone, objectives (group "tower") and the ground (top <= min_top) left out.
+# Returns [[label, centre, half size, top, footprint points]] for every box collider.
+func _boxes11(main: Node, min_top: float) -> Array:
+	var out: Array = []
+	for sb in main.find_children("*", "StaticBody3D", true, false):
+		if not (sb.collision_layer & 1): continue
+		var a: Node = sb
+		var objective := false
+		while a and a != main:
+			if a.is_in_group("tower"): objective = true; break
+			a = a.get_parent()
+		if objective: continue
+		for cs in sb.get_children():
+			if not (cs is CollisionShape3D) or not (cs.shape is BoxShape3D) or cs.disabled: continue
+			var gt: Transform3D = cs.global_transform
+			var hs: Vector3 = (cs.shape as BoxShape3D).size * 0.5
+			var top := -INF
+			var pts: Array = []
+			for ix in 5:
+				for iz in 5:
+					for iy in [-1.0, 1.0]:
+						var p: Vector3 = gt * Vector3((float(ix) / 2.0 - 1.0) * hs.x, iy * hs.y, (float(iz) / 2.0 - 1.0) * hs.z)
+						top = maxf(top, p.y)
+						if iy > 0.0: pts.append(p)
+			if top <= min_top: continue
+			out.append(["%s/%s" % [sb.name, cs.name], gt.origin, hs, top, pts])
+	return out
+
+func side11a(main: Node) -> Array:
+	var out: Array = []
+	var w: Node = main.world
+	# 1. plaza clear 16 m: no collider (objectives aside) within 16 m of either Keystone centre
+	var plaza: Array = []
+	for b in _boxes11(main, 0.3):
+		for p in b[4]:
+			if World.in_plaza(p):
+				plaza.append("%s at %s" % [b[0], str((b[1] as Vector3).snapped(Vector3.ONE * 0.1))]); break
+	out.append(["round 11 SIDE A 1 plaza clear 16 m: colliders within 16 m of a Keystone centre = %d (target 0) %s; houses left out %s" % [plaza.size(), str(plaza.slice(0, 3)), str(w.skipped_houses)], plaza.is_empty()])
+	# 2. spawn clear 6 m: no collider taller than 1.2 m within 6 m in front of any of the six spawn points (50 degree cone)
+	var spawn: Array = []
+	for b in _boxes11(main, 1.2):
+		var hit := false
+		for p in b[4]:
+			for sgn in [1.0, -1.0]:
+				for ln in 3:
+					var sp := Vector3((float(ln) - 1.0) * 6.0, 0, Data.SPAWN_Z * sgn)
+					var d := Vector2(p.x - sp.x, p.z - sp.z)
+					if d.length() >= World.SPAWN_VIEW_R: continue
+					var ahead: float = -d.y * sgn
+					if d.length() < 0.01 or (ahead > 0.0 and ahead >= d.length() * cos(deg_to_rad(50.0))): hit = true
+		if hit: spawn.append("%s at %s" % [b[0], str((b[1] as Vector3).snapped(Vector3.ONE * 0.1))])
+	out.append(["round 11 SIDE A 1 spawn clear 6 m: colliders > 1.2 m within 6 m in front of a spawn point = %d (target 0) %s" % [spawn.size(), str(spawn.slice(0, 3))], spawn.is_empty()])
+	# 3. first-meet zone clear 3 m: no collider within 3 m of a lane centre line for |z| <= 8 (heroes and grunts are
+	#    CharacterBody3D, not counted)
+	var meet: Array = []
+	for b in _boxes11(main, 0.3):
+		var hit := false
+		for p in b[4]:
+			if absf(p.z) > World.MEET_Z: continue
+			for l in 3:
+				if absf(p.x - Data.lane_x(l, p.z)) < World.MEET_CLEAR: hit = true
+		if hit: meet.append("%s at %s" % [b[0], str((b[1] as Vector3).snapped(Vector3.ONE * 0.1))])
+	out.append(["round 11 SIDE A 1 first-meet zone clear 3 m: colliders within 3 m of a lane centre for |z| <= 8 = %d (target 0) %s" % [meet.size(), str(meet.slice(0, 3))], meet.is_empty()])
+	# 4. lane stripes: unshaded, albedo = the lane colour, no emission, 1.0 m wide
+	var st_ok := true
+	var st_txt: Array = []
+	for l in 3:
+		var m: StandardMaterial3D = w._part_mat.get("stripe_%d" % l)
+		var xs: Array = w._parts.get("stripe_%d" % l, [])
+		var wid: float = (xs[0] as Transform3D).basis.x.length() if not xs.is_empty() else 0.0
+		var ok: bool = m != null and m.shading_mode == BaseMaterial3D.SHADING_MODE_UNSHADED and not m.emission_enabled and m.albedo_color.is_equal_approx(Data.LANE_COLORS[l]) and absf(wid - 1.0) < 0.01
+		st_ok = st_ok and ok
+		st_txt.append("%d:%s w %.2f" % [l, "ok" if ok else "BAD", wid])
+	out.append(["round 11 SIDE A 1 lane stripes unshaded, lane colour, no emission, 1.0 m (%s)" % ", ".join(st_txt), st_ok])
+	# 5. outside the lozenge: flat dark ground mesh
+	var om: MeshInstance3D = w.outside_mesh
+	var o_ok: bool = om != null and is_instance_valid(om) and (om.material_override as StandardMaterial3D).albedo_color.is_equal_approx(World.C_OUTSIDE) and int(w.stats.get("outside_tris", 0)) >= 20
+	out.append(["round 11 SIDE A 1 ground outside the lozenge #15171C (%d triangles), look-only parts left out of plaza / sight line / spawn view %d" % [int(w.stats.get("outside_tris", 0)), int(w.skipped_parts)], o_ok])
+	# 6. rails (SIDE A 2)
+	if has_method("rails11a"):
+		for c in await call("rails11a", main): out.append(c)
+	return out
