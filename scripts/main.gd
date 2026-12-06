@@ -654,6 +654,11 @@ func on_tower_down(tw: Tower, by_team: int) -> void:
 	if tw.kind == "Keystone":
 		_end(tw.team == Data.RED, tw)
 
+# round 7 MAIN 1b item 5: a Keystone unlocked for more than 5:00 starts cracking (1 % of max hp every 2 s)
+func on_keystone_cracking(tw: Tower) -> void:
+	_toast("The enemy KEYSTONE is cracking — it will fall" if tw.team == Data.RED else "Your KEYSTONE is cracking — defend or lose")
+	print("[obj] %s Keystone cracking t=%.1f (unlocked %.0f s)" % [Data.team_name(tw.team), match_time, tw.unlocked_for()])
+
 # round 6 MAIN 1a item 5: Keystone at 50 % -> one toast + the objective alarm
 func on_keystone_half(tw: Tower) -> void:
 	_toast("Enemy KEYSTONE below half — finish it!" if tw.team == Data.RED else "Your KEYSTONE is below half — defend the base!")
@@ -721,8 +726,9 @@ func _end(win: bool, ks: Tower = null) -> void:
 	Audio.play("win" if win else "lose", -2.0)
 	print("[match] over win=%s t=%.1f kills=%s" % [win, match_time, str(team_kills)])
 	if ks:
-		var tot := maxf(ks.dmg_hero + ks.dmg_grunt, 1.0)
-		print("[end] winner=%s t=%d:%02d keystone_dmg hero=%.0f%% grunts=%.0f%%" % [Data.team_name(Data.BLUE if win else Data.RED), int(match_time) / 60, int(match_time) % 60, 100.0 * ks.dmg_hero / tot, 100.0 * ks.dmg_grunt / tot])
+		var crack: float = float(ks.get("dmg_crack")) if ks.get("dmg_crack") != null else 0.0
+		var tot := maxf(ks.dmg_hero + ks.dmg_grunt + crack, 1.0)
+		print("[end] winner=%s t=%d:%02d keystone_dmg hero=%.0f%% grunts=%.0f%%%s" % [Data.team_name(Data.BLUE if win else Data.RED), int(match_time) / 60, int(match_time) % 60, 100.0 * ks.dmg_hero / tot, 100.0 * ks.dmg_grunt / tot, (" cracking=%.0f%%" % (100.0 * crack / tot)) if crack > 0.0 else ""])
 	if demo:
 		for b in bots: print(b.report_line(match_time))
 		_print_idle()

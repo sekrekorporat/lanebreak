@@ -31,7 +31,9 @@ var KEYSTONE_GRUNT_BEAM := float(OS.get_environment("LB_KSB")) if OS.get_environ
 # round 6 MAIN 1a: the Keystone falls to the wave AND the heroes (spec: heroes 25-75 % of its damage). v1.6 first pass
 # (end1/end2: 12:02) had heroes 97 %: grunts deal x KEYSTONE_GRUNT to it, heroes x KEYSTONE_HERO.
 var KEYSTONE_GRUNT := float(OS.get_environment("LB_KSG")) if OS.get_environment("LB_KSG") != "" else 6.0
-var KEYSTONE_HERO := float(OS.get_environment("LB_KSH")) if OS.get_environment("LB_KSH") != "" else 0.45
+# round 7 tuning pass (MAIN 1b): 0.45 -> 0.20. With the 6 s gate grace the standard demo ended 9:27 with heroes 84 % of the
+# Keystone's damage (band 10:00-20:00, 25-75 %); x0.20 puts heroes near 70 % and the Keystone near 3:30 of siege.
+var KEYSTONE_HERO := float(OS.get_environment("LB_KSH")) if OS.get_environment("LB_KSH") != "" else 0.20
 # round 7 MAIN 1b (MUST 1, QA 6 bug 2: with a human-like player the Keystone phase ran 12.5 min or never ended, because
 # waves died right as they reached the beam and the gate shut the moment the last grunt fell):
 # item 1: the gate stays open to heroes GATE_GRACE s after the last attacking grunt was inside the beam;
@@ -449,6 +451,33 @@ func unlocked_for() -> float:
 	var ua: float = float(mn.ks_unlocked_at.get(team, -1.0))
 	return -1.0 if ua < 0.0 else _match_time() - ua
 
+# round 7 MAIN 1b item 5 (fallback; the passive run had no [end] by 20:00: Keystone unlocked 8:36, under 50 % never
+# reached by 16:00): a Keystone unlocked for more than 5:00 "cracks", losing 1 % of max hp every 2 s, so a single-player
+# match on two lanes always ends. Toast + print once; the 50 % alarm as for any damage. LB_CRACK=0 switches it off.
+const CRACK_AFTER := 300.0
+const CRACK_EVERY := 2.0
+const CRACK_FRAC := 0.01
+var CRACK_ON := OS.get_environment("LB_CRACK") != "0"
+var dmg_crack := 0.0
+var _crack_t := 0.0
+var _crack_told := false
+func _crack_tick(delta: float) -> void:
+	_crack_t += delta
+	if _crack_t < CRACK_EVERY: return
+	_crack_t -= CRACK_EVERY
+	var mn = get_node_or_null("/root/Main")
+	if not _crack_told:
+		_crack_told = true
+		if mn and mn.has_method("on_keystone_cracking"): mn.on_keystone_cracking(self)
+	var a := max_hp * CRACK_FRAC
+	dmg_crack += minf(a, maxf(hp, 0.0))
+	hp -= a
+	if not _half_told and hp < max_hp * 0.5 and hp > 0.0:
+		_half_told = true
+		if mn and mn.has_method("on_keystone_half"): mn.on_keystone_half(self)
+	if _bar: _bar.set_ratio(hp / max_hp)
+	if hp <= 0.0: _die(1 - team)
+
 var _t := 0.0
 var beam_frame := -1
 
@@ -459,6 +488,8 @@ func _physics_process(delta: float) -> void:
 	exposed = hp < max_hp * 0.5
 	if kind == "Keystone" and not locked() and _ks_grunt_in_beam():
 		_gate_open_until = _match_time() + GATE_GRACE
+	if kind == "Keystone" and CRACK_ON and unlocked_for() > CRACK_AFTER:
+		_crack_tick(delta)
 	if _shield_mesh:
 		_shield_mesh.visible = team != Data.BLUE and _protected_from_hero()   # only enemy shields matter to the player; ally domes blocked the camera
 	if _atk_t > 0.0:
