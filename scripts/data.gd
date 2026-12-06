@@ -182,7 +182,7 @@ const SHARD_COLOSSUS := 800
 # round 3 (QA 2 SHOULD 4a): one tier-1 item (800) affordable at 0:00 (was 600)
 const SHARD_START := 800
 # round 3 (SHOULD 4c): the one place the version lives (menu subtitle; the HUD watermark should read it too)
-const VERSION := "1.6"
+const VERSION := "1.7"
 const SHARD_TRICKLE := 8        # shards/sec passive income
 # round 5 (spec MAIN 2 / SIDE A 2 item 1): abilities 1-4 unlock at these shards EARNED after the start grant
 # (player and bots; the player's --demo is exempt)

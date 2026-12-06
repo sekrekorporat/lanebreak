@@ -1,4 +1,4 @@
-# LANEBREAK — v1.6
+# LANEBREAK — v1.7
 
 An original third-person **lane-pusher / hero shooter** made in **Godot 4.7**. You play offline, alone with bots, in a 2v2 match on two lanes.
 The heroes, names, map, items, art direction and code are original. Third-party assets are CC0 only (see `CREDITS.md`).
@@ -15,6 +15,22 @@ The heroes, names, map, items, art direction and code are original. Third-party 
    walk onto the enemy's pad.
 4. **Known limits:** 2 heroes (Vess, Sable), 2 lanes, you + 1 bot against 2 bots, no online play; the Windows and
    Linux builds are made on an ARM machine and are unsigned (Windows: **More info → Run anyway**).
+
+## New in v1.7
+- **Safe ground.** Each spawn pad is a 7 m warded zone: enemy bots and grunts do not pick a hero standing on their own
+  pad, bots never walk into the enemy pad (and leave at once if pushed in), and an enemy hero on a pad burns at
+  150 hp/s ("The spawn ward burns you — leave"). Respawned heroes (you and bots) take no damage for 3 s or until
+  they shoot or cast. An idle player is no longer farmed at the spawn (`--demo-idle`: 0 deaths at the spawn).
+- **The Keystone phase does not stall.** The Keystone's gate stays open to heroes for 6 s after the last attacking
+  grunt left its beam; a lane whose enemy Keystone is open sends waves that grow +10 % every 30 s (cap ×2.5); after
+  3:00 open the Keystone's beam hits grunts for ×0.35; heroes deal ×0.20 to it (grunts ×6). A player who only holds
+  mid-lane still sees the match end (`--demo-passive`).
+- **Bots stop feeding and parking.** A bot back from a retreat or a respawn fights again only at ≥ 85 % health with
+  an own grunt within 12 m or an own objective within 20 m; with nothing to fight it waits 8 m behind its lane's
+  front and never inside its own base while the enemy Keystone is open.
+- **Readable end.** The result screen text is 22–24 px and the HUD hides behind it; the README starts with "Play in
+  60 seconds".
+- Characters and sound (side builder): see the release notes.
 
 ## New in v1.6
 - **Matches end.** A lane whose enemy Colossus fell sends waves with +30 % health and damage; the Keystone's beam
