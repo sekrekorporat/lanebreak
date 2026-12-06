@@ -29,7 +29,6 @@ func team_name(team:int) -> String:
 const BUILD := "r10"
 const BLUE_BASE_Z := 56.0
 const RED_BASE_Z := -56.0
-const LANES := [-30.0, 0.0, 30.0]     # OLD straight lane centre X (round 8-9); deleted at the round-10 final merge
 # round 10 MUST 1 (William msg 38769 "why the lane like that not like deadlock map"): the lanes take the reference's
 # bowed lozenge. Shear, not rotate: z never changes, only x = lane_x(lane, z). Outer lane |x| by |z|, linear between
 # knots: 40 for |z| <= 12, 35 at 25, 27 at 38, 18 at 47 and beyond (to the spawn). Midway stays at x = 0. [design:
