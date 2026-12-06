@@ -5,9 +5,12 @@
   music v3c (William msgs 38342, 38352) + mouse turning on Deadlock's scale (William msg 38348) + VERSION 1.7.
   Selftest 88/88, ruler 37/37, hudcheck PASS (watermark v1.7). Release v1.7 (Linux + Windows) and the fixed views come
   from the heavy-queue ticket `lb-build07p` (`iter_07/final.sh`, release commit in `iter_07/final.go`).
-- End of match (1500 s headless demos, `iter_07/runs/`): standard [end] Covenant 11:30, heroes 39 % of the Keystone
-  (two byte-identical runs), passive (`--demo-passive`) [end] 14:29, idle (`--demo-idle`) Hollow 19:29 with
-  [spawnkill] 0; bots ≤ 12 deaths, [stuck] 0, [idle] 0.0 s. Numbers on the merged build: `iter_07/dev.md`.
+- End of match on the merged build (1500 s headless demos, `iter_07/runs/`, Keystone heroes ×0.20): standard
+  [end] Covenant **9:21** (band 10:00–20:00 FAIL; heroes 48 % PASS; two byte-identical runs), passive
+  (`--demo-passive`) [end] 16:53 PASS, idle (`--demo-idle`) Hollow 20:08 with [spawnkill] 0 PASS; [stuck] 0,
+  [idle] 0.0 s; [pace] first Colossus 5:58 FAIL. Before the side merge: 11:30 / 14:29 / 19:29, all PASS. The
+  spending bonus table made the demo hero stronger; ×0.10 / ×0.08 still end 9:27 / 9:28 (the late beam + siege
+  wave ends it), the siege step was not retuned (it is the passive run's only end driver). Details: `iter_07/dev.md`.
 - Done (MAIN): spawn zone 7 m + ward 150 hp/s + 3 s respawn protection; Keystone gate grace 6 s, siege waves
   +10 %/30 s (cap ×2.5), late beam ×0.35, Keystone heroes ×0.20 / grunts ×6, cracking fallback coded but off
   (`LB_CRACK=1`); bots: rejoin only with support at ≥ 85 % (after retreat and respawn), 8 m behind the front, never
