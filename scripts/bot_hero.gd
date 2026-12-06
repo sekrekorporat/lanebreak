@@ -283,10 +283,14 @@ func _physics_process(delta: float) -> void:
 		else: hold_off = tgt != null
 	# round 7 MAIN 2 item 2: no target -> stand 8 m behind the own lane front (3 m when there is something to fight)
 	var dest := _push_point(3.0 if tgt else 8.0)
+	# round 8 MAIN 2 item 4: the own Keystone in phase 2 with enemies near it -> defenders above 40 % hp hold its ring
+	var ring_ks = _ring_duty()
+	if ring_ks:
+		dest = ring_ks.global_position + Vector3(_side() * 1.6, 0, (-5.0 if team == Data.BLUE else 5.0))
 	var firing := false
 	var aimed_hero = _hero_tgt if _hero_tgt and _hero_d < 30.0 else null
 	if _retreating:
-		dest = home
+		dest = _retreat_point()
 		# escape (spec: own hp <= 35 % and an enemy hero within 15 m)
 		if _hero_tgt and _hero_d < 15.0:
 			var away: Vector3 = global_position - _hero_tgt.global_position; away.y = 0
@@ -327,9 +331,12 @@ func _physics_process(delta: float) -> void:
 			firing = true
 			if _atk_t <= 0.0:
 				_shoot(obj)
+	if ring_ks:   # stay inside the ring while fighting (8 m of the 10 m)
+		var off: Vector3 = dest - ring_ks.global_position; off.y = 0
+		if off.length() > 8.0: dest = ring_ks.global_position + off.normalized() * 8.0
 	# round 7 MAIN 2 item 2: with nothing to fight, never wait inside the own base while the enemy Keystone is open
 	var mb = _main()
-	if mb and not _retreating and tgt == null and not firing and float(mb.ks_unlocked_at.get(1 - team, -1.0)) >= 0.0 \
+	if mb and not _retreating and ring_ks == null and tgt == null and not firing and float(mb.ks_unlocked_at.get(1 - team, -1.0)) >= 0.0 \
 			and Vector2(dest.x - home.x, dest.z - home.z).length() < OWN_BASE_R:
 		dest = Vector3(lane_x, 0, home.z + (-1.0 if team == Data.BLUE else 1.0) * (OWN_BASE_R + 2.0))
 	# round 7 MAIN 1a item 1: never path into an enemy spawn zone; inside one, leave at once
@@ -378,6 +385,8 @@ func _physics_process(delta: float) -> void:
 	_idle_tick(delta, firing or tgt != null or _hero_d < 30.0)
 	_unblock(delta, want, sp)
 	_stuck_check(delta, at_base, tgt, firing, dest)
+	_unstick_check(delta, at_base, firing, dest, sp)
+	_behind_check(delta)
 	if model:
 		model.aim_target = _aim_at if _aim_at != Vector3.ZERO else global_position - global_basis.z * 15.0 + Vector3(0, 1.3, 0)
 		model.aim_on = true
@@ -406,6 +415,64 @@ func _unblock(delta: float, want: Vector3, sp: float) -> void:
 	_move_v = (side * sgn * 0.85 - want * 0.5).normalized() * sp
 	_move_t = 0.9
 	detours += 1
+
+# round 8 MAIN 4 item 3: a bot that moved < 1 m in 4 s while it has somewhere to go (> 2 m away) side-steps 3 m and
+# re-paths (QA 7: bots stuck in lane 1 at x 5-15, z 6-21 of the old map). Logged as [bot] unstick.
+var _un_pos := Vector3.ZERO
+var _un_t := 0.0
+var unsticks := 0
+func _unstick_check(delta: float, at_base: bool, firing: bool, dest: Vector3, sp: float) -> void:
+	_un_t += delta
+	if _un_t < 4.0: return
+	var moved := global_position.distance_to(_un_pos)
+	var far := Vector2(dest.x - global_position.x, dest.z - global_position.z).length()
+	var mo = _main()
+	var over: bool = mo != null and mo.has_method("match_over") and mo.match_over()
+	if alive and not over and moved < 1.0 and far > 2.0 and not firing and _cast_t <= 0.0 and not at_base:
+		var to := Vector3(dest.x - global_position.x, 0, dest.z - global_position.z).normalized()
+		var side := Vector3(-to.z, 0, to.x) * _detour_side
+		_detour_side = -_detour_side
+		_move_v = side * maxf(sp, 6.0)
+		_move_t = 3.0 / maxf(sp, 6.0)
+		unsticks += 1
+		print("[bot] unstick t=%.1f %s (%s, lane %d) pos=(%.1f,%.1f) moved %.2f m in 4 s, dest=(%.1f,%.1f)" % [mo.match_time if mo else _gt, hero_id, Data.team_name(team), lane, global_position.x, global_position.z, moved, dest.x, dest.z])
+	_un_t = 0.0
+	_un_pos = global_position
+
+# round 8 MAIN 4 item 3: no standing behind the own Bulwark line for more than 20 s while the lane has an own wave in
+# front (QA 7 S3): after 20 s the bot drops its rejoin hold and walks up to the wave.
+var _behind_t := 0.0
+var _lane_wave := false
+var behind_breaks := 0
+func _behind_check(delta: float) -> void:
+	var fwd := -1.0 if team == Data.BLUE else 1.0
+	var line_z: float = Data.BULWARK_Z * -fwd    # the own Bulwark line (z +22 for BLUE)
+	var behind: bool = (global_position.z - line_z) * fwd < -2.0 and Vector2(global_position.x - home.x, global_position.z - home.z).length() > 9.0
+	if alive and behind and _lane_wave and not _retreating:
+		_behind_t += delta
+		if _behind_t > 20.0:
+			_rejoin = false
+			_behind_t = 0.0
+			behind_breaks += 1
+	else:
+		_behind_t = 0.0
+
+# round 8 MAIN 4 item 5: retreating, a bot first falls back to its nearest living own objective that lies between it and
+# its spawn (QA 7: one bot died 14 times walking home through the fight), then to the spawn to heal
+func _retreat_point() -> Vector3:
+	var m = _main()
+	if m == null: return home
+	var fwd := -1.0 if team == Data.BLUE else 1.0
+	var best = null
+	var bd := 1e9
+	for t in get_tree().get_nodes_in_group("tower"):
+		if not is_instance_valid(t) or t.team != team or not t.alive or t.kind == "Keystone": continue
+		var behind_me: float = (global_position.z - t.global_position.z) * fwd   # > 0: the objective is nearer home
+		if behind_me < 4.0: continue
+		var d := global_position.distance_to(t.global_position)
+		if d < bd: bd = d; best = t
+	if best == null: return home
+	return best.global_position + Vector3(0, 0, -fwd * 3.0)
 
 # spec MAIN 2 item 5: [stuck] when a bot moves < 1 m in 8 s while not at base, not casting and no target in range
 func _stuck_check(delta: float, at_base: bool, tgt, firing: bool, dest := Vector3.ZERO) -> void:
@@ -577,10 +644,11 @@ func _push_point(back := 3.0) -> Vector3:
 	var front := home.z
 	var have_wave := false
 	for c in get_tree().get_nodes_in_group("creep"):
-		if is_instance_valid(c) and c.get("team") == team and c.get("alive") != false and absf(c.global_position.x - lane_x) < 8.0 + (14.0 if absf(c.global_position.z) > 36.0 else 0.0):
+		if is_instance_valid(c) and c.get("team") == team and c.get("alive") != false and absf(c.global_position.x - lane_x) < 8.0 + (14.0 if absf(c.global_position.z) > 36.0 else 0.0) + (40.0 if absf(c.global_position.z) > Data.GATE_Z - 3.0 else 0.0):   # round 8: in the base every wave converges on the Wardstones
 			if not have_wave or (c.global_position.z - front) * fwd > 0.0:
 				front = c.global_position.z
 				have_wave = true
+	_lane_wave = have_wave
 	var x := lane_x
 	var z := front - fwd * (back if have_wave else 3.0)
 	var m = _main()
@@ -594,15 +662,17 @@ func _push_point(back := 3.0) -> Vector3:
 			if obj.kind == "Keystone" and not obj.locked():
 				var kp: Vector3 = obj.global_position
 				var kdir := Vector3(lane_x - kp.x, 0, -fwd * 16.0).normalized()
-				var stand_k := kp + kdir * 18.0
+				var stand_k := kp + kdir * (7.0 if obj.phase == 2 else 18.0)   # round 8 MAIN 2: phase 2 damage counts only from inside the 10 m ring
 				if have_wave and (front - stand_k.z) * fwd > -2.0:
 					return stand_k + Vector3(_side(), 0, 0)
 				if (z - stand_k.z) * fwd > 0.0: z = stand_k.z
 				return Vector3(lane_x if absf(z) < 36.0 else lerpf(lane_x, stand_k.x, 0.6), 0, z)
 			var stand: float = obj.global_position.z - fwd * (6.0 if not obj._protected_from_hero() else 20.0)
+			var ox: float = obj.global_position.x if obj.kind == "Wardstone" else lane_x   # round 8: the Wardstones stand off the lanes
 			if (z - stand) * fwd > 0.0:
 				z = stand
-				if have_wave and not obj._protected_from_hero(): x = lane_x + _side()
+				x = ox
+				if have_wave and not obj._protected_from_hero(): x = ox + _side()
 	return Vector3(x, 0, z)
 
 var _aim_at := Vector3.ZERO
@@ -625,8 +695,29 @@ func _find_target():
 			if g == "hero" and m and m.in_spawn_zone(u.team, u.global_position): continue   # round 7 MAIN 1a item 1
 			var d := global_position.distance_to(u.global_position)
 			if g == "hero": d -= 6.0    # prefer heroes
+			if g == "hero" and _in_foe_ring(u): d -= 10.0   # round 8 MAIN 2 item 4: clear the defenders out of a phase-2 ring first
 			if d < bd: bd = d; best = u
 	return best
+
+# round 8 MAIN 2 item 4
+func _ring_duty():
+	if _retreating or hp <= max_hp * 0.40: return null
+	var m = _main()
+	if m == null: return null
+	var ks = m.keystones[team]
+	if not is_instance_valid(ks) or not ks.alive or ks.get("phase") != 2: return null
+	for g in ["creep", "hero"]:
+		for u in get_tree().get_nodes_in_group(g):
+			if is_instance_valid(u) and u.get("team") == 1 - team and u.get("alive") != false \
+					and Vector2(u.global_position.x - ks.global_position.x, u.global_position.z - ks.global_position.z).length() < 30.0:
+				return ks
+	return null
+
+func _in_foe_ring(u) -> bool:
+	var m = _main()
+	if m == null: return false
+	var ks = m.keystones[1 - team]
+	return is_instance_valid(ks) and ks.alive and ks.get("phase") == 2 and ks.in_ring(u.global_position)
 
 func _siege_target():
 	for t in get_tree().get_nodes_in_group("tower"):

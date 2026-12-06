@@ -8,8 +8,26 @@ const WORLD := 1
 const UNIT := 2
 
 var team := 0
-var kind := "Bulwark"   # "Colossus" / "Keystone"
+var kind := "Bulwark"   # "Colossus" / "Gatewarden" / "Wardstone" / "Keystone"
 var lane := 0
+var index := 0           # Gatewarden 0/1 of its lane pair, Wardstone 0/1 of its base
+# round 8 MAIN 2 (MUST 2): the Keystone has two phases. Phase 1 = the outer shell (the first 60 % of its hp), hit as
+# before once it is unlocked. At 40 % hp it breaks: 4 s invulnerable, then phase 2 = the core: only damage from
+# sources inside a RING_R ring counts, and living defender heroes in the ring cut it (1 -> x0.5, 2 or more -> x0).
+# Real game: the core's second phase can only be hurt from inside its pit and defenders standing in it block it
+# (refs/FULL_FEATURES.md 2, late-2026 guides). Ring size and factors are ours [design].
+var phase := 1
+const PHASE2_AT := 0.40
+const RING_R := 10.0
+const CRACK_INVULN := 4.0
+var _invuln_until := -1.0
+var phase2_at := -1.0           # match time of the break
+var ring_defenders := 0         # living defender heroes inside the ring (updated 4 x per second)
+var _ring: MeshInstance3D
+var _ring_mat: StandardMaterial3D
+var _ring_t := 0.0
+var _ring_toast_t := -99.0
+var _src_pos := Vector3.INF     # a grunt's own position while its hit is applied (grunt_damage)
 var hp := 2200.0
 var max_hp := 1500.0
 var alive := true
@@ -27,6 +45,7 @@ const RAMP_TO := 300.0
 const RAMP_MIN := 0.40
 var HERO_RAMP_MIN := float(OS.get_environment("LB_HRM")) if OS.get_environment("LB_HRM") != "" else 0.12
 const COLOSSUS_GRUNT := 0.55
+const GATE_GRUNT := 0.8          # round 8 [design]: Gatewardens and Wardstones take grunt hits x0.8
 var KEYSTONE_GRUNT_BEAM := float(OS.get_environment("LB_KSB")) if OS.get_environment("LB_KSB") != "" else 0.5
 # round 6 MAIN 1a: the Keystone falls to the wave AND the heroes (spec: heroes 25-75 % of its damage). v1.6 first pass
 # (end1/end2: 12:02) had heroes 97 %: grunts deal x KEYSTONE_GRUNT to it, heroes x KEYSTONE_HERO.
@@ -56,14 +75,19 @@ var _bar: OverheadBar
 const DOME_SHADER := preload("res://scripts/dome.gdshader")
 var exposed := false
 
-func setup(t: int, k: String, ln := 0) -> void:
+func setup(t: int, k: String, ln := 0, idx := 0) -> void:
 	team = t
 	kind = k
 	lane = ln
+	index = idx
 	if k == "Keystone":
 		max_hp = 6000.0; atk_dmg = 95.0; atk_range = 22.0; atk_cd = 0.9
 	elif k == "Colossus":
-		max_hp = 5000.0; atk_dmg = 70.0; atk_range = 20.0   # round 6 MAIN 1a: 3400 -> 5000 (heroes do ~99 % of a Colossus; at 4200 the first fell at 6:40, band >= 7:00)
+		max_hp = 6000.0; atk_dmg = 70.0; atk_range = 20.0   # round 6 MAIN 1a: 3400 -> 5000; round 8 MAIN 2 item 3: +20 % (6000) against the snowball
+	elif k == "Gatewarden":
+		max_hp = 1400.0; atk_dmg = 40.0; atk_range = 14.0; atk_cd = 1.0   # round 8 MAIN 1 item 3
+	elif k == "Wardstone":
+		max_hp = 2600.0; atk_dmg = 0.0; atk_range = 0.0                 # round 8 MAIN 1 item 4: no attack
 	else:
 		max_hp = 1500.0; atk_dmg = 48.0; atk_range = 18.0
 	hp = max_hp
@@ -84,12 +108,28 @@ func _ready() -> void:
 	_build_visual(h)
 
 func _height() -> float:
-	return 10.0 if kind == "Keystone" else (7.0 if kind == "Colossus" else 5.0)
+	match kind:
+		"Keystone": return 10.0
+		"Colossus": return 7.0 * VIS_Y
+		"Bulwark": return 5.0 * VIS_Y
+		"Wardstone": return 8.0
+		"Gatewarden": return 4.6
+	return 5.0
 
+# round 8: the objective chain. Gatewardens are locked while their lane's Colossus stands, Wardstones until both
+# Gatewardens of at least one lane are down, the Keystone until both Wardstones are down.
 func locked() -> bool:
-	if kind != "Keystone": return false
+	if kind == "Bulwark" or kind == "Colossus": return false
 	var main = get_node_or_null("/root/Main")
-	return main != null and main.has_method("keystone_locked") and main.keystone_locked(team)
+	if main == null: return false
+	if kind == "Keystone": return main.has_method("keystone_locked") and main.keystone_locked(team)
+	if kind == "Gatewarden": return main.has_method("gate_locked") and main.gate_locked(team, lane)
+	if kind == "Wardstone": return main.has_method("wardstone_locked") and main.wardstone_locked(team)
+	return false
+
+# round 8 MAIN 3 item 2: Bulwark and Colossus models x1.35 in height (x1.15 in width) so they read at fight distance
+const VIS_Y := 1.35
+const VIS_XZ := 1.15
 
 # ---------------- look (round 4 MAIN 2: objectives are landmarks, not a box with a ball) ----------------
 # Real game: the first lane objective is a figure about two hero heights tall with a burning head that fires a beam
@@ -240,12 +280,28 @@ func _build_visual(h: float) -> void:
 	_beam.top_level = true
 	_beam.visible = false
 	add_child(_beam)
+	var before := get_child_count()
 	if kind == "Keystone":
 		_build_keystone(h)
 	elif kind == "Colossus":
-		_build_colossus(h)
+		_build_colossus(h / VIS_Y)
+	elif kind == "Gatewarden":
+		_build_gatewarden(h)
+	elif kind == "Wardstone":
+		_build_wardstone(h)
 	else:
-		_build_bulwark(h)
+		_build_bulwark(h / VIS_Y)
+	if kind == "Bulwark" or kind == "Colossus":
+		# round 8 MAIN 3 item 2: the model parts move under one scaled node (collision box scaled by _height())
+		var model := Node3D.new()
+		model.name = "Model"
+		model.scale = Vector3(VIS_XZ, VIS_Y, VIS_XZ)
+		var moved: Array = []
+		for i in range(before, get_child_count()): moved.append(get_child(i))
+		add_child(model)
+		for c in moved:
+			remove_child(c)
+			model.add_child(c)
 	# round 6 MAIN 2 item 6: each objective reads in the dark: one team-coloured light at its crystal (no shadow,
 	# ~9 m, walls + ground layer like the street lamps), the Keystone the strongest
 	var ol := OmniLight3D.new()
@@ -256,22 +312,33 @@ func _build_visual(h: float) -> void:
 	ol.light_energy = 2.6 if kind == "Keystone" else (1.9 if kind == "Colossus" else 1.6)
 	ol.shadow_enabled = false
 	ol.light_cull_mask = 1
-	ol.position = (_eye.position if _eye else Vector3(0, h, 0)) + Vector3(0, 0.6, 0)
+	var eye_local: Vector3 = Vector3(0, h, 0)
+	if _eye:
+		eye_local = _eye.position
+		var mp := _eye.get_parent()
+		if mp is Node3D and mp != self: eye_local = (mp as Node3D).transform * _eye.position
+	ol.position = eye_local + Vector3(0, 0.6, 0)
 	add_child(ol)
 	# shield dome, fitted to the new model
 	var c := Data.team_color(team)
 	_shield_mesh = MeshInstance3D.new()
-	var dr := 6.4 if kind == "Keystone" else (4.0 if kind == "Colossus" else 3.4)
+	var dr := 6.4
+	match kind:
+		"Colossus": dr = 4.0
+		"Bulwark": dr = 3.4
+		"Gatewarden": dr = 3.0
+		"Wardstone": dr = 3.6
 	var dome := SphereMesh.new(); dome.radius = dr; dome.height = dr * 2.0
 	_shield_mesh.mesh = dome
-	_shield_mesh.position.y = (5.2 if kind == "Keystone" else (3.6 if kind == "Colossus" else 2.9))
+	_shield_mesh.position.y = (5.2 if kind == "Keystone" else (3.6 if kind == "Colossus" else (3.4 if kind == "Wardstone" else 2.6 if kind == "Gatewarden" else 2.9)))
 	var sm := ShaderMaterial.new()
 	sm.shader = DOME_SHADER
-	sm.set_shader_parameter("col", Color(c.r, c.g, c.b, 0.55 if team == 0 else 0.9))
+	sm.set_shader_parameter("col", Color(c.r, c.g, c.b, (0.55 if team == 0 else 0.9) * 0.7))   # round 8 MAIN 3 item 2: rim alpha -30 %
 	_shield_mesh.material_override = sm
 	add_child(_shield_mesh)
 	# hp bar (fixed on-screen size, hidden behind walls)
-	_bar = OverheadBar.make(self, h + 2.0, 150.0 if kind == "Keystone" else 112.0, 11.0 if kind == "Keystone" else 9.0, c, 70.0)   # round 2 shots: 150 px bars stacked at range
+	_bar = OverheadBar.make(self, h + 2.0, 150.0 if kind == "Keystone" else (96.0 if kind == "Gatewarden" else 112.0), 11.0 if kind == "Keystone" else 9.0, c, 70.0)   # round 2 shots: 150 px bars stacked at range
+	if kind == "Keystone": _build_ring()
 
 # Bulwark (5 m): three stepped stone tiers, four bronze corner braces, a cloth banner on the lane side, and above it a
 # faceted crystal (the old "eye": same place) turning inside two slow stone rings.
@@ -368,6 +435,7 @@ func _build_keystone(h: float) -> void:
 	wedge.material_override = _stone("stone_light")
 	wedge.position = Vector3(0, _crystal_base_y, 0)
 	wedge.rotation_degrees = Vector3(0, 45, 0)
+	wedge.scale = Vector3(1.25, 1.25, 1.25)   # round 8 MAIN 3 item 2: the core x1.25
 	wedge.name = "Crystal"
 	add_child(wedge)
 	parts += 1
@@ -383,6 +451,124 @@ func _build_keystone(h: float) -> void:
 		var a := PI * (float(i) + 0.5) / 7.0
 		_box(Vector3(0.12, 0.12, 1.84), Vector3(cos(a) * 1.8, cy + sin(a) * 1.8, 0), _crystal_mat)
 	_make_cracks([[Vector3(-2.0, 1.5, 0.91), Vector3(-2.6, 4.0, 0.91)], [Vector3(2.2, 2.0, 0.91), Vector3(2.8, 5.2, 0.91)], [Vector3(-2.3, 2.5, -0.91), Vector3(-2.0, 5.5, -0.91)]])
+
+# Gatewarden (4.6 m, round 8 MAIN 1 item 3): a squat stone gate-keeper on a plinth, bronze shoulder plates, a tall
+# bronze-tipped pike planted beside it and a team-coloured crystal in its chest. Our own design.
+func _build_gatewarden(h: float) -> void:
+	var stone := _stone("stone")
+	var dark := _stone("stone_dark")
+	var br := _bronze()
+	var f := -1.0 if team == Data.BLUE else 1.0
+	_box(Vector3(2.4, 0.6, 2.4), Vector3(0, 0.3, 0), dark)                  # plinth
+	_box(Vector3(1.7, 1.6, 1.3), Vector3(0, 1.4, 0), stone)                 # lower body / robe
+	_box(Vector3(2.0, 1.3, 1.4), Vector3(0, 2.75, 0), _stone("stone_light"))  # chest
+	for sx in [-1.0, 1.0]:
+		_box(Vector3(0.8, 0.4, 1.2), Vector3(1.15 * sx, 3.45, 0), br)        # shoulder plates
+	_box(Vector3(0.75, 0.7, 0.75), Vector3(0, 3.8, 0), stone)               # head
+	_box(Vector3(0.85, 0.22, 0.85), Vector3(0, 4.25, 0), br)                # helm band
+	_strut(Vector3(1.5, 0.6, 0.5 * f), Vector3(1.5, 4.4, 0.5 * f), Vector2(0.16, 0.16), br)   # pike shaft
+	_box(Vector3(0.12, 0.7, 0.4), Vector3(1.5, 4.75, 0.5 * f), _stone("stone_light"))         # pike blade
+	_box(Vector3(2.2, 0.16, 1.5), Vector3(0, 2.05, 0), br)                  # belt
+	_crystal_base_y = 2.8
+	_eye = _make_crystal(Vector3(0, _crystal_base_y, 0.72 * f), 0.6, 0.26)
+	_eye.name = "Crystal"
+	_make_cracks([[Vector3(-0.6, 1.0, 0.66 * f), Vector3(-0.2, 2.2, 0.66 * f)], [Vector3(0.86, 0.9, -0.3), Vector3(0.86, 2.0, 0.3)]])
+
+# Wardstone (8 m, round 8 MAIN 1 item 4): a tall tapering lit standing stone on a stepped base, bronze bands, a team-
+# coloured crystal on top and a glowing halo ring around its middle. It does not attack. Our own design.
+func _build_wardstone(h: float) -> void:
+	var stone := _stone("stone")
+	var dark := _stone("stone_dark")
+	var light := _stone("stone_light")
+	var br := _bronze()
+	_box(Vector3(3.6, 0.5, 3.6), Vector3(0, 0.25, 0), dark)
+	_box(Vector3(2.8, 0.5, 2.8), Vector3(0, 0.75, 0), stone)
+	_box(Vector3(1.8, 2.4, 1.8), Vector3(0, 2.2, 0), light)
+	_box(Vector3(1.5, 2.2, 1.5), Vector3(0, 4.5, 0), light)
+	_box(Vector3(1.15, 1.6, 1.15), Vector3(0, 6.4, 0), light)
+	_box(Vector3(1.95, 0.16, 1.95), Vector3(0, 3.42, 0), br)
+	_box(Vector3(1.62, 0.16, 1.62), Vector3(0, 5.62, 0), br)
+	var seam := _glow_mat(1.4)
+	_seam_mats.append(seam)
+	for sx in [-1.0, 1.0]:
+		_box(Vector3(0.08, 5.6, 0.08), Vector3(0.78 * sx, 3.9, 0.78), seam)
+		_box(Vector3(0.08, 5.6, 0.08), Vector3(0.78 * sx, 3.9, -0.78), seam)
+	_crystal_base_y = h + 0.5
+	_eye = _make_crystal(Vector3(0, _crystal_base_y, 0), 1.3, 0.55)
+	_eye.name = "Crystal"
+	var halo := MeshInstance3D.new()
+	var tm := TorusMesh.new(); tm.inner_radius = 1.7; tm.outer_radius = 1.95; tm.rings = 24; tm.ring_segments = 6
+	halo.mesh = tm
+	var hm := StandardMaterial3D.new()
+	hm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	var tc := Data.team_color(team)
+	hm.albedo_color = tc.lightened(0.3)
+	halo.material_override = hm
+	halo.position = Vector3(0, 4.6, 0)
+	halo.name = "Halo"
+	add_child(halo)
+	_rings.append(halo)
+	parts += 1
+	_make_cracks([[Vector3(-0.5, 1.4, 0.91), Vector3(0.2, 3.0, 0.91)], [Vector3(0.91, 1.6, -0.4), Vector3(0.91, 3.3, 0.3)]])
+
+# round 8 MAIN 2 item 2: the phase-2 ring on the ground (10 m), drawn in the ATTACKERS' colour, white while blocked
+func _build_ring() -> void:
+	_ring = MeshInstance3D.new()
+	_ring.name = "Ring"
+	var tm := TorusMesh.new(); tm.inner_radius = RING_R - 0.35; tm.outer_radius = RING_R; tm.rings = 48; tm.ring_segments = 4
+	_ring.mesh = tm
+	_ring.scale = Vector3(1, 0.15, 1)
+	_ring.position = Vector3(0, 0.08, 0)
+	_ring_mat = StandardMaterial3D.new()
+	_ring_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_ring_mat.albedo_color = Data.team_color(1 - team).lightened(0.2)
+	_ring.material_override = _ring_mat
+	_ring.visible = false
+	add_child(_ring)
+
+# living heroes of `t` inside the ring (flat distance)
+func heroes_in_ring(t: int) -> int:
+	var n := 0
+	for hh in get_tree().get_nodes_in_group("hero"):
+		if is_instance_valid(hh) and hh.get("team") == t and hh.get("alive") != false:
+			if Vector2(hh.global_position.x - global_position.x, hh.global_position.z - global_position.z).length() <= RING_R:
+				n += 1
+	return n
+
+func in_ring(p: Vector3) -> bool:
+	return Vector2(p.x - global_position.x, p.z - global_position.z).length() <= RING_R
+
+# phase 2 damage factor: 0 when the source is outside the ring; 1 / 0.5 / 0 for 0 / 1 / 2+ defenders in the ring.
+# A grunt's source is its own position; a hero's hit counts when a living hero of the attacking team stands in the
+# ring (the hit has no shooter position: builder's rule, dev.md Decisions).
+func ring_factor(from_team: int, from_creep: bool) -> float:
+	var inside := false
+	if from_creep and _src_pos != Vector3.INF:
+		inside = in_ring(_src_pos)
+	elif from_creep:
+		for u in get_tree().get_nodes_in_group("creep"):
+			if is_instance_valid(u) and u.get("team") == from_team and u.get("alive") and in_ring(u.global_position):
+				inside = true; break
+	else:
+		inside = heroes_in_ring(from_team) > 0
+	if not inside: return 0.0
+	var dn := heroes_in_ring(team)
+	return 1.0 if dn == 0 else (0.5 if dn == 1 else 0.0)
+
+func _ring_tick(delta: float) -> void:
+	if _ring == null: return
+	_ring.visible = phase == 2
+	if phase != 2: return
+	_ring_t += delta
+	if _ring_t < 0.25: return
+	_ring_t = 0.0
+	ring_defenders = heroes_in_ring(team)
+	_ring_mat.albedo_color = Color(1, 1, 1) if ring_defenders >= 2 else Data.team_color(1 - team).lightened(0.2)
+	if ring_defenders >= 2 and _match_time() - _ring_toast_t > 6.0:
+		var mn = get_node_or_null("/root/Main")
+		if mn and mn.has_method("on_ring_blocked"):
+			_ring_toast_t = _match_time()
+			mn.on_ring_blocked(self)
 
 # visual update, game time (called from _physics_process)
 func _animate(delta: float) -> void:
@@ -422,6 +608,9 @@ func _fire_beam(to: Vector3) -> void:
 	_beam_t = BEAM_TIME
 
 func _protected_from_hero() -> bool:
+	if kind != "Keystone" and locked(): return true
+	if kind == "Keystone" and phase == 2:
+		return locked() or _match_time() < _invuln_until   # phase 2: the ring decides (ring_factor), not the gate
 	if kind == "Keystone":
 		# round 6 MAIN 1a: unlocked, it still needs the attackers' grunts inside its beam (22 m) before heroes can hurt
 		# it (run expC: a lone demo hero did 96 % of the Keystone's damage and the match ended at 8:16)
@@ -498,6 +687,8 @@ func _physics_process(delta: float) -> void:
 		if _atk_prev > WINDUP and _atk_t <= WINDUP and Audio.has_method("objective_charge") and _find_target():
 			Audio.objective_charge(global_position)   # round 5 SIDE A 2 item 4
 	_animate(delta)
+	if kind == "Keystone": _ring_tick(delta)
+	if atk_dmg <= 0.0: return          # round 8: the Wardstone does not attack
 	if _atk_t <= 0.0:
 		var tgt = _find_target()
 		if tgt:
@@ -544,6 +735,8 @@ func grunt_mult() -> float:
 		return COLOSSUS_GRUNT
 	if kind == "Keystone":
 		return KEYSTONE_GRUNT
+	if kind == "Gatewarden" or kind == "Wardstone":
+		return GATE_GRUNT
 	return 1.0
 
 # round 6 MAIN 1a (builder's rule, see dev.md): Bulwark fortification also against heroes. The first enemy Bulwark took
@@ -558,10 +751,12 @@ func hero_mult() -> float:
 	return 1.0
 
 # a grunt's hit (melee, or a ranged grunt's shot: creep.gd applies it when it fires, its projectile is visual only)
-func grunt_damage(amount: float, from_team: int, hit_pos := Vector3.ZERO) -> void:
+func grunt_damage(amount: float, from_team: int, hit_pos := Vector3.ZERO, src_pos := Vector3.INF) -> void:
 	_grunt_hit = true
+	_src_pos = src_pos
 	take_damage(amount, from_team, false, hit_pos if hit_pos != Vector3.ZERO else global_position)
 	_grunt_hit = false
+	_src_pos = Vector3.INF
 
 func take_damage(amount: float, from_team: int, crit := false, hit_pos := Vector3.ZERO) -> void:
 	if not alive or from_team == team:
@@ -575,9 +770,17 @@ func take_damage(amount: float, from_team: int, crit := false, hit_pos := Vector
 	if locked():
 		Juice.damage_number(global_position + Vector3(0,6,0), 0, Color(0.6,0.8,1.0))
 		return
+	if kind == "Keystone" and _match_time() < _invuln_until:
+		Juice.damage_number(global_position + Vector3(0,6,0), 0, Color(1.0,1.0,1.0))
+		return
 	if _protected_from_hero() and not from_creep:
 		Juice.damage_number(global_position + Vector3(0,4,0), 0, Color(0.6,0.8,1.0))
 		return
+	if kind == "Keystone" and phase == 2:
+		amount *= ring_factor(from_team, from_creep)
+		if amount <= 0.0:
+			Juice.damage_number(global_position + Vector3(0,4,0), 0, Color(1.0,1.0,1.0))
+			return
 	if _grunt_hit:
 		amount *= grunt_mult()
 		dmg_grunt += minf(amount, maxf(hp, 0.0))
@@ -590,6 +793,13 @@ func take_damage(amount: float, from_team: int, crit := false, hit_pos := Vector
 			if st.size() > 1: src = "%s:%d %s" % [str(st[1].source).get_file(), st[1].line, st[1].function]
 			print("[dmglog] t=%.1f %s %s %.1f from %s" % [_match_time(), kind, "" if lane < 0 else str(lane), amount, src])
 	hp -= amount
+	if kind == "Keystone" and phase == 1 and hp <= max_hp * PHASE2_AT:
+		hp = max_hp * PHASE2_AT
+		phase = 2
+		phase2_at = _match_time()
+		_invuln_until = phase2_at + CRACK_INVULN
+		var m2 = get_node_or_null("/root/Main")
+		if m2 and m2.has_method("on_keystone_phase2"): m2.on_keystone_phase2(self)
 	if kind == "Keystone" and not _half_told and hp < max_hp * 0.5 and hp > 0.0:
 		_half_told = true
 		var mk = get_node_or_null("/root/Main")

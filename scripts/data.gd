@@ -20,19 +20,45 @@ func team_name(team:int) -> String:
 	return "Covenant" if team == BLUE else "Hollow"
 
 # ---------------- map ----------------
-# Two lanes run along Z: blue base at +Z, red base at -Z. Jungle between them.
-const BLUE_BASE_Z := 50.0
-const RED_BASE_Z := -50.0
-const LANES := [-15.0, 15.0]          # lane centre X: 0 = "Left lane", 1 = "Right lane"
-const LANE_NAMES := ["Left", "Right"]
+# Round 8 (MUST 1, William msg 38563 "whole map"): three lanes run along Z, blue base at +Z, red base at -Z, two jungle
+# strips between them. Per lane per team: Bulwark -> Colossus -> a pair of Gatewardens at the base gate; inside each
+# base two Wardstones (open once one lane's Gatewarden pair is down), then the Keystone (open once both Wardstones are
+# down). Real game: 3 lanes, a guardian pair at each base gate, 2 shrines, the core last (refs/FULL_FEATURES.md 1-2).
+# Distances are ours (the map is still short; rails and a longer map are round 10).
+const BUILD := "r8"
+const BLUE_BASE_Z := 56.0
+const RED_BASE_Z := -56.0
+const LANES := [-30.0, 0.0, 30.0]     # lane centre X: 0 = Harbor (player), 1 = Midway, 2 = Orchard
+const LANE_NAMES := ["Harbor", "Midway", "Orchard"]
 const LANE_HALF_WIDTH := 4.5
 const BULWARK_Z := 22.0
 const COLOSSUS_Z := 37.0
-const KEYSTONE_Z := 52.0
-const JUNGLE_CAMPS := [Vector3(0, 0, 9), Vector3(0, 0, -9)]
+const GATE_Z := 47.0                  # Gatewarden pair per lane, at lane x -+ GATE_DX
+const GATE_DX := 5.0
+const KEYSTONE_Z := 60.0
+const SPAWN_Z := 72.0                 # three spawn points 6 m apart behind the Keystone
+const MAP_HALF_X := 46.5              # walkable bounds 93 x 156 m (edge walls; the outer house rows stand at x -+42)
+const MAP_HALF_Z := 78.0
+const WARDSTONE_X := 14.0
+const WARDSTONE_Z := 54.0
+const JUNGLE_X := [-15.0, 15.0]       # jungle strip centres (between the lanes)
+const JUNGLE_CAMPS := [Vector3(-15, 0, 9), Vector3(15, 0, 9), Vector3(-15, 0, -9), Vector3(15, 0, -9)]
 
 func base_z(team:int) -> float:
 	return BLUE_BASE_Z if team == BLUE else RED_BASE_Z
+
+func team_sign(team:int) -> float:
+	return 1.0 if team == BLUE else -1.0
+
+# the two Wardstones of a team (index 0 = Harbor side, 1 = Orchard side)
+func WARDSTONE_POS(team:int) -> Array:
+	var z := WARDSTONE_Z * team_sign(team)
+	return [Vector3(-WARDSTONE_X, 0, z), Vector3(WARDSTONE_X, 0, z)]
+
+func GATEWARDEN_POS(team:int, lane:int) -> Array:
+	var z := GATE_Z * team_sign(team)
+	var lx: float = LANES[lane]
+	return [Vector3(lx - GATE_DX, 0, z), Vector3(lx + GATE_DX, 0, z)]
 
 # ---------------- heroes ----------------
 # Both kits are original. "kit" ids are dispatched in player.gd / bot_hero.gd.

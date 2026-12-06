@@ -51,10 +51,14 @@ func secure(hero) -> void:
 		return
 	_grant(amount_hit, true)
 
+# round 8 MAIN 4 item 4: an orb that expires pays only a hero within 30 m (QA 7: an idle player at the spawn earned
+# 23,154 shards from orbs all over the map). A shot orb (last hit) pays the shooter as before.
+const PAY_R := 30.0
 func _grant(amount: int, lasthit: bool) -> void:
 	_secured = true
 	var main = get_node_or_null("/root/Main")
-	if main and main.has_method("award_shards"):
+	var near: bool = lasthit or (main != null and main.player != null and main.player.global_position.distance_to(global_position) <= PAY_R)
+	if main and main.has_method("award_shards") and near:
 		main.award_shards(amount, lasthit, global_position)
-	Audio.play("shard", -6.0, 1.0 if lasthit else 0.7)
+		Audio.play("shard", -6.0, 1.0 if lasthit else 0.7)
 	queue_free()

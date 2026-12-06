@@ -47,15 +47,16 @@ func _ready() -> void:
 	collision_mask = WORLD
 	var cs := CollisionShape3D.new()
 	var cap := CapsuleShape3D.new()
-	cap.radius = 0.4; cap.height = 1.3
-	cs.shape = cap; cs.position.y = 0.65
+	var hk := 1.0 if neutral else 1.15
+	cap.radius = 0.4; cap.height = 1.3 * hk
+	cs.shape = cap; cs.position.y = 0.65 * hk
 	add_child(cs)
 	_model = CharModel.new()
 	add_child(_model)
 	# round 4 (spec SIDE A 1b): dark cloth + iron helmet/plates + ONE team-coloured visor light, 0.85x a hero;
 	# jungle creatures hunched moss-green with two yellow eyes (scripts/char_model.gd build_grunt / build_jungle).
 	# Real game: small dark lane units, one glowing team-colour light each (IGN_FhJDzbVRSgE @ 3:00).
-	var sc := 1.05 if neutral else 0.85
+	var sc := 1.05 if neutral else 0.85 * 1.15   # round 8 MAIN 3 item 3: grunts +15 % (hit capsule scaled with it)
 	if neutral:
 		_model.build_jungle(sc)
 	else:
@@ -65,7 +66,7 @@ func _ready() -> void:
 	_build_bar()
 
 func _build_bar() -> void:
-	_bar = OverheadBar.make(self, 1.75, 56.0, 6.0, Data.team_color(team), 55.0)
+	_bar = OverheadBar.make(self, 1.75 if neutral else 2.0, 56.0, 6.0, Data.team_color(team), 55.0)
 
 func _physics_process(delta: float) -> void:
 	if not alive:
@@ -91,9 +92,9 @@ func _physics_process(delta: float) -> void:
 		var dir := lane_dir
 		# steer back toward the lane centre
 		var lx := lane_x
-		# past the enemy Colossi: converge on the enemy Keystone at the base centre
-		if (team == Data.BLUE and global_position.z < -40.0) or (team == Data.RED and global_position.z > 40.0):
-			lx = 0.0
+		# round 8: past the enemy gate line, converge on the nearest standing enemy Wardstone, then the Keystone
+		if (team == Data.BLUE and global_position.z < -(Data.GATE_Z + 1.5)) or (team == Data.RED and global_position.z > Data.GATE_Z + 1.5):
+			lx = _base_target_x()
 		dir.x += clampf((lx - global_position.x) * 0.08, -0.7, 0.7)
 		dir = dir.normalized()
 		if neutral and tgt == null:
@@ -146,6 +147,17 @@ func look_at_flat(p: Vector3) -> void:
 	if f.length() > 0.05:
 		rotation.y = atan2(-f.x, -f.z)
 
+# x to walk toward inside the enemy base: the nearest standing, unlocked enemy Wardstone, else the Keystone (x = 0)
+func _base_target_x() -> float:
+	var best := 0.0
+	var bd := 1e9
+	for tw in get_tree().get_nodes_in_group("tower"):
+		if not is_instance_valid(tw) or tw.get("team") == team or tw.get("alive") == false: continue
+		if tw.get("kind") != "Wardstone" or tw.locked(): continue
+		var d := absf(tw.global_position.x - global_position.x)
+		if d < bd: bd = d; best = tw.global_position.x
+	return best
+
 func _find_target():
 	var best = null
 	var bd := 12.0
@@ -160,9 +172,10 @@ func _find_target():
 		var d := global_position.distance_to(u.global_position)
 		if d < bd:
 			bd = d; best = u
-	# towers also targetable
+	# towers also targetable (round 8: never a locked one: grunts walked into a locked Gatewarden and stood there)
 	for tw in get_tree().get_nodes_in_group("tower"):
 		if not is_instance_valid(tw) or tw.get("team") == team or tw.get("alive") == false: continue
+		if tw.has_method("locked") and tw.locked(): continue
 		var d := global_position.distance_to(tw.global_position)
 		if d < bd:
 			bd = d; best = tw
@@ -177,14 +190,14 @@ func _attack(tgt) -> void:
 		var proj = preload("res://scripts/projectile.gd").new()
 		get_tree().current_scene.add_child(proj)
 		var muzzle := global_position + Vector3(0,1.0,0)
-		if at_tower: tgt.grunt_damage(atk_dmg, team, tgt.global_position)
+		if at_tower: tgt.grunt_damage(atk_dmg, team, tgt.global_position, global_position)
 		proj.setup(muzzle, (tgt.global_position + Vector3(0,0.8,0) - muzzle).normalized(), team, 0.0 if at_tower else atk_dmg, 24.0, Data.team_color(team).lightened(0.2), false)
 		# round 4 (spec SIDE A 1c): a 3 m streak at 60 % width in the team colour (visual only)
 		preload("res://scripts/tracer.gd").shoot(self, muzzle, tgt.global_position + Vector3(0,0.8,0), Data.team_color(team).lightened(0.4), Data.team_color(team), 3.0, 0.6)
 		Audio.play_at("creep_shot", global_position, -16.0)
 	else:
 		if at_tower:
-			tgt.grunt_damage(atk_dmg, team, tgt.global_position)
+			tgt.grunt_damage(atk_dmg, team, tgt.global_position, global_position)
 		elif tgt.has_method("take_damage"):
 			tgt.take_damage(atk_dmg, team, false, tgt.global_position)
 		Audio.play_at("hit", global_position, -16.0, 0.8)

@@ -1,13 +1,34 @@
-# LANEBREAK — SPEC (v1.5)
+# LANEBREAK — SPEC (v1.7 + round 8 "r8")
 
-Original third-person lane-pusher hero shooter, Godot 4.7 (gl_compatibility), offline 2v2 with bots.
+Original third-person lane-pusher hero shooter, Godot 4.7 (gl_compatibility), offline 3v3 with bots (2v2 until round 7).
 
 ## Match
-- Map 84×136 m, two lanes at x = ±15 (Left, Right), jungle camps between them, blue base at +z, red base at −z.
-- Per lane per team: Bulwark (z ±22) → Colossus (z ±37). Base: Keystone (z ±52) — locked while both of its team's Colossi
-  stand; destroying it wins. Bulwark/Colossus take hero damage only with own grunts nearby (shield) and expose a weak
-  point under 50% hp.
-- Waves every 20 s per lane: 3 melee + 1 ranged grunt. Jungle: 2 neutral creatures per camp, respawn 45 s, 70-shard orbs.
+- Round 8 (build "r8", `Data.BUILD`): **3 v 3 on three lanes** at x = −30 / 0 / +30 (`Data.LANES`, names Harbor /
+  Midway / Orchard), walkable 93 × 156 m (`Data.MAP_HALF_X` 46.5, `MAP_HALF_Z` 78), blue base at +z, red at −z.
+  Player in Harbor, allied bots in Midway and Orchard, one enemy bot per lane; three spawn points 6 m apart at
+  z ±72 (`spawn_point(team, lane)`), all inside the spawn ward and outside the Keystone ring.
+- Objective chain per team (keys in `main.towers`): per lane Bulwark (z ±22, 1500 hp) → Colossus (z ±37, 6000 hp)
+  → **two Gatewardens** (`"<t>:Gatewarden:<lane>:<0|1>"`, lane x ± 5, z ±47, 1400 hp, 14 m, 40 dmg; locked while
+  that lane's Colossus stands; 250-shard bounty split among attacking heroes within 30 m) → **two Wardstones**
+  (`"<t>:Wardstone:<0|1>"`, (±14, ±54), 2600 hp, no attack; locked until both Gatewardens of one lane are dead;
+  each dead stone gives the attackers' grunts +25 % hp/damage in two lanes, first stone Midway + its side, second
+  the rest, `[obj] wardstone down team=<t> buff_lanes=<..>`) → **Keystone** (z ±60, locked until both Wardstones
+  are dead). Gatewardens and Wardstones follow the Bulwark/Colossus shield rule; grunt damage to them ×0.8.
+- **Keystone phases**: phase 1 = the top 60 % of its hp. At 40 % hp it breaks (`[obj] keystone phase2 team=<t>
+  t=m:ss`): 4 s invulnerable, a toast for both sides, the defenders' dead heroes respawn at once (one time per
+  Keystone). Phase 2: only damage from sources inside its **10 m ring** counts (drawn on the ground in the
+  attackers' colour); a grunt counts by its own position, a hero hit counts while an attacking hero stands in the
+  ring; living defender heroes in the ring: 1 → ×0.5, 2+ → ×0 (ring turns white, toast "Clear the ring").
+- Siege: a lane whose enemy Colossus fell spawns waves ×1.30 (`SNOWBALL`), +5 % per 30 s once the enemy Keystone is
+  unlocked, cap ×1.75 (`SIEGE_STEP`, `SIEGE_CAP`).
+- Bots: objective order Bulwark → Colossus → Gatewardens → Wardstones → Keystone (`main.front_objective`); in the
+  base every wave converges on the nearest open Wardstone; in phase 2 defenders above 40 % hp hold their own ring
+  and attackers shoot heroes in the enemy ring first; retreat via the nearest own objective behind them; a bot that
+  moved < 1 m in 4 s with somewhere to go side-steps 3 m (`[bot] unstick`); no waiting behind the own Bulwark line
+  for more than 20 s while the lane has a wave.
+- Waves every 20 s per lane: 3 melee + 1 ranged grunt (0.85 × 1.15 hero size). Jungle: 4 dens at (±15, ±9),
+  2 creatures each, respawn 45 s, 70-shard orbs. An orb that expires pays only within 30 m of the player.
+- Earlier (round 1–7) map: 2 lanes at x = ±15, 84 × 136 m, Keystone at z ±52 unlocked by one Colossus.
 - Player respawn 6 s + 1.5 s per match minute. Hero kill = 280 shards.
 - v1.5: a tower's damage lands on the frame its beam is drawn (hitscan); a Bulwark cannot drop below 10 % hp before
   3:30 of match time (`Tower.EARLY_UNTIL/EARLY_FLOOR`); grunt hp and damage × (1 + 0.06 per minute after 8:00).
@@ -33,7 +54,7 @@ Original third-person lane-pusher hero shooter, Godot 4.7 (gl_compatibility), of
 Run 6.8 m/s, OOC sprint +1.6 after 5 s (wiki), stamina dash 16 m/s × 0.18 s ≈ 5.7 m with glide-out (3 pips, 4.5 s/pip), dash-jump window 0.28 s, slide, double jump (1 pip), air control 35%.
 
 ## Flags (after `--`)
---demo, --selftest, --ruler, --bench, --hero=vess|sable, --safegfx, --qa=shop|objectives, --shots=a,b,… --shotdir=DIR --demo-end=S, --clip=a,b[,fps].
+--demo, --selftest, --ruler, --bench, --hero=vess|sable, --safegfx, --qa=shop|objectives|map|base|death, --shots=a,b,… --shotdir=DIR --demo-end=S, --clip=a,b[,fps].
 Shot/clip mode only renders frames near capture times (fast under xvfb).
 
 ## Tests
@@ -85,3 +106,13 @@ Shot/clip mode only renders frames near capture times (fast under xvfb).
 - World: lane fronts 13–19 m (same `world.rng` draws mapped), glass #1B2230 with mullions, ~25 % lit by position hash.
 - HUD: watermark from `Data.VERSION`, respawn countdown, objective plate 413×44 at 1280, toast plate, BLOCKED once
   per target per second; `--hudcheck` prints the plate size, toast contrast and watermark.
+
+## Round 8 additions
+- Objective models: Bulwark and Colossus ×1.35 tall (×1.15 wide) with their hit boxes (5 × 1.35, 7 × 1.35 m);
+  Gatewarden 4.6 m gate post, Wardstone 8 m lit stone with a team halo; dome rims −30 % alpha; Keystone wedge ×1.25.
+- Fixed views from `tools/qa_views.txt`: `--qa=map` (orthographic top-down of the whole map at 3 s, HUD hidden),
+  `--qa=base` (20 m in front of the red base at 3 s).
+- Demo: walks with its wave from 0:30 (7 m behind the front grunt) and holds 12–15 m from a grunt or hero it shoots;
+  in Keystone phase 2 it stands 7 m from the Keystone (inside the ring).
+- Pause menu text ≥ 20 px; caption "Mouse scale (default 1.25)". `BANNED_WORDS` also covers the reference title and
+  its map words, and the scan includes every file name under res://.

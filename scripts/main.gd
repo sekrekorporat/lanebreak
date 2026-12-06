@@ -189,24 +189,33 @@ func _build_world() -> void:
 	add_child(world)
 	world.setup(safe_gfx)
 	# ground (paved plaza) + two cobbled lanes + base plazas
-	_slab(Vector3(0, -1, 0), Vector3(84, 2, 136), _mat("cobblestone_floor_08", Color8(0x9A, 0x96, 0x8F), 0.12), true)
+	# round 8 MAIN 1 item 2: the ground covers the 3-lane map (124 x 156 m walkable, +8 m under the edge houses)
+	_slab(Vector3(0, -1, 0), Vector3(Data.MAP_HALF_X * 2 + 16, 2, Data.MAP_HALF_Z * 2 + 16), _mat("cobblestone_floor_08", Color8(0x9A, 0x96, 0x8F), 0.12), true)
 	for lx in Data.LANES:
-		_slab(Vector3(lx, 0.01, 0), Vector3(Data.LANE_HALF_WIDTH * 2 + 1, 0.04, 108), _mat("cobblestone_05", World.C_COBBLE, 0.3), false)
+		_slab(Vector3(lx, 0.01, 0), Vector3(Data.LANE_HALF_WIDTH * 2 + 1, 0.04, Data.GATE_Z * 2 + 8), _mat("cobblestone_05", World.C_COBBLE, 0.3), false)
 	for t in [Data.BLUE, Data.RED]:
 		var bz := Data.base_z(t)
-		_slab(Vector3(0, 0.02, bz), Vector3(40, 0.06, 12), _mat("cobblestone_05", World.C_COBBLE, 0.3), false)
+		# base plaza: spans all three lane ends, from the gate line to behind the spawn
+		_slab(Vector3(0, 0.02, bz + Data.team_sign(t) * 5.0), Vector3(Data.LANES[2] * 2 + 12, 0.06, 28), _mat("cobblestone_05", World.C_COBBLE, 0.3), false)
 		_platform(Vector3(0, 0, Data.KEYSTONE_Z * (1 if t == Data.BLUE else -1)), Data.team_color(t))
 	# outer walls (blocks) and inner blocks between lanes (jungle streets). Heights come from world.rng (fixed seed,
 	# round 3's draw order), so every match has the map round 3's demo had.
+	var ox: float = Data.LANES[2] + 12.0     # outer rows: 12 m outside the side lanes (as round 7's 27 m beside x 15)
 	for z in range(-48, 50, 12):
-		world.building(self, Vector3(-27, 0, z), world.next_height_to(7, 15, 13, 19))   # round 5 MAIN 3b: 4-6 floors
-		world.building(self, Vector3(27, 0, z), world.next_height_to(7, 15, 13, 19))
+		world.building(self, Vector3(-ox, 0, z), world.next_height_to(7, 15, 13, 19))   # round 5 MAIN 3b: 4-6 floors
+		world.building(self, Vector3(ox, 0, z), world.next_height_to(7, 15, 13, 19))
 	# map edge: a row of houses behind each base + invisible walls (eval 1: the shipping view at t=40 showed an empty
 	# plain past the base, and the autopilot could walk off the map)
-	for x in range(-36, 40, 12):
-		world.building(self, Vector3(x, 0, 63.5), world.next_height_to(9, 16, 14, 20), Vector3(11, 0, 8))   # 3b: tall fronts close each lane
-		world.building(self, Vector3(x, 0, -63.5), world.next_height_to(9, 16, 14, 20), Vector3(11, 0, 8))
-	for edge in [[Vector3(0, 8, 68.5), Vector3(90, 16, 1)], [Vector3(0, 8, -68.5), Vector3(90, 16, 1)], [Vector3(42.5, 8, 0), Vector3(1, 16, 140)], [Vector3(-42.5, 8, 0), Vector3(1, 16, 140)]]:
+	var hz: float = Data.MAP_HALF_Z + 4.5
+	for x in range(-60, 64, 12):
+		world.building(self, Vector3(x, 0, hz), world.next_height_to(9, 16, 14, 20), Vector3(11, 0, 8))   # 3b: tall fronts close each lane
+		world.building(self, Vector3(x, 0, -hz), world.next_height_to(9, 16, 14, 20), Vector3(11, 0, 8))
+	# round 8: the gap between the outer rows and the base corners is closed by side houses
+	for z in [-66, -56, 56, 66]:
+		world.building(self, Vector3(-ox, 0, z), world.next_height_to(7, 15, 13, 19), Vector3(8, 0, 9))
+		world.building(self, Vector3(ox, 0, z), world.next_height_to(7, 15, 13, 19), Vector3(8, 0, 9))
+	var ex: float = Data.MAP_HALF_X; var ez: float = Data.MAP_HALF_Z
+	for edge in [[Vector3(0, 8, ez), Vector3(ex * 2 + 6, 16, 1)], [Vector3(0, 8, -ez), Vector3(ex * 2 + 6, 16, 1)], [Vector3(ex, 8, 0), Vector3(1, 16, ez * 2 + 4)], [Vector3(-ex, 8, 0), Vector3(1, 16, ez * 2 + 4)]]:
 		var eb := StaticBody3D.new()
 		eb.collision_layer = 1
 		var ecs := CollisionShape3D.new()
@@ -215,11 +224,13 @@ func _build_world() -> void:
 		eb.add_child(ecs)
 		eb.position = edge[0]
 		add_child(eb)
-	for z in [-38, -26, 26, 38]:
-		world.building(self, Vector3(-4, 0, z), world.next_height_to(6, 11, 13, 17), Vector3(7, 0, 8))   # 3b
-		world.building(self, Vector3(5, 0, z), world.next_height_to(6, 11, 13, 17), Vector3(6, 0, 8))
-	for z in [-18, 18]:
-		world.building(self, Vector3(0, 0, z), world.next_height_to(5, 8, 12, 15), Vector3(10, 0, 5))
+	# round 8: the two jungle strips (x = -15 / +15) each get round 7's mid-block buildings
+	for jx in Data.JUNGLE_X:
+		for z in [-38, -26, 26, 38]:
+			world.building(self, Vector3(jx - 4, 0, z), world.next_height_to(6, 11, 13, 17), Vector3(7, 0, 8))   # 3b
+			world.building(self, Vector3(jx + 5, 0, z), world.next_height_to(6, 11, 13, 17), Vector3(6, 0, 8))
+		for z in [-18, 18]:
+			world.building(self, Vector3(jx, 0, z), world.next_height_to(5, 8, 12, 15), Vector3(10, 0, 5))
 	if demo:
 		# round 3 drew these from the global RNG; keep the global sequence where it was (VFX + camera shake draw from it)
 		seed(20261205)
@@ -241,13 +252,19 @@ func _build_world() -> void:
 		world.camp(world, c)
 	world.finish(world)
 
-	# objectives: Bulwark + Colossus per team per lane, Keystone per base
+	# objectives: per team per lane Bulwark + Colossus + a Gatewarden pair; two Wardstones and the Keystone per base
 	for t in [Data.BLUE, Data.RED]:
 		var sgn := 1.0 if t == Data.BLUE else -1.0
 		for l in Data.LANES.size():
 			var lx: float = Data.LANES[l]
 			towers["%d:Bulwark:%d" % [t, l]] = _make_tower(t, "Bulwark", l, Vector3(lx + 4.5, 0, Data.BULWARK_Z * sgn))
 			towers["%d:Colossus:%d" % [t, l]] = _make_tower(t, "Colossus", l, Vector3(lx - 4.5, 0, Data.COLOSSUS_Z * sgn))
+			var gp: Array = Data.GATEWARDEN_POS(t, l)
+			for i in 2:
+				towers["%d:Gatewarden:%d:%d" % [t, l, i]] = _make_tower(t, "Gatewarden", l, gp[i], i)
+		var wp: Array = Data.WARDSTONE_POS(t)
+		for i in 2:
+			towers["%d:Wardstone:%d" % [t, i]] = _make_tower(t, "Wardstone", -1, wp[i], i)
 		keystones[t] = _make_tower(t, "Keystone", -1, Vector3(0, 0, Data.KEYSTONE_Z * sgn))
 
 	# heroes
@@ -304,11 +321,14 @@ func _spawn_bots() -> void:
 	for b in bots:
 		if is_instance_valid(b): b.queue_free()
 	bots.clear()
+	# round 8 MAIN 1 item 5 (3 v 3): the player in Harbor (lane 0), allied bots in Midway and Orchard, one enemy bot
+	# per lane. Hero ids alternate from the player's pick so each team has both kits.
 	var other := "sable" if picked_hero == "vess" else "vess"
-	# ally in the right lane; one enemy per lane
 	bots.append(_make_bot(Data.BLUE, 1, other))
+	bots.append(_make_bot(Data.BLUE, 2, picked_hero))
 	bots.append(_make_bot(Data.RED, 0, other))
 	bots.append(_make_bot(Data.RED, 1, picked_hero))
+	bots.append(_make_bot(Data.RED, 2, other))
 
 func _make_bot(t: int, lane: int, hid: String) -> BotHero:
 	var b := BotHero.new()
@@ -318,9 +338,10 @@ func _make_bot(t: int, lane: int, hid: String) -> BotHero:
 	b.global_position = b.home
 	return b
 
+# round 8 MAIN 1 item 5: three spawn points 6 m apart behind the Keystone (the spawn ward covers all three)
 func spawn_point(t: int, lane: int) -> Vector3:
 	var sgn := 1.0 if t == Data.BLUE else -1.0
-	return Vector3(Data.LANES[lane] * 0.6, 0, 46.0 * sgn)
+	return Vector3((float(lane) - float(Data.LANES.size() - 1) * 0.5) * 6.0, 0, Data.SPAWN_Z * sgn)
 
 # round 7 MAIN 1a (MUST 1, QA 6 bug 1: an idle player died 13 times at its own spawn point with both own Colossi up).
 # Spawn zone = within SPAWN_ZONE_R of either spawn point of a team. [design, deviation from spec 7's 15 m: on this map
@@ -406,9 +427,9 @@ func _cover(pos: Vector3, i := 0) -> void:
 	add_child(sb)
 	world.cover_prop(pos, i)
 
-func _make_tower(team: int, kind: String, lane: int, pos: Vector3) -> Tower:
+func _make_tower(team: int, kind: String, lane: int, pos: Vector3, idx := 0) -> Tower:
 	var t := Tower.new()
-	t.setup(team, kind, lane)
+	t.setup(team, kind, lane, idx)
 	add_child(t)
 	t.global_position = pos
 	return t
@@ -430,22 +451,57 @@ func all_heroes() -> Array:
 	return out
 
 func player_lane() -> int:
-	return 0 if player.global_position.x < 0 else 1
+	var best := 0; var bd := 1e9
+	for l in Data.LANES.size():
+		var d := absf(player.global_position.x - float(Data.LANES[l]))
+		if d < bd: bd = d; best = l
+	return best
 
+func _alive_tower(key: String):
+	var t = towers.get(key)
+	return t if t != null and is_instance_valid(t) and t.alive else null
+
+# round 8 MAIN 1 item 6: the next objective of `team` in `lane`: Bulwark -> Colossus -> the nearer standing Gatewarden
+# -> the nearest standing Wardstone (to the lane) -> Keystone
 func front_objective(team: int, lane: int):
 	for k in ["Bulwark", "Colossus"]:
-		var t = towers.get("%d:%s:%d" % [team, k, lane])
-		if t and is_instance_valid(t) and t.alive:
-			return t
+		var t = _alive_tower("%d:%s:%d" % [team, k, lane])
+		if t: return t
+	var lx: float = Data.LANES[lane]
+	var best = null; var bd := 1e9
+	for i in 2:
+		var g = _alive_tower("%d:Gatewarden:%d:%d" % [team, lane, i])
+		if g and absf(g.global_position.x - lx) < bd: bd = absf(g.global_position.x - lx); best = g
+	if best: return best
+	bd = 1e9
+	for i in 2:
+		var w = _alive_tower("%d:Wardstone:%d" % [team, i])
+		if w and absf(w.global_position.x - lx) < bd: bd = absf(w.global_position.x - lx); best = w
+	if best: return best
 	var p = keystones.get(team)
 	return p if p and is_instance_valid(p) and p.alive else null
 
-func keystone_locked(team: int) -> bool:
-	for l in Data.LANES.size():
-		var w = towers.get("%d:Colossus:%d" % [team, l])
-		if w == null or not is_instance_valid(w) or not w.alive:
-			return false
+# the lane's chain before the base (Bulwark, Colossus, both Gatewardens) is down
+func lane_gate_open(team: int, lane: int) -> bool:
+	for i in 2:
+		if _alive_tower("%d:Gatewarden:%d:%d" % [team, lane, i]): return false
 	return true
+
+# Gatewardens of a lane are locked while that lane's Colossus stands
+func gate_locked(team: int, lane: int) -> bool:
+	return _alive_tower("%d:Colossus:%d" % [team, lane]) != null
+
+# Wardstones are locked until both Gatewardens of at least one lane are down
+func wardstone_locked(team: int) -> bool:
+	for l in Data.LANES.size():
+		if lane_gate_open(team, l): return false
+	return true
+
+# the Keystone is locked until both Wardstones are down
+func keystone_locked(team: int) -> bool:
+	for i in 2:
+		if _alive_tower("%d:Wardstone:%d" % [team, i]): return true
+	return false
 
 func lane_status(lane: int) -> String:
 	var o = front_objective(Data.RED, lane)
@@ -535,9 +591,10 @@ func wave_scale() -> float:
 var SNOWBALL := float(OS.get_environment("LB_SNOW")) if OS.get_environment("LB_SNOW") != "" else 1.30
 # round 7 MAIN 1b item 2: from the moment a team's Keystone is unlocked, the attackers' waves in a broken lane gain
 # +SIEGE_STEP hp and damage every 30 s on top of SNOWBALL, the lane total capped at x2.5 [design]
-var SIEGE_STEP := float(OS.get_environment("LB_SIEGE")) if OS.get_environment("LB_SIEGE") != "" else 0.10
+# round 8 MAIN 2 item 3: +5 % per 30 s, cap x1.75 (was +10 %, x2.5: the base fell like a switch, QA 7 S2)
+var SIEGE_STEP := float(OS.get_environment("LB_SIEGE")) if OS.get_environment("LB_SIEGE") != "" else 0.05
 const SIEGE_EVERY := 30.0
-const SIEGE_CAP := 2.5
+const SIEGE_CAP := 1.75
 var ks_unlocked_at := {0: -1.0, 1: -1.0}   # team -> match time its Keystone was unlocked
 func lane_mult(team: int, lane: int) -> float:
 	if not lane_broken(team, lane): return 1.0
@@ -554,7 +611,7 @@ func _spawn_wave(team: int, lane: int) -> void:
 	var lx: float = Data.LANES[lane]
 	var from_z := Data.BLUE_BASE_Z - 4 if team == Data.BLUE else Data.RED_BASE_Z + 4
 	var dir := Vector3(0, 0, -1) if team == Data.BLUE else Vector3(0, 0, 1)
-	var ws := wave_scale() * lane_mult(team, lane)
+	var ws := wave_scale() * lane_mult(team, lane) * float(ward_buff[team][lane])
 	for i in 3:
 		var c := Creep.new()
 		c.setup(team, false, dir, lx)
@@ -640,20 +697,85 @@ func on_tower_down(tw: Tower, by_team: int) -> void:
 	obj_events.append([match_time, "%s %s%s" % [Data.team_name(tw.team), tw.kind, "" if tw.lane < 0 else " " + Data.LANE_NAMES[tw.lane]], tw.team])
 	var lane_txt := "" if tw.lane < 0 else " (%s lane)" % Data.LANE_NAMES[tw.lane]
 	hud.feed("%s %s destroyed%s" % [Data.team_name(tw.team), tw.kind, lane_txt], Data.team_color(by_team))
-	if tw.kind != "Keystone":
+	if tw.kind == "Gatewarden":
+		# round 8 MAIN 1 item 3: GATE_BOUNTY split among the attacking heroes within 30 m
+		var near: Array = []
+		for hh in all_heroes():
+			if is_instance_valid(hh) and hh.team == by_team and hh.alive and hh.global_position.distance_to(tw.global_position) <= 30.0:
+				near.append(hh)
+		var share: int = GATE_BOUNTY / maxi(near.size(), 1)
+		for hh in near:
+			hh.add_shards(share)
+			if hh == player: _toast("Enemy Gatewarden down! +%d Shards" % share)
+		if lane_gate_open(tw.team, tw.lane):
+			_toast("%s %s gate is open — the Wardstones can be hit" % ["Enemy" if tw.team == Data.RED else "Your", Data.LANE_NAMES[tw.lane]])
+	elif tw.kind == "Wardstone":
+		_wardstone_down(tw, by_team)
+	elif tw.kind != "Keystone":
 		for b in bots:
 			if b.team == by_team: b.add_shards(Data.SHARD_COLOSSUS if tw.kind == "Colossus" else Data.SHARD_BULWARK)
-	if tw.team == Data.RED and by_team == Data.BLUE and tw.kind != "Keystone":
+	if tw.team == Data.RED and by_team == Data.BLUE and (tw.kind == "Bulwark" or tw.kind == "Colossus"):
 		var reward := Data.SHARD_COLOSSUS if tw.kind == "Colossus" else Data.SHARD_BULWARK
 		player.add_shards(reward)
 		_toast("Enemy %s down! +%d Shards" % [tw.kind, reward])
-	if tw.kind == "Colossus":
-		_toast("%s KEYSTONE is now vulnerable!" % ("Enemy" if tw.team == Data.RED else "Your"))
-		if float(ks_unlocked_at.get(tw.team, -1.0)) < 0.0:
-			ks_unlocked_at[tw.team] = match_time
-			print("[siege] %s Keystone unlocked t=%.1f" % [Data.team_name(tw.team), match_time])
 	if tw.kind == "Keystone":
 		_end(tw.team == Data.RED, tw)
+
+# round 8 MAIN 1 item 4: a dead Wardstone gives the attackers' grunts +25 % hp and damage in two lanes (first stone:
+# Midway + the lane on its side; second: the rest); the second one unlocks the Keystone.
+const GATE_BOUNTY := 250
+const WARD_BUFF := 0.25
+var ward_buff := {0: [1.0, 1.0, 1.0], 1: [1.0, 1.0, 1.0]}   # attacking team -> per-lane grunt multiplier
+func _wardstone_down(tw: Tower, by_team: int) -> void:
+	var buffed: Array = ward_buff[by_team]
+	var lanes_now: Array = []
+	var first := true
+	for v in buffed:
+		if v > 1.0: first = false
+	if first:
+		lanes_now = [1, 0 if tw.global_position.x < 0.0 else 2]
+	else:
+		for l in Data.LANES.size():
+			if buffed[l] <= 1.0: lanes_now.append(l)
+	var names: Array = []
+	for l in lanes_now:
+		buffed[l] = 1.0 + WARD_BUFF
+		names.append(Data.LANE_NAMES[l])
+	print("[obj] wardstone down team=%s buff_lanes=%s t=%.1f" % [Data.team_name(tw.team), ",".join(names), match_time])
+	for b in bots:
+		if b.team == by_team: b.add_shards(Data.SHARD_BULWARK)
+	if by_team == Data.BLUE and player.alive:
+		player.add_shards(Data.SHARD_BULWARK)
+	_toast("%s Wardstone down — %s grunts are stronger in %s" % ["Enemy" if tw.team == Data.RED else "Your", Data.team_name(by_team), " + ".join(names)])
+	if not keystone_locked(tw.team) and float(ks_unlocked_at.get(tw.team, -1.0)) < 0.0:
+		ks_unlocked_at[tw.team] = match_time
+		_toast("%s KEYSTONE is now vulnerable!" % ("Enemy" if tw.team == Data.RED else "Your"))
+		print("[siege] %s Keystone unlocked t=%.1f" % [Data.team_name(tw.team), match_time])
+
+# round 8 MAIN 2 item 1: the Keystone's shell breaks at 40 % hp: 4 s invulnerable, a toast for both sides, and the
+# defenders' dead heroes respawn at once (one time per Keystone)
+var phase2_respawned := {0: false, 1: false}
+func on_keystone_phase2(tw: Tower) -> void:
+	var t := int(match_time)
+	print("[obj] keystone phase2 team=%s t=%d:%02d" % [Data.team_name(tw.team), t / 60, t % 60])
+	_toast("The enemy KEYSTONE's shell broke — get inside the ring!" if tw.team == Data.RED else "Your KEYSTONE's shell broke — stand in the ring to block it!")
+	if Audio.has_method("keystone_crack"): Audio.keystone_crack(tw.global_position)
+	elif Audio.has_method("objective_charge"): Audio.objective_charge(tw.global_position)
+	if not phase2_respawned[tw.team]:
+		phase2_respawned[tw.team] = true
+		for hh in all_heroes():
+			if not is_instance_valid(hh) or hh.team != tw.team or hh.alive: continue
+			if hh == player:
+				player.respawn_timer = 0.0
+			elif hh.has_method("respawn"):
+				hh.respawn()
+		print("[obj] keystone phase2 defenders respawned team=%s" % Data.team_name(tw.team))
+
+var _ring_told := -99.0
+func on_ring_blocked(tw: Tower) -> void:
+	if tw.team == Data.RED and match_time - _ring_told > 6.0:
+		_ring_told = match_time
+		_toast("Clear the ring — two defenders block the KEYSTONE")
 
 # round 7 MAIN 1b item 5: a Keystone unlocked for more than 5:00 starts cracking (1 % of max hp every 2 s)
 func on_keystone_cracking(tw: Tower) -> void:
@@ -901,10 +1023,27 @@ func _toggle_pause() -> void:
 		var b := Button.new(); b.text = "Resume (Esc)"; b.pressed.connect(close_panel); v.add_child(b)
 		var q := Button.new(); q.text = "Quit"; q.pressed.connect(quit_game); v.add_child(q)
 		for pb in [b, q]: pb.pressed.connect(func(): Audio.play_ui("click", -10.0))
+		v.position = Vector2(-240, -190); v.custom_minimum_size.x = 480
+		_min_font(v, PAUSE_FONT)   # round 8 MAIN 4 item 6: pause text >= 20 px on the 1280x720 canvas (was 12 / 9.3 px)
 	elif state == S.PAUSE:
 		close_panel()
 
-# round 7 (William msg 38348): mouse sensitivity on Deadlock's scale (0.044 deg per count per unit, default 1.25),
+const PAUSE_FONT := 20
+func _min_font(root: Node, px: int) -> void:
+	for n in root.find_children("*", "Control", true, false):
+		if n is Label or n is Button or n is LineEdit or n is CheckBox or n is OptionButton:
+			if n.get_theme_font_size("font_size") < px: n.add_theme_font_size_override("font_size", px)
+
+# smallest font size of the visible text in the pause panel (selftest)
+func pause_min_font() -> int:
+	if _panel == null or not is_instance_valid(_panel): return 0
+	var mn := 999
+	for n in _panel.find_children("*", "Control", true, false):
+		if (n is Label or n is Button) and n.is_visible_in_tree() and str(n.text) != "":
+			mn = mini(mn, n.get_theme_font_size("font_size"))
+	return mn
+
+# round 7 (William msg 38348): mouse sensitivity on the reference game's scale (0.044 deg per count per unit, default 1.25),
 # saved to user://settings.cfg [mouse] sens
 const SENS_MIN := 0.2
 const SENS_MAX := 5.0
@@ -924,13 +1063,13 @@ func _set_sens(val: float) -> void:
 func _build_sens_row(parent: Node) -> HSlider:
 	var hb := HBoxContainer.new(); parent.add_child(hb)
 	var l := Label.new(); l.text = "Mouse"; l.custom_minimum_size.x = 90
-	l.add_theme_font_size_override("font_size", 18); hb.add_child(l)
+	l.add_theme_font_size_override("font_size", 20); hb.add_child(l)
 	var s := HSlider.new(); s.min_value = SENS_MIN; s.max_value = SENS_MAX; s.step = 0.05
 	s.custom_minimum_size.x = 210; s.value = Hero.sens; s.name = "mouse_sens"; hb.add_child(s)
 	var n := Label.new(); n.text = "%.2f" % Hero.sens; n.custom_minimum_size.x = 70
-	n.add_theme_font_size_override("font_size", 18); hb.add_child(n)
+	n.add_theme_font_size_override("font_size", 20); hb.add_child(n)
 	s.value_changed.connect(func(val): _set_sens(val); n.text = "%.2f" % Hero.sens)
-	var hint := Label.new(); hint.text = "Deadlock scale (default 1.25)"; hint.add_theme_font_size_override("font_size", 14)
+	var hint := Label.new(); hint.text = "Mouse scale (default 1.25)"; hint.add_theme_font_size_override("font_size", 20)
 	hint.modulate = Color(0.7, 0.75, 0.85); parent.add_child(hint)
 	return s
 
@@ -1066,6 +1205,10 @@ func _demo_step(delta: float) -> void:
 	if qa_view == "objectives":
 		_qa_objectives()
 		return
+	if qa_view == "map" or qa_view == "base":
+		_qa_cam_view()
+		player.want_fire = false; player.want_move = Vector3.ZERO
+		return
 	if demo_idle:   # round 7 MAIN 1a item 4: never leaves spawn, no input at all
 		player.want_fire = false; player.want_move = Vector3.ZERO
 		return
@@ -1126,7 +1269,8 @@ func _demo_step(delta: float) -> void:
 		push_z = maxf(minf(push_z, 18.0 - (demo_t - 13.0) * 4.2), -3.0)
 	# push behind the own wave (grunts tank the Bulwark, and the Bulwark only takes hero damage with grunts near)
 	var ks_open = _demo_keystone_open() if late else null
-	if late:
+	# round 8 MAIN 3 item 1: the demo hero walks with its wave from 0:30 (the fight at reference size: units 12-15 m away)
+	if late or demo_t > 30.0:
 		push_z = _demo_follow_z(lx)
 	elif demo_t > 44.0:
 		var nb = towers.get("%d:Bulwark:0" % Data.RED)
@@ -1146,7 +1290,7 @@ func _demo_step(delta: float) -> void:
 	if ks_open:
 		var kp: Vector3 = ks_open.global_position
 		var kdir := Vector3(lx - kp.x, 0, 16.0).normalized()
-		var stand := kp + kdir * 16.0
+		var stand := kp + kdir * (7.0 if ks_open.phase == 2 else 16.0)   # round 8: phase 2 counts only from inside the ring
 		var wf := 99.0
 		for c in get_tree().get_nodes_in_group("creep"):
 			if is_instance_valid(c) and c.alive and c.team == Data.BLUE and c.global_position.z < -20.0 and absf(c.global_position.x - lx * 0.5) < 14.0:
@@ -1162,6 +1306,11 @@ func _demo_step(delta: float) -> void:
 			var dirk := (kp + Vector3(0, 4.0, 0)) - p.cam.global_position
 			p.set_look(lerp_angle(p.yaw, atan2(-dirk.x, -dirk.z), 0.25), lerpf(p.pitch, clampf(atan2(dirk.y, maxf(0.1, Vector2(dirk.x, dirk.z).length())), -0.35, 0.35), 0.25))
 			p.want_fire = true
+	# round 8 MAIN 3 item 1: shooting a grunt or hero, hold 12-15 m from it (was up to 30 m)
+	if demo_t > 30.0 and not ks_open and tgt and is_instance_valid(tgt) and not tgt.is_in_group("tower") and p.want_fire:
+		var off: Vector3 = p.global_position - tgt.global_position; off.y = 0
+		if off.length() > DEMO_HOLD_MAX:
+			dest = tgt.global_position + off.normalized() * DEMO_HOLD
 	if tgt and tgt.is_in_group("hero") and p.global_position.distance_to(tgt.global_position) < 8.0:
 		dest = p.global_position + (p.global_position - tgt.global_position).normalized() * 5.0
 	# retreat toward the own base when low, come back once healed
@@ -1371,6 +1520,29 @@ func _qa_objectives() -> void:
 	var dir := aim - p.cam.global_position
 	p.set_look(atan2(-dir.x, -dir.z), clampf(atan2(dir.y, maxf(0.1, Vector2(dir.x, dir.z).length())), -0.35, 0.35))
 
+# round 8 MAIN 1 item 7: fixed views of the new map. --qa=map = orthographic top-down view of the whole map (lanes
+# run left-right in the frame), --qa=base = 20 m in front of the red base looking at its Gatewardens, Wardstones and
+# Keystone. HUD hidden in both.
+var _qa_cam: Camera3D
+func _qa_cam_view() -> void:
+	if hud: hud.visible = false
+	if _qa_cam and is_instance_valid(_qa_cam): return
+	_qa_cam = Camera3D.new()
+	_qa_cam.name = "QACam"
+	add_child(_qa_cam)
+	if qa_view == "map":
+		_qa_cam.projection = Camera3D.PROJECTION_ORTHOGONAL
+		_qa_cam.keep_aspect = Camera3D.KEEP_WIDTH
+		_qa_cam.size = Data.MAP_HALF_Z * 2.0 + 12.0
+		_qa_cam.far = 400.0
+		_qa_cam.global_position = Vector3(0, 150, 0)
+		_qa_cam.look_at(Vector3(0, 0, 0), Vector3(1, 0, 0))   # screen up = +x: z runs left-right
+	else:
+		_qa_cam.fov = 70.0
+		_qa_cam.global_position = Vector3(0, 11.0, Data.RED_BASE_Z + 24.0)
+		_qa_cam.look_at(Vector3(0, 3.0, Data.RED_BASE_Z - 2.0), Vector3.UP)
+	_qa_cam.current = true
+
 # round 7 MAIN 1b item 4: --demo-passive = QA 6's newcomer harness. The hero holds 6 m on its own side of the left
 # lane's middle (z +6), aims at the nearest enemy (orbs first, as the demo) and fires when it is within gun range,
 # casts its two damage abilities at a grunt / hero within 22 m at most every 4 s, buys its bot build order from 1:00
@@ -1437,20 +1609,22 @@ func _demo_keystone_open():
 		if is_instance_valid(tw) and tw.alive: return null
 	return ks
 
+const DEMO_HOLD := 13.5
+const DEMO_HOLD_MAX := 15.0
 func _demo_follow_z(lx: float) -> float:
 	var front := 99.0
 	for c in get_tree().get_nodes_in_group("creep"):
-		if is_instance_valid(c) and c.alive and c.team == Data.BLUE and absf(c.global_position.x - lx) < 7.0:
+		if is_instance_valid(c) and c.alive and c.team == Data.BLUE and absf(c.global_position.x - lx) < 7.0 + (16.0 if c.global_position.z < -Data.GATE_Z + 3.0 else 0.0):
 			front = minf(front, c.global_position.z)
+	# round 8: the lane's next enemy objective (Bulwark -> Colossus -> Gatewardens -> Wardstones); hold outside its reach
 	var hold := 20.0
-	for k in ["Bulwark", "Colossus"]:
-		var tw = towers.get("%d:%s:0" % [Data.RED, k])
-		if is_instance_valid(tw) and tw.alive:
-			hold = tw.global_position.z + tw.atk_range + 2.0
-			break
-		hold = -28.0   # both lane objectives down: wait near the enemy base (Keystone reach 22 m from z -52)
+	var fo = front_objective(Data.RED, 0)
+	if fo and is_instance_valid(fo) and fo.kind != "Keystone":
+		hold = fo.global_position.z + maxf(fo.atk_range, 6.0) + 2.0
+	else:
+		hold = Data.RED_BASE_Z + 22.0   # the Keystone's beam reaches 22 m
 	if front < 98.0:
-		return minf(front + 11.0, 36.0)
+		return minf(front + 7.0, 36.0)   # round 8 MAIN 3 item 1: 7 m behind the front grunt (was 11)
 	return hold
 
 func _nearest_enemy(towers_too := true):
@@ -1472,7 +1646,17 @@ func _nearest_orb():
 	return best
 
 # ---------------- self-test (headless, prints PASS/FAIL) ----------------
-const BANNED_WORDS := "(?i)\\b(patron|walkers?|guardians?|souls?|vitality|spirit|troopers?|urn|shrines?)\\b"
+# round 8 MAIN 4 item 2: + the reference title and its other map words
+const BANNED_WORDS := "(?i)\\b(patron|walkers?|guardians?|souls?|vitality|spirit|troopers?|urn|shrines?|deadlock|base guardians?|mid ?boss|rejuvenator|rift|ziplines?|haunts?|boons?)\\b"
+
+# every file name under res:// (the build's own files) for the banned-words scan
+func _res_file_names(dir := "res://", out: Array = []) -> Array:
+	var d := DirAccess.open(dir)
+	if d == null: return out
+	for f in d.get_files(): out.append(f)
+	for sub in d.get_directories():
+		if not sub.begins_with("."): _res_file_names(dir.path_join(sub), out)
+	return out
 
 func _banned_words_on_screen() -> Array:
 	var re := RegEx.new()
@@ -1489,6 +1673,7 @@ func _banned_words_on_screen() -> Array:
 	texts.append(var_to_str(Data.HEROES))
 	texts.append(var_to_str(Data.ITEMS))
 	texts.append(var_to_str(Data.CATS))
+	texts.append_array(_res_file_names())
 	var hits: Array = []
 	for t in texts:
 		var m := re.search(str(t))
@@ -1572,6 +1757,8 @@ func _selftest_ui(R: Array) -> void:
 	await _sim_key(KEY_B)
 	await _sim_key(KEY_ESCAPE)
 	var paused_ok := state == S.PAUSE and get_tree().paused
+	var pfont := pause_min_font()
+	_check("pause menu text >= %d px on the canvas (smallest %d px)" % [PAUSE_FONT, pfont], pfont >= PAUSE_FONT and pfont < 999, R)
 	await _sim_key(KEY_ESCAPE)
 	_check("real input: Esc pauses, Esc resumes", paused_ok and state == S.PLAY and not get_tree().paused and mouse_wanted == cap, R)
 	await _sim_key(KEY_ESCAPE)
@@ -1882,12 +2069,12 @@ func _selftest_siege(R: Array, pr: Tower) -> void:
 	var mt0 := match_time
 	var ua: float = float(ks_unlocked_at.get(Data.RED, -1.0))
 	var m0 := lane_mult(Data.BLUE, 0)
-	match_time = ua + 30.0
+	match_time = ua + 30.5   # float: (ua + 30) - ua can floor to 0 steps
 	var m1 := lane_mult(Data.BLUE, 0)
 	match_time = ua + 300.0
 	var m2 := lane_mult(Data.BLUE, 0)
 	var m3 := lane_mult(Data.BLUE, 1)
-	_check("siege waves +10 %% per 30 s, cap x2.5 (unlocked at %.1f: x%.2f, +30 s x%.2f, +5:00 x%.2f, unbroken lane x%.2f)" % [ua, m0, m1, m2, m3], ua >= 0.0 and is_equal_approx(m0, SNOWBALL) and is_equal_approx(m1, SNOWBALL * (1.0 + SIEGE_STEP)) and is_equal_approx(m2, SIEGE_CAP) and is_equal_approx(m3, 1.0), R)
+	_check("siege waves +5 %% per 30 s, cap x1.75 (unlocked at %.1f: x%.2f, +30 s x%.2f, +5:00 x%.2f, unbroken lane x%.2f)" % [ua, m0, m1, m2, m3], ua >= 0.0 and is_equal_approx(m0, SNOWBALL) and is_equal_approx(m1, SNOWBALL * (1.0 + SIEGE_STEP)) and is_equal_approx(m2, SIEGE_CAP) and is_equal_approx(m3, 1.0), R)
 	var tg := Creep.new(); tg.setup(Data.BLUE, false, Vector3(0, 0, -1), 0.0); add_child(tg)
 	match_time = ua + 10.0
 	var b_early := pr.beam_damage_to(tg)
@@ -1927,6 +2114,69 @@ func _selftest_siege(R: Array, pr: Tower) -> void:
 	match_time = mt0
 	await _selftest_rejoin(R)
 
+# round 8 MAIN 2 item 5: Keystone phases. The shell breaks at 40 % hp (phase 2, 4 s invulnerable, defenders' dead
+# heroes respawn once); in phase 2 damage from outside the 10 m ring is 0, one defender in the ring halves it, two block it.
+func _selftest_phase2(R: Array, pr: Tower) -> void:
+	var mt0 := match_time
+	var frozen: Array = []
+	for h in all_heroes():
+		frozen.append([h, h.process_mode, h.global_position])
+		h.process_mode = Node.PROCESS_MODE_DISABLED
+		h.global_position = Vector3(40, 0, 0)            # everyone far from the Keystone
+	var dead_bot = null
+	for b in bots:
+		if b.team == Data.RED: dead_bot = b; break
+	dead_bot.alive = false; dead_bot._respawn_t = 30.0
+	var src_in := pr.global_position + Vector3(4, 0, 4)
+	var src_out := pr.global_position + Vector3(0, 0, 14)
+	pr.hp = pr.max_hp * 0.45
+	pr.grunt_damage(pr.max_hp * 0.10 / pr.grunt_mult(), Data.BLUE, pr.global_position, src_out)
+	var flipped: bool = pr.phase == 2 and is_equal_approx(pr.hp, pr.max_hp * Tower.PHASE2_AT)
+	var respawned: bool = dead_bot.alive
+	var hpb := pr.hp
+	pr.grunt_damage(200.0, Data.BLUE, pr.global_position, src_in)
+	var invuln: bool = pr.hp == hpb
+	match_time = pr.phase2_at + Tower.CRACK_INVULN + 0.5
+	pr.grunt_damage(200.0, Data.BLUE, pr.global_position, src_out)
+	var out0: float = hpb - pr.hp
+	pr.grunt_damage(200.0, Data.BLUE, pr.global_position, src_in)
+	var in_full: float = hpb - pr.hp
+	hpb = pr.hp
+	var reds: Array = bots.filter(func(b): return b.team == Data.RED)
+	reds[0].global_position = pr.global_position + Vector3(-3, 0, 2)
+	pr.grunt_damage(200.0, Data.BLUE, pr.global_position, src_in)
+	var one_def: float = hpb - pr.hp
+	hpb = pr.hp
+	reds[1].global_position = pr.global_position + Vector3(3, 0, 2)
+	reds[1].alive = true
+	pr.grunt_damage(200.0, Data.BLUE, pr.global_position, src_in)
+	var two_def: float = hpb - pr.hp
+	# hero hit: counts only with an attacking hero inside the ring
+	reds[0].global_position = Vector3(40, 0, 0); reds[1].global_position = Vector3(40, 0, 0)
+	hpb = pr.hp
+	pr._gate_open_until = match_time + 100.0
+	pr.take_damage(100.0, Data.BLUE, false, pr.global_position + Vector3(0, 4, 0))
+	var hero_out: float = hpb - pr.hp
+	player.global_position = pr.global_position + Vector3(0, 0, 6)
+	pr.take_damage(100.0, Data.BLUE, false, pr.global_position + Vector3(0, 4, 0))
+	var hero_in: float = hpb - pr.hp
+	# a second break does not respawn again
+	dead_bot.alive = false; dead_bot._respawn_t = 30.0
+	on_keystone_phase2(pr)
+	var once: bool = not dead_bot.alive
+	dead_bot.alive = true
+	var full: float = 200.0 * pr.grunt_mult()
+	_check("Keystone phase 2 at 40 %% hp (%s), defenders' dead heroes respawn at the break (%s), 4 s invulnerable (%s)" % [flipped, respawned, invuln], flipped and respawned and invuln, R)
+	_check("phase 2 ring: grunt outside 10 m -> %.0f, inside -> %.0f, 1 defender -> %.0f (x0.5), 2 defenders -> %.0f (blocked)" % [out0, in_full, one_def, two_def], is_equal_approx(out0, 0.0) and is_equal_approx(in_full, full) and is_equal_approx(one_def, full * 0.5) and is_equal_approx(two_def, 0.0), R)
+	_check("phase 2: a hero hit counts only with an attacking hero in the ring (out %.0f, in %.0f); the break respawn fires once (%s)" % [hero_out, hero_in, once], is_equal_approx(hero_out, 0.0) and hero_in > 0.0 and once, R)
+	pr._gate_open_until = -1.0
+	match_time = mt0
+	pr._invuln_until = -1.0
+	for f in frozen:
+		f[0].global_position = f[2]
+		f[0].process_mode = f[1]
+	await get_tree().physics_frame
+
 # round 7 MAIN 2 item 1: a bot back from a retreat / respawn fights again only with support and >= 85 % hp
 func _selftest_rejoin(R: Array) -> void:
 	var b = null
@@ -1963,7 +2213,7 @@ func _selftest_rejoin(R: Array) -> void:
 	var dpc2 := rad_to_deg(Hero.mouse_turn(e).x) / 100.0
 	sl.value = Hero.DEFAULT_SENS
 	box.queue_free()
-	_check("mouse turn on Deadlock's scale: %.4f deg per count at the default 1.25 (0.044 x 1.25), slider 2.50 -> %.4f" % [dpc, dpc2], absf(dpc - 0.055) < 0.0001 and absf(dpc2 - 0.11) < 0.0001 and is_equal_approx(Hero.sens, Hero.DEFAULT_SENS), R)
+	_check("mouse turn on the reference scale: %.4f deg per count at the default 1.25 (0.044 x 1.25), slider 2.50 -> %.4f" % [dpc, dpc2], absf(dpc - 0.055) < 0.0001 and absf(dpc2 - 0.11) < 0.0001 and is_equal_approx(Hero.sens, Hero.DEFAULT_SENS), R)
 
 func _run_selftest() -> void:
 	_start_match()
@@ -2010,7 +2260,7 @@ func _run_selftest() -> void:
 	p.bot_mode = false
 	# jungle
 	var neutrals := get_tree().get_nodes_in_group("creep").filter(func(c): return c.neutral)
-	_check("jungle camps spawned (%d creatures)" % neutrals.size(), neutrals.size() == 4, R)
+	_check("jungle camps spawned (%d creatures, 2 per den x %d dens)" % [neutrals.size(), Data.JUNGLE_CAMPS.size()], neutrals.size() == 2 * Data.JUNGLE_CAMPS.size(), R)
 	var shards0 := p.shards
 	if neutrals.size() > 0:
 		neutrals[0].take_damage(9999, Data.BLUE, false, neutrals[0].global_position)
@@ -2024,6 +2274,20 @@ func _run_selftest() -> void:
 	var bad := _banned_words_on_screen()
 	hud.close_shop()
 	_check("no Valve-specific word in HUD/shop/menu/toasts/data%s" % ("" if bad.is_empty() else ": " + ", ".join(bad.slice(0, 4))), bad.is_empty(), R)
+	var bre := RegEx.new(); bre.compile(BANNED_WORDS)
+	var missed: Array = []
+	for wd in ["Deadlock", "the base guardian", "Midboss", "mid boss", "Rejuvenator", "rift", "Ziplines", "haunt", "boons"]:
+		if bre.search(wd) == null: missed.append(wd)
+	_check("banned list covers the reference title and its map words, scan includes %d res:// file names%s" % [_res_file_names().size(), "" if missed.is_empty() else " (missed " + ", ".join(missed) + ")"], missed.is_empty() and _res_file_names().size() > 20, R)
+	var sh0: int = p.shards
+	var far_orb = preload("res://scripts/shard_orb.gd").new(); add_child(far_orb)
+	far_orb.global_position = p.global_position + Vector3(40, 1, 0)
+	far_orb._grant(far_orb.amount_passive, false)
+	var sh1: int = p.shards
+	var near_orb = preload("res://scripts/shard_orb.gd").new(); add_child(near_orb)
+	near_orb.global_position = p.global_position + Vector3(6, 1, 0)
+	near_orb._grant(near_orb.amount_passive, false)
+	_check("an expiring orb pays only within 30 m (40 m: +%d, 6 m: +%d)" % [sh1 - sh0, p.shards - sh1], sh1 == sh0 and p.shards - sh1 == Data.SHARD_PASSIVE, R)
 	# camera framing from the reference frames (round 2 ruler, tools/feel_ruler.gd)
 	p.model.measure = true
 	p.set_look(p.yaw, 0.0)
@@ -2070,11 +2334,14 @@ func _run_selftest() -> void:
 		for ch in tw.get_children():
 			if ch is CollisionShape3D: cs = ch
 		var bx: Vector3 = (cs.shape as BoxShape3D).size if cs else Vector3.ZERO
-		if tw.kind == "Bulwark": nums_ok = nums_ok and tw.max_hp == 1500.0 and tw.atk_range == 18.0 and tw.atk_dmg == 48.0 and bx.is_equal_approx(Vector3(2.6, 5, 2.6))
-		else: nums_ok = nums_ok and tw.max_hp == 5000.0 and tw.atk_range == 20.0 and tw.atk_dmg == 70.0 and bx.is_equal_approx(Vector3(2.6, 7, 2.6))
+		# round 8: Bulwark / Colossus hit boxes follow the x1.35 model (MAIN 3), Colossus 6000 hp (MAIN 2 item 3)
+		if tw.kind == "Bulwark": nums_ok = nums_ok and tw.max_hp == 1500.0 and tw.atk_range == 18.0 and tw.atk_dmg == 48.0 and bx.is_equal_approx(Vector3(2.6, 5 * Tower.VIS_Y, 2.6))
+		elif tw.kind == "Colossus": nums_ok = nums_ok and tw.max_hp == 6000.0 and tw.atk_range == 20.0 and tw.atk_dmg == 70.0 and bx.is_equal_approx(Vector3(2.6, 7 * Tower.VIS_Y, 2.6))
+		elif tw.kind == "Gatewarden": nums_ok = nums_ok and tw.max_hp == 1400.0 and tw.atk_range == 14.0 and tw.atk_dmg == 40.0
+		elif tw.kind == "Wardstone": nums_ok = nums_ok and tw.max_hp == 2600.0 and tw.atk_dmg == 0.0
 	var ksn: Tower = keystones[Data.BLUE]
 	nums_ok = nums_ok and ksn.max_hp == 6000.0 and ksn.atk_range == 22.0 and ksn.atk_dmg == 95.0
-	_check("objective hp / range / damage / hit box equal to v1.3 (Colossus 5000 hp since v1.6)", nums_ok, R)
+	_check("objective hp / range / damage / hit box (round 8: Colossus 6000, hit boxes x1.35, Gatewarden 1400/14 m/40, Wardstone 2600 no attack)", nums_ok, R)
 	var bt: Tower = keystones[Data.RED]
 	bt._fire_beam(bt.global_position + Vector3(0, 1, 15))
 	var beam_on: bool = bt._beam.visible
@@ -2121,9 +2388,41 @@ func _run_selftest() -> void:
 	_check("shop opens while dead (B key)", dsr[4], R)
 	_check("world saturation back to normal after respawn (%.2f, normal %.2f)" % [dsr[7], death_screen.base_sat], dsr[5] and is_equal_approx(dsr[7], death_screen.base_sat), R)
 	await _selftest_spawn(R)
-	# keystone
+	# round 8 MAIN 1: the map and the objective chain
+	var cnt := {}
+	for key in towers.keys():
+		var tw0: Tower = towers[key]
+		var ck := "%d:%s" % [tw0.team, tw0.kind]
+		cnt[ck] = int(cnt.get(ck, 0)) + 1
+	var chain_ok := true
+	for t in [Data.BLUE, Data.RED]:
+		chain_ok = chain_ok and cnt.get("%d:Bulwark" % t, 0) == 3 and cnt.get("%d:Colossus" % t, 0) == 3 and cnt.get("%d:Gatewarden" % t, 0) == 6 and cnt.get("%d:Wardstone" % t, 0) == 2 and is_instance_valid(keystones[t])
+	_check("3 lanes (%s); per team 3 Bulwarks, 3 Colossi, 6 Gatewardens, 2 Wardstones, 1 Keystone (%s)" % [", ".join(Data.LANE_NAMES), str(cnt)], Data.LANES.size() == 3 and chain_ok, R)
+	var lanes_ok := true
+	for b in bots:
+		if b.team == Data.BLUE and b.lane == 0: lanes_ok = false
+	var per_lane := {}
+	for b in bots: per_lane["%d:%d" % [b.team, b.lane]] = true
+	_check("3 v 3: player in Harbor, allied bots in Midway + Orchard, one enemy bot per lane (%s)" % str(per_lane.keys()), lanes_ok and per_lane.size() == 5 and all_heroes().size() == 6, R)
+	var sp_ok := true
+	for t in [Data.BLUE, Data.RED]:
+		for l in 3:
+			var sp3 := spawn_point(t, l)
+			sp_ok = sp_ok and in_spawn_zone(t, sp3) and Vector2(sp3.x, sp3.z - keystones[t].global_position.z).length() > Tower.RING_R + 1.0
+	_check("three spawn points per team 6 m apart (%s), each in the spawn ward and outside the Keystone ring" % str([spawn_point(Data.BLUE, 0), spawn_point(Data.BLUE, 2)]), sp_ok and is_equal_approx(spawn_point(Data.BLUE, 1).x - spawn_point(Data.BLUE, 0).x, 6.0), R)
 	var pr: Tower = keystones[Data.RED]
-	_check("enemy Keystone locked while both Colossi stand", keystone_locked(Data.RED), R)
+	var g00: Tower = towers["%d:Gatewarden:0:0" % Data.RED]
+	var g01: Tower = towers["%d:Gatewarden:0:1" % Data.RED]
+	var ws0: Tower = towers["%d:Wardstone:0" % Data.RED]
+	var ws1: Tower = towers["%d:Wardstone:1" % Data.RED]
+	var ghp := g00.hp
+	g00.take_damage(300, Data.BLUE, false, g00.global_position)
+	g00.grunt_damage(300, Data.BLUE, g00.global_position)
+	_check("Gatewardens of a lane are locked while its Colossus stands (no damage from heroes or grunts: %.0f -> %.0f)" % [ghp, g00.hp], g00.locked() and g00.hp == ghp, R)
+	var wphp := ws0.hp
+	ws0.grunt_damage(300, Data.BLUE, ws0.global_position)
+	_check("Wardstones locked while every lane's Gatewardens stand (%.0f -> %.0f)" % [wphp, ws0.hp], ws0.locked() and wardstone_locked(Data.RED) and ws0.hp == wphp, R)
+	_check("enemy Keystone locked while both Wardstones stand", keystone_locked(Data.RED) and pr.locked(), R)
 	var php := pr.hp
 	pr.take_damage(500, Data.BLUE, false, pr.global_position)
 	_check("locked Keystone takes no damage", pr.hp == php, R)
@@ -2131,22 +2430,54 @@ func _run_selftest() -> void:
 	w.hp = 1.0
 	w.take_damage(10, Data.BLUE, false, w.global_position)
 	await get_tree().physics_frame
-	_check("Colossus down unlocks the Keystone", not keystone_locked(Data.RED), R)
 	var wave_after := [_wave_hp(Data.BLUE, 0), _wave_hp(Data.BLUE, 1)]
-	await _selftest_siege(R, pr)
+	_check("Colossus down unlocks its lane's Gatewardens only (Harbor %s, Midway %s); Wardstones + Keystone stay locked" % [not g00.locked(), towers["%d:Gatewarden:1:0" % Data.RED].locked()], not g00.locked() and not g01.locked() and towers["%d:Gatewarden:1:0" % Data.RED].locked() and wardstone_locked(Data.RED) and keystone_locked(Data.RED), R)
 	_check("waves buffed +30 %% only after their lane's Colossus fell (lane 0 %.0f -> %.0f, lane 1 %.0f -> %.0f)" % [wave_before[0], wave_after[0], wave_before[1], wave_after[1]], is_equal_approx(wave_after[0], wave_before[0] * SNOWBALL) and is_equal_approx(wave_after[1], wave_before[1]), R)
+	g00.hp = 1.0; g00.grunt_damage(50, Data.BLUE, g00.global_position)
+	await get_tree().physics_frame
+	var one_down_locked := wardstone_locked(Data.RED)
+	g01.hp = 1.0; g01.grunt_damage(50, Data.BLUE, g01.global_position)
+	await get_tree().physics_frame
+	_check("Wardstones open once both Gatewardens of one lane are down (after one: locked %s; after both: locked %s)" % [one_down_locked, wardstone_locked(Data.RED)], one_down_locked and not wardstone_locked(Data.RED) and not ws0.locked() and keystone_locked(Data.RED), R)
+	var bw0: Tower = towers["%d:Bulwark:0" % Data.RED]
+	if bw0.alive: bw0.hp = 1.0; bw0.grunt_damage(50, Data.BLUE, bw0.global_position)
+	await get_tree().physics_frame
+	var fo = front_objective(Data.RED, 0)
+	var fo_kind: String = fo.kind if fo else "none"
+	_check("a bot retargets when its lane is open: Harbor's next enemy objective is a Wardstone (%s), Midway still on its lane towers (%s)" % [fo_kind, front_objective(Data.RED, 1).kind], fo_kind == "Wardstone" and front_objective(Data.RED, 1).kind in ["Bulwark", "Colossus"], R)
+	var ub = bots[0]
+	var u0: int = ub.unsticks
+	ub._un_pos = ub.global_position; ub._un_t = 3.99
+	ub._unstick_check(0.02, false, false, ub.global_position + Vector3(0, 0, 20), 6.0)
+	var rp: Vector3 = ub._retreat_point()
+	_check("bots: a blocked bot (moved 0 m in 4 s, 20 m to go) side-steps (unsticks %d -> %d, step %.1f s); retreat goes to an own objective first (%s)" % [u0, ub.unsticks, ub._move_t, str(Vector2(rp.x, rp.z))], ub.unsticks == u0 + 1 and ub._move_t > 0.0, R)
+	var mb0 := _wave_hp(Data.BLUE, 1)
+	var ob0 := _wave_hp(Data.BLUE, 2)
+	ws0.hp = 1.0; ws0.grunt_damage(50, Data.BLUE, ws0.global_position)
+	await get_tree().physics_frame
+	var mb1 := _wave_hp(Data.BLUE, 1)
+	var ob1 := _wave_hp(Data.BLUE, 2)
+	_check("first Wardstone down: Covenant grunts +25 %% in Midway (%.0f -> %.0f) and Harbor, not Orchard (%.0f -> %.0f); Keystone still locked" % [mb0, mb1, ob0, ob1], is_equal_approx(mb1, mb0 * (1.0 + WARD_BUFF)) and is_equal_approx(ob1, ob0) and float(ward_buff[Data.BLUE][0]) > 1.0 and keystone_locked(Data.RED), R)
+	ws1.hp = 1.0; ws1.grunt_damage(50, Data.BLUE, ws1.global_position)
+	await get_tree().physics_frame
+	_check("second Wardstone down unlocks the Keystone and buffs Orchard (%s)" % str(ward_buff[Data.BLUE]), not keystone_locked(Data.RED) and float(ward_buff[Data.BLUE][2]) > 1.0 and float(ks_unlocked_at[Data.RED]) >= 0.0, R)
+	await _selftest_siege(R, pr)
 	_check("a destroyed objective leaves a rubble pile", get_tree().get_nodes_in_group("rubble").size() >= 1, R)
-	_check("street dressing: >= 12 signs, lamps, <= 16 lamp lights, >= 300 windows, 12 cover props (%s)" % str({"signs": world.stats.get("signs", 0), "lamps": world.stats.get("lamps", 0), "lights": world.lights, "windows": world.stats.get("windows", 0), "props": world.stats.get("props", 0), "mm": world.stats.get("multimeshes", 0)}), world.stats.get("signs", 0) >= 12 and world.stats.get("lamps", 0) >= 16 and world.lights <= 16 and world.stats.get("windows", 0) >= 300 and world.stats.get("props", 0) == 12, R)
+	_check("street dressing: >= 12 signs, lamps, <= 16 lamp lights, >= 300 windows, 18 cover props (%s)" % str({"signs": world.stats.get("signs", 0), "lamps": world.stats.get("lamps", 0), "lights": world.lights, "windows": world.stats.get("windows", 0), "props": world.stats.get("props", 0), "mm": world.stats.get("multimeshes", 0)}), world.stats.get("signs", 0) >= 12 and world.stats.get("lamps", 0) >= 16 and world.lights <= 16 and world.stats.get("windows", 0) >= 300 and world.stats.get("props", 0) == 6 * Data.LANES.size(), R)
 	_check("blade signs: >= 24 light boxes on brackets, two faces each (%d)" % world.stats.get("blade_signs", 0), world.stats.get("blade_signs", 0) >= 24 and get_tree().get_nodes_in_group("blade_sign").size() == 2 * world.stats.get("blade_signs", 0), R)
 	var php2 := pr.hp
 	pr.take_damage(500, Data.BLUE, false, pr.global_position + Vector3(0, 4, 0))
 	_check("unlocked Keystone ignores a lone hero (no attacking grunt within 22 m): %.0f -> %.0f" % [php2, pr.hp], pr.hp == php2 and pr._protected_from_hero(), R)
-	pr.grunt_damage(pr.max_hp + 10, Data.BLUE, pr.global_position)
+	await _selftest_phase2(R, pr)
+	var ks_def := pr.heroes_in_ring(Data.RED)
+	for h in all_heroes():
+		if h.team == Data.RED and pr.in_ring(h.global_position): h.global_position = Vector3(40, 0, 0)   # an empty ring for the final grunt hit
+	pr.grunt_damage(pr.max_hp + 10, Data.BLUE, pr.global_position, pr.global_position + Vector3(3, 0, 3))
 	await get_tree().physics_frame
-	_check("destroying the Keystone wins the match", state == S.OVER, R)
+	_check("destroying the Keystone wins the match (defenders in the ring before the last hit: %d)" % ks_def, state == S.OVER, R)
 	await get_tree().process_frame
 	_check("result layer lists every hero with K / D / shards / objectives (%d rows, >= 3)" % result_rows, result_rows >= 3 and result_rows == all_heroes().size() and is_instance_valid(_result_layer) and _result_layer.find_child("HeroRows", true, false) != null, R)
-	_check("4 heroes in match (player + 3 bots)", all_heroes().size() == 4, R)
+	_check("6 heroes in match (player + 5 bots)", all_heroes().size() == 6, R)
 	await _selftest_result(R)
 	var passed := R.filter(func(x): return x).size()
 	print("[selftest] RESULT %d/%d passed" % [passed, R.size()])
