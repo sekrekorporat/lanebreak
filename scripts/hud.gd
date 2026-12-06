@@ -905,10 +905,22 @@ func _place_board(n: int) -> void:
 func board_open() -> bool:
 	return h.has("board") and h.board.visible
 
+## round 9 SIDE A 2 item 2 (QA 8 bug 2): the Tab board only exists in PLAY with the player alive
+func board_allowed() -> bool:
+	if main == null or int(main.get("state")) != 1:   # Main.S.PLAY (not MENU / PAUSE / SHOP / OVER)
+		return false
+	var pl = main.get("player")
+	return pl == null or not is_instance_valid(pl) or pl.alive
+
+func _process(_delta: float) -> void:
+	if not _board_forced and h.has("board") and h.board.visible and not board_allowed():
+		h.board.visible = false   # pause, shop, death or result opened while Tab was held
+
 func _input(event: InputEvent) -> void:
 	if not (event is InputEventKey) or not InputMap.has_action("scoreboard"): return
 	if event.is_action("scoreboard") and not event.is_echo():
 		if _board_forced and not event.is_pressed(): return
+		if event.is_pressed() and not board_allowed(): return
 		show_board(event.is_pressed(), false)
 
 # ---------------- shop ----------------

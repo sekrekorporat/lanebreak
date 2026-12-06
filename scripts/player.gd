@@ -143,6 +143,7 @@ var _pending_cmd: HeroCommand = null
 var _prev_buttons := 0
 var cmd_tick := 0
 var damage_dealt := 0.0          # gun + ability damage this hero dealt (replay test, scoreboard later)
+var lane := 0                     # round 9 SIDE A 2 item 5 (QA 8 bug 4): index of the nearest lane centre, set each fixed tick
 
 signal died
 signal shards_changed(v)
@@ -283,7 +284,14 @@ static func mouse_turn(e: InputEventMouseMotion) -> Vector2:
 func in_combat() -> bool:
 	return _combat_t < OOC_SPRINT_DELAY
 
+static func lane_of_x(x: float) -> int:
+	var best := 0
+	for l in Data.LANES.size():
+		if absf(x - float(Data.LANES[l])) < absf(x - float(Data.LANES[best])): best = l
+	return best
+
 func _physics_process(delta: float) -> void:
+	lane = lane_of_x(global_position.x)
 	if not alive:
 		return
 	# --- this tick's command (look first: the mouse used to turn the camera before the tick) ---
