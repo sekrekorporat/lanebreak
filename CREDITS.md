@@ -9,6 +9,8 @@ No footage, audio, art or assets from any commercial game are included.
   more intense"): 140 BPM, D minor, two stems of equal length that loop seamlessly, `assets/audio/music_loop.ogg`
   (calm lane bed: bass ostinato, toms, hats) and `assets/audio/music_fight.ogg` (+ taiko ensemble, kit, brass stabs,
   string ostinato, horn motif, risers), crossfaded in game by `scripts/audio.gd`.
+- music v3b (round 7, William msg 38342 "too stringy at the first"): same composition and tool, the calm stem's
+  distorted 16th saw bass replaced by a round 8th-note bass + kick on 1 and 3, taiko +3 dB; own work.
 - Guns, grunt/tower shots, kill, hurt, jump, land, respawn, objective alert and item-active sounds: synthesized at
   runtime in `scripts/audio.gd` (own work, round 3).
 - Ability voices (8, one per ability), objective sounds (`obj_charge`, `obj_fall`, `obj_taken`, `obj_lost`) and the 30 s

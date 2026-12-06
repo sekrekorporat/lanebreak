@@ -30,6 +30,8 @@ The heroes, names, map, items, art direction and code are original. Third-party 
   front and never inside its own base while the enemy Keystone is open.
 - **Readable end.** The result screen text is 22–24 px and the HUD hides behind it; the README starts with "Play in
   60 seconds".
+- **Music v3b.** The calm stem opens with a round 8th-note bass and a kick instead of the distorted saw bass that
+  read as "stringy" (William's note on v3); the fight stem is re-rendered with it so the two stay in sync.
 - Characters and sound (side builder): see the release notes.
 
 ## New in v1.6
