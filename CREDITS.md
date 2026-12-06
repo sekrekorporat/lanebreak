@@ -50,8 +50,12 @@ No footage, audio, art or assets from any commercial game are included.
   - Impact Sounds — hit.ogg, crit.ogg, slide.ogg; step_0–4.ogg (= footstep_concrete_000–004, round 3)
   - Sci-fi Sounds — dash.ogg, shield.ogg, tower.ogg, ult.ogg, zap.ogg (dash.ogg trimmed to 0.36 s with a fade by us, round 2; the unused shoot_heavy.ogg was removed in round 7: both guns use our own synth)
   - Interface Sounds — buy.ogg, upgrade.ogg, ui.ogg; shop_open.ogg (= open_001), shop_close.ogg (= close_001), click.ogg (= click_001) (round 3)
-  - Music Jingles — win.ogg, lose.ogg
 - **Intro sting** (round 7, 1.5 s taiko hit + low brass fifth in D minor at the start of a match): own synthesis in
   code (`scripts/audio.gd` `_v_sting`), own work, no samples.
+- **End stingers** (round 10, 3 s, replace the Kenney win / lose jingles): win = D minor -> D major resolve, lose = a
+  falling low-passed D minor line, both on the music's own horn; rendered offline by `tools/sfx.py` into
+  `assets/audio/end_win.wav` and `end_lose.wav`, own work, no samples.
+- **Own synthesized cues** (rounds 8-9): `ks_crack`, `ward_buzz`, `den_wake`, `den_clear`, `crate_break`, `idol_claim`,
+  `heal_pickup`, synthesized in code (`scripts/audio.gd`), own work, no samples.
 
 CC0 does not require credit; we credit anyway. Thank you Quaternius, Poly Haven and Kenney.
