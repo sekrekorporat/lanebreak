@@ -20,7 +20,9 @@ const SETTINGS := "user://settings.cfg"
 # Music +3 dB against the old numbers (start point of the package; the master limiter keeps peaks under 0 dBFS).
 # Round 7 (SOUND 6 AUDIO 4 item 1): the v1.6 capture read -20.8 LUFS integrated, LRA 5.2 LU, peak -4.3 dBFS, 0 clipped,
 # so SFX moves by (-18 - -20.8) = +2.8 dB -> +8.8, and because LRA < 6 LU the SFX compressor goes to 2:1 at -12 dB.
-const BUS_DEFAULT := {"Master": 0.0, "Music": -10.0, "SFX": 8.8, "UI": 0.0}
+# Round 8 (SOUND 7 AUDIO 5 item 1): the v1.7 capture read -14.9 LUFS, LRA 6.2 LU, true peak -0.6 dBFS, so SFX moves by
+# (-18 - -14.9) = -3.1 dB -> +5.7 and Master by the peak excess over -1 dBTP (0.4 dB); LRA >= 6, so the compressor stays.
+const BUS_DEFAULT := {"Master": -0.4, "Music": -10.0, "SFX": 5.7, "UI": 0.0}
 const SFX_COMP_RATIO := 2.0
 const SFX_COMP_THRESHOLD := -12.0
 const EDGE_FADE := 9.0        # round 7 AUDIO 4 item 3: linear fade over the last 9 m before the 45 m 3D cut
@@ -86,6 +88,9 @@ func _ready() -> void:
 	_streams["obj_fall"] = _make(1.2, Callable(self, "_v_obj_fall"))
 	_streams["obj_taken"] = _make(0.9, Callable(self, "_v_obj_taken"))
 	_streams["obj_lost"] = _make(1.0, Callable(self, "_v_obj_lost"))
+	# round 8 (SOUND 7 AUDIO 5 item 2): late-game cues, own synth
+	_streams["ks_crack"] = _make(0.8, Callable(self, "_v_ks_crack"))
+	_streams["ward_buzz"] = _make(0.3, Callable(self, "_v_ward_buzz"))
 	_streams["dash"] = _streams["ability"]
 	_streams["slide"] = _streams["reload"]
 	_streams["zap"] = _streams["crit"]
@@ -579,6 +584,83 @@ func step() -> void:
 	p.play()
 
 # Hurt thud: at most one per 0.25 s, -14 .. -6 dB scaled with damage / 160.
+# ---------------- round 8 (SOUND 7 AUDIO 5 item 2): late-game cues ----------------
+# keystone_crack(pos, own): a 0.8 s low cracking rumble (crackle bursts of mid-band noise + 45 Hz sine + dark rumble),
+# -8 dB, 2D for our own Keystone, 3D for the enemy's. main.gd calls it from on_keystone_cracking (merge script); the
+# phase-2 break (Tower.phase 1 -> 2, MAIN 2) is caught here by _poll_keystones as well as by MAIN's on_keystone_phase2;
+# a 1.5 s gap keeps it to one crack.
+# spawn_ward_warn(): the hurt voice at pitch 0.7 + a 0.3 s 600 Hz buzz, at most once per 3 s (the toast's gate).
+# Both print a [sndobj] line (rare events, so always, not only under --audiolog) and append to snd_obj_log.
+const KS_CRACK_DB := -8.0
+const WARD_GATE := 3.0
+var snd_obj_log: Array = []
+var _ward_snd_t := -99.0
+var _ks_phase := {}
+const KS_CRACK_GAP := 1.5   # MAIN's on_keystone_phase2 calls keystone_crack and _poll_keystones sees the same break
+var _ks_crack_t := -99.0
+## own: true = our Keystone (2D), false = enemy (3D at pos); null = work it out from the Keystone nearest to pos.
+func keystone_crack(pos: Vector3, own = null) -> bool:
+	if _t - _ks_crack_t < KS_CRACK_GAP: return false
+	_ks_crack_t = _t
+	if own == null: own = _ks_is_own(pos)
+	snd_obj_log.append("crack")
+	print("[sndobj] t=%.2f crack %s" % [_t, "own 2d" if own else "enemy 3d"])
+	if own: play("ks_crack", KS_CRACK_DB)
+	else: play_at("ks_crack", pos, KS_CRACK_DB)
+	return true
+
+func _ks_is_own(pos: Vector3) -> bool:
+	var m = get_tree().current_scene if get_tree() else null
+	if m == null or not ("keystones" in m) or m.get("player") == null: return false
+	var best = null; var bd := 1e9
+	for tw in m.keystones.values():
+		if tw == null or not is_instance_valid(tw): continue
+		var d: float = tw.global_position.distance_to(pos)
+		if d < bd: bd = d; best = tw
+	return best != null and bd < 6.0 and best.team == m.player.team
+
+func spawn_ward_warn() -> bool:
+	if _t - _ward_snd_t < WARD_GATE: return false
+	_ward_snd_t = _t
+	snd_obj_log.append("ward")
+	print("[sndobj] t=%.2f ward" % _t)
+	play("hurt", -8.0, 0.7)
+	play("ward_buzz", -14.0)
+	return true
+
+func _poll_keystones() -> void:
+	var m = get_tree().current_scene if get_tree() else null
+	if m == null or not ("keystones" in m): return
+	for tw in m.keystones.values():
+		if tw == null or not is_instance_valid(tw): continue
+		var ph = tw.get("phase")
+		if ph == null: continue
+		var id: int = tw.get_instance_id()
+		var was: int = int(_ks_phase.get(id, 1))
+		_ks_phase[id] = int(ph)
+		if int(ph) >= 2 and was < 2:
+			var own: bool = m.player != null and is_instance_valid(m.player) and tw.team == m.player.team
+			keystone_crack(tw.global_position, own)
+
+var _kc_lp := 0.0
+var _kc_lp2 := 0.0
+func _v_ks_crack(t: float, dur: float) -> float:
+	if t == 0.0: _kc_lp = 0.0; _kc_lp2 = 0.0
+	var n := _noise()
+	_kc_lp += (n - _kc_lp) * 0.35
+	_kc_lp2 += (n - _kc_lp2) * 0.04
+	var cr := 0.0
+	for tb in [0.0, 0.06, 0.17, 0.30, 0.46, 0.60]:
+		if t >= tb: cr += exp(-(t - tb) * 55.0)
+	var crack := _kc_lp * cr * 1.2
+	var sub := sin(TAU * 45.0 * t) * _env(t, dur, 0.02, 0.8) * 0.9
+	var rumble := _kc_lp2 * 2.5 * _env(t, dur, 0.05, 1.0)
+	return crack + sub + rumble
+
+func _v_ward_buzz(t: float, dur: float) -> float:
+	var sq := signf(sin(TAU * 600.0 * t)) * 0.35 + sin(TAU * 1200.0 * t) * 0.2
+	return sq * _env(t, dur, 0.005, 0.6) * (0.7 + 0.3 * sin(TAU * 30.0 * t))
+
 func _alog(kind: String, name: String) -> void:
 	print("[audio] t=%.2f %s %s" % [_t, kind, name])
 
@@ -598,6 +680,7 @@ func _physics_process(delta: float) -> void:
 	if ambience and ambience.stream and not ambience.playing and music and music.playing:
 		ambience.play()      # the street bed starts with the match music
 	_music_tick(delta)
+	_poll_keystones()
 	var p = _player()
 	if p == null or not is_instance_valid(p) or not p.is_inside_tree(): return
 	_observe_player(p, delta)

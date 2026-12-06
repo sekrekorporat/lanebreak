@@ -229,6 +229,7 @@ const KEYMAP := {
 	"jump": [KEY_SPACE], "dash": [KEY_SHIFT], "slide": [KEY_CTRL, KEY_C],
 	"reload": [KEY_R], "ability_1": [KEY_1], "ability_2": [KEY_2], "ability_3": [KEY_3], "ability_4": [KEY_4],
 	"item_1": [KEY_Z], "item_2": [KEY_X], "item_3": [KEY_V], "shop": [KEY_B], "pause": [KEY_ESCAPE],
+	"scoreboard": [KEY_TAB],   # round 8 SIDE A 1 item 5: hold Tab = match board (hud.gd)
 }
 
 func _ready() -> void:

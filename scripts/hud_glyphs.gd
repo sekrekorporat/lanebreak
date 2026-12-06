@@ -207,3 +207,63 @@ static func ability(ci: CanvasItem, n: String, c: Vector2, s: float, col: Color)
 			_poly(ci, c, u, [Vector2(0.02, 0.0), Vector2(-0.2, 0.36), Vector2(-0.02, 0.36), Vector2(-0.12, 0.68), Vector2(0.2, 0.26), Vector2(0.02, 0.26), Vector2(0.14, 0.0)], col)
 		_:
 			ci.draw_circle(c, 0.3 * u, col)
+
+# ---------------- round 8 (SIDE A 1 items 1, 2, 4): objective marks + hero glyphs ----------------
+# objective(ci, kind, c, s, col, state): minimap / plate mark per objective kind, s = outer size in px.
+#   Bulwark = square, Colossus = big square with an inner square, Gatewarden = small diamond (new),
+#   Wardstone = upward triangle (new), Keystone = five-point star. state "open" = filled on a dark rim,
+#   "locked" = hollow outline in the team colour, "dead" = grey cross.
+const OBJECTIVE_KINDS := ["Bulwark", "Colossus", "Gatewarden", "Wardstone", "Keystone"]
+
+static func has_objective(kind: String) -> bool:
+	return kind in OBJECTIVE_KINDS
+
+static func objective_shape(kind: String) -> Array:
+	match kind:
+		"Bulwark": return [Vector2(-0.5, -0.5), Vector2(0.5, -0.5), Vector2(0.5, 0.5), Vector2(-0.5, 0.5)]
+		"Colossus": return [Vector2(-0.5, -0.5), Vector2(0.5, -0.5), Vector2(0.5, 0.5), Vector2(-0.5, 0.5)]
+		"Gatewarden": return [Vector2(0, -0.55), Vector2(0.42, 0), Vector2(0, 0.55), Vector2(-0.42, 0)]
+		"Wardstone": return [Vector2(0, -0.58), Vector2(0.52, 0.42), Vector2(-0.52, 0.42)]
+		"Keystone":
+			var out := []
+			for i in 10:
+				var r := 0.55 if i % 2 == 0 else 0.24
+				out.append(Vector2.from_angle(-PI / 2 + i * TAU / 10.0) * r)
+			return out
+	return [Vector2(0, -0.5), Vector2(0.5, 0), Vector2(0, 0.5), Vector2(-0.5, 0)]
+
+static func objective(ci: CanvasItem, kind: String, c: Vector2, s: float, col: Color, state := "open") -> void:
+	var shape := objective_shape(kind)
+	if state == "dead":
+		var r := s * 0.36
+		ci.draw_line(c + Vector2(-r, -r), c + Vector2(r, r), Color(0, 0, 0, 0.8), 4.0)
+		ci.draw_line(c + Vector2(r, -r), c + Vector2(-r, r), Color(0, 0, 0, 0.8), 4.0)
+		ci.draw_line(c + Vector2(-r, -r), c + Vector2(r, r), Color(0.6, 0.62, 0.66, 0.95), 2.0)
+		ci.draw_line(c + Vector2(r, -r), c + Vector2(-r, r), Color(0.6, 0.62, 0.66, 0.95), 2.0)
+		return
+	if state == "locked":
+		var pts := _pts(c, s, shape)
+		pts.append(pts[0])
+		ci.draw_polyline(pts, Color(0, 0, 0, 0.8), 4.0, true)
+		ci.draw_polyline(pts, col, 2.0, true)
+		return
+	ci.draw_colored_polygon(_pts(c, s * 1.18, shape), Color(0, 0, 0, 0.8))
+	ci.draw_colored_polygon(_pts(c, s, shape), col)
+	if kind == "Colossus":
+		ci.draw_colored_polygon(_pts(c, s * 0.45, shape), col.darkened(0.55))
+
+# hero(ci, id, c, s, col): the hero's mark on discs (top bar, board) = the pictogram of its 4th ability (each kit has
+# its own), so a new hero gets a glyph with its kit; unknown heroes fall back to the initial.
+static func hero(ci: CanvasItem, id: String, c: Vector2, s: float, col: Color) -> void:
+	var k: Dictionary = Data.hero(id)
+	var abs_: Array = k.get("abilities", [])
+	if abs_.size() >= 4 and has_ability(abs_[3].name):
+		ability(ci, abs_[3].name, c, s, col)
+		return
+	var nm: String = str(k.get("name", "?"))
+	ci.draw_string(ThemeDB.fallback_font, c + Vector2(-s * 0.5, s * 0.3), nm.substr(0, 1), HORIZONTAL_ALIGNMENT_CENTER, s, int(s * 0.8), col)
+
+static func has_hero(id: String) -> bool:
+	var k: Dictionary = Data.hero(id)
+	var abs_: Array = k.get("abilities", [])
+	return abs_.size() >= 4 and has_ability(abs_[3].name)
