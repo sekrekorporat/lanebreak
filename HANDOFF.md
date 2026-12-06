@@ -1,5 +1,20 @@
 # HANDOFF (top = newest)
 
+## Round 11 — a match that ends (pace), side 11a merged (BUILDER 11 MAIN = job 95cb + SIDE BUILDER a, 7 Dec 2026) → v1.9
+- State: master = MAIN round 11 + side/11a merged (tag world-1 at minute 38, the branch at minute 80; `iter_11/side_a_merge.py`
+  2 x ALREADY + 6 x APPLIED). `Data.VERSION` "1.9", `Data.BUILD` "r11". v1.8 / round-10 v1.9 tickets were cancelled; this
+  commit ships as v1.9 through heavy ticket lb-build11 (`iter_11/final.sh`, waits for `iter_11/final.go`).
+- Done: `Data.PACE` (var, `--pace=key=value` override) holds every pace number; `[pace]` milestone lines both teams;
+  push call (`[bot] push_call/push_end`, every bot at the Keystone step); late soften from 20:00, sudden waves from 30:00;
+  Keystone phase 2 hero x0.80 / grunt x4.0 (was 0.20 / 6.0); `--demo-stage=mid|gates|siege|ring` (+ `--stage-side=covenant`)
+  with `[take]` lines; `tools/pace.sh` + `tools/pace_sheet.py`. MAIN 0: shop test in frames, beam probe isolated. MAIN 3: net
+  ids for objectives / grunts / orbs + `[net] kinds=`, orb sim in `_physics_process`, Keystone shell (team tint, 3 bands),
+  bots keep idol buffs, dash breaks crates, `--qa=pause` writes its frame while paused.
+- Not done / open: ring takes with Hollow defending (the 2-bot Covenant side attacking) do not end in 480 s (2 of 4
+  acceptance takes ended, both Covenant-defends); the 5 full takes on 41b5505 land after hand-off (`iter_11/late.sh` fills
+  dev.md). `jungle_until` not built (bots have no jungle code); "third bot holds the lane" not built (every bot goes at
+  the Keystone step). Details: `/work/deadlock/loop/iter_11/dev.md`, stage takes `iter_11/takes.txt`.
+
 ## Round 10 — the reference map shape, a match that ends (BUILDER 10 MAIN = job caea + SIDE BUILDER a, 7 Dec 2026) → v1.9 queued
 - State: master 60fe88f = MAIN round 10 + side/10a merged twice (`iter_10/side_a_merge.py`, 11 × APPLIED). `Data.VERSION`
   "1.9", `Data.BUILD` "r10". `const LANES` is gone: every lane position comes from `Data.lane_x(lane, z)` (bowed lanes,
