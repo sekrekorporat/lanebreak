@@ -71,10 +71,16 @@ static func run(hud) -> Array[String]:
 	var b1: bool = Juice.blocked_ok(jz); var b2: bool = Juice.blocked_ok(jz)
 	if not b1 or b2: fails.append("BLOCKED dedupe (%s, %s) != (true, false)" % [b1, b2])
 	if not ("v" + Data.VERSION) in str(h.watermark.text): fails.append("watermark '%s' lacks v%s" % [h.watermark.text, Data.VERSION])
-	# round 8 (SIDE A 1): i. minimap draws every lane of Data.LANES and a mark for every objective kind on the map;
+	# round 8 (SIDE A 1): i. minimap draws every lane and a mark for every objective kind on the map;
 	# j. one top-bar disc per hero, discs + K/D line clear of the objective plate; k. Tab board fits the canvas with all
 	# heroes, text >= 20 px; l. new text sizes >= 20 px canvas
-	if mm.last.lanes < Data.LANES.size(): fails.append("minimap lanes drawn %d < %d" % [mm.last.lanes, Data.LANES.size()])
+	if mm.last.lanes < Data.LANE_NAMES.size(): fails.append("minimap lanes drawn %d < %d" % [mm.last.lanes, Data.LANE_NAMES.size()])
+	# round 10 SIDE A 2: m. minimap lane polylines = 3 from Data.lane_polyline, colours distinct, outer lanes bow
+	# (spread at the centre >= 2.0 x the spread at the gates, measured in minimap px)
+	var bow := minimap_bow(mm)
+	if bow.polylines != 3: fails.append("minimap lane polylines %d != 3" % bow.polylines)
+	if not bow.distinct: fails.append("minimap lane colours not distinct")
+	if bow.ratio < 2.0: fails.append("minimap outer lanes spread %.1f px at the centre vs %.1f px at the gates (ratio %.2f < 2.0)" % [bow.mid_px, bow.gate_px, bow.ratio])
 	var kinds := {}
 	for t in hud.get_tree().get_nodes_in_group("tower"):
 		if is_instance_valid(t): kinds[t.kind] = true
@@ -104,6 +110,28 @@ static func run(hud) -> Array[String]:
 		fails.append("Keystone 60/40 tick missing or off the objective bar")
 	# no process_mode set by the HUD itself (MAIN owns that, rule of spec 3)
 	return fails
+
+# round 10 SIDE A 2: the minimap's three lane polylines (as last drawn): count, distinct colours, and the bow of the
+# outer lanes = their px distance at z = 0 over their px distance at the gate row (|z| = GATE_Z, both ends averaged)
+static func minimap_bow(mm) -> Dictionary:
+	var out := {"polylines": 0, "distinct": false, "mid_px": 0.0, "gate_px": 0.0, "ratio": 0.0}
+	var pts: Array = mm.last.get("lane_pts", [])
+	var cols: Array = mm.last.get("lane_cols", [])
+	out.polylines = pts.size()
+	var distinct := cols.size() == 3
+	for i in cols.size():
+		for j in range(i + 1, cols.size()):
+			var a: Color = cols[i]; var b: Color = cols[j]
+			if absf(a.r - b.r) + absf(a.g - b.g) + absf(a.b - b.b) < 0.3: distinct = false
+	out.distinct = distinct
+	if pts.size() == 3:
+		var mid: float = (mm._w2m(Data.lane_pos(2, 0.0)) - mm._w2m(Data.lane_pos(0, 0.0))).length()
+		var g1: float = (mm._w2m(Data.lane_pos(2, Data.GATE_Z)) - mm._w2m(Data.lane_pos(0, Data.GATE_Z))).length()
+		var g2: float = (mm._w2m(Data.lane_pos(2, -Data.GATE_Z)) - mm._w2m(Data.lane_pos(0, -Data.GATE_Z))).length()
+		out.mid_px = mid
+		out.gate_px = (g1 + g2) * 0.5
+		out.ratio = mid / maxf(0.001, out.gate_px)
+	return out
 
 # Shop must fit the base canvas (round 3: wider cards once pushed the ABILITIES column off screen).
 # Call while the shop is open; returns "" when every visible control lies inside 1920x1080.
