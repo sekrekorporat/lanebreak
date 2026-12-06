@@ -441,7 +441,7 @@ func side06a(main: Node) -> Array:
 			if int(per.get("%s%d" % [cat, tier], 0)) != [0, 3, 3, 2, 2][tier]: rows_ok = false
 	out.append(["shop items: %d items, %d unique names, 3/3/2/2 per tier per category %s, tier 4 = 6400 %s, a glyph each %s, banned words %s" % [Data.ITEMS.size(), names.size(), str(rows_ok), str(t4_ok), str(glyph_ok), str(banned)],
 		Data.ITEMS.size() == 30 and names.size() == 30 and rows_ok and t4_ok and glyph_ok and banned.is_empty()])
-	# 2. spending bonus: +5 % weapon damage at 800 spent, gone after selling (player), interface for MAIN's bots
+	# 2. spending bonus: +7 % weapon damage at 800 spent (round 7 table), gone after selling (player), interface for MAIN's bots
 	pl.items_owned = []
 	pl.apply_items()
 	var dmg0: float = pl.gun_damage
@@ -452,9 +452,9 @@ func side06a(main: Node) -> Array:
 	pl.sell_item(Data.item("w2"))
 	var b2: float = pl.invest.Weapon
 	var dmg2: float = pl.gun_damage
-	var steps_ok: bool = absf(Data.invest_bonus("Vigor", 2400) - 0.12) < 0.001 and absf(Data.invest_bonus("Arcana", 12800) - 0.34) < 0.001 and Data.invest_bonus("Weapon", 799) == 0.0
+	var steps_ok: bool = absf(Data.invest_bonus("Vigor", 1600) - 0.14) < 0.001 and absf(Data.invest_bonus("Arcana", 7200) - 0.38) < 0.001 and Data.invest_bonus("Weapon", 799) == 0.0
 	out.append(["spending bonus: 800 spent in Weapon -> +%d %% (damage %.1f -> %.1f), sold -> +%d %% (%.1f); table steps %s" % [roundi(b1 * 100), dmg0, dmg1, roundi(b2 * 100), dmg2, str(steps_ok)],
-		bought and absf(b1 - 0.05) < 0.001 and absf(dmg1 - dmg0 * 1.05) < 0.01 and b2 == 0.0 and absf(dmg2 - dmg0) < 0.01 and steps_ok])
+		bought and absf(b1 - 0.07) < 0.001 and absf(dmg1 - dmg0 * 1.07) < 0.01 and b2 == 0.0 and absf(dmg2 - dmg0) < 0.01 and steps_ok])
 	# 3. the board: open with real input, 4 tier rows, >= 10 tiles, owned stamp + dimmed tile, detail, bar, layout, fonts
 	pl.items_owned = [Data.item("w1")]
 	pl.apply_items()
@@ -629,4 +629,55 @@ func side05a(main: Node) -> Array:
 	var bus := AudioServer.get_bus_index("Ambience")
 	out.append(["street ambience: %.1f s loop (%s) on bus Ambience at %.0f dB" % [amb_len, "loops" if amb and amb.loop_mode == AudioStreamWAV.LOOP_FORWARD else "no loop", AudioServer.get_bus_volume_db(bus) if bus >= 0 else 0.0],
 		amb != null and amb_len >= 28.0 and amb.loop_mode == AudioStreamWAV.LOOP_FORWARD and bus >= 0 and absf(AudioServer.get_bus_volume_db(bus) - Audio.amb_target_db()) < 0.5 and Audio.amb_target_db() <= -19.5])
+	return out
+
+# ---- round 7 SIDE A (spec 07): hero emission floor, spending bonus table, no refill while dead, HUD under the shop ----
+func side07a(main: Node) -> Array:
+	var out: Array = []
+	var tree: SceneTree = main.get_tree()
+	var pl: Node = main.player
+	var hud = main.hud
+	# 1. SIDE A 1: every hero outfit / body / hood material carries the 0.45 floor; enemy heroes get the enemy look
+	var n := 0; var of := 0; var enemy_ok := true; var txt: Array = []
+	var heroes: Array = [pl]
+	for b in main.bots: heroes.append(b)
+	for hn in heroes:
+		if not is_instance_valid(hn) or hn.get("model") == null: continue
+		var r: Dictionary = hn.model.floor_report()
+		n += int(r.n); of += int(r.of)
+		if bool(r.enemy) != (int(hn.team) != int(pl.team)): enemy_ok = false
+		txt.append("%s%s %d/%d" % [hn.hero_id if hn.get("hero_id") != null else "?", " (enemy)" if r.enemy else "", r.n, r.of])
+	out.append(["hero materials carry the %.2f floor (%d of %d; %s)" % [CharModel.FLOOR_E, n, of, ", ".join(txt)], of >= 4 * heroes.size() and n == of and enemy_ok])
+	# 2. SIDE A 2 item 1: the round-7 spending bonus table
+	var w32 := Data.invest_bonus("Weapon", 3200)
+	out.append(["spending bonus: +%d %% weapon at 3,200 spent (+20 %%), next step 1,600 after 800, Vigor 7,200 -> +%d %%" % [roundi(w32 * 100), roundi(Data.invest_bonus("Vigor", 7200) * 100)],
+		absf(w32 - 0.20) < 0.001 and Data.INVEST_STEPS[1] == 1600 and absf(Data.invest_bonus("Vigor", 7200) - 0.44) < 0.001])
+	# 3. SIDE A 2 item 2: buying while dead keeps hp at 0 (QA 6 bug 3)
+	var keep_items: Array = pl.items_owned.duplicate()
+	var keep_shards: int = pl.shards
+	var keep_alive: bool = pl.alive
+	pl.items_owned = []
+	pl.apply_items()
+	pl.alive = false
+	pl.hp = 0.0
+	pl.shards = 1600
+	var bought: bool = pl.buy_item(Data.item("v1"))
+	var hp_buy: float = pl.hp
+	pl.sell_item(Data.item("v1"))
+	var hp_sell: float = pl.hp
+	pl.alive = keep_alive
+	pl.items_owned = keep_items
+	pl.apply_items()
+	pl.hp = pl.max_hp
+	pl.shards = keep_shards
+	out.append(["buying while dead keeps hp at 0 (bought %s: hp %.0f, sold: hp %.0f)" % [str(bought), hp_buy, hp_sell], bought and hp_buy == 0.0 and hp_sell == 0.0])
+	# 4. SIDE A 2 item 3: objective plate, toast and big shard counter hidden while the shop is open, back on close
+	hud.toast("selftest toast")
+	hud.open_shop()
+	await tree.process_frame
+	var vis_open: Array = hud.under_shop_visible()
+	hud.close_shop(false)
+	await tree.process_frame
+	var back: bool = hud.h.obj_plate.visible and hud.h.shards_plate.visible
+	out.append(["HUD hidden under the shop (visible while open: %s; objective + shards back on close: %s)" % [str(vis_open), str(back)], vis_open.is_empty() and back])
 	return out
