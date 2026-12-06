@@ -57,7 +57,12 @@ var _obs := {}
 
 func _ready() -> void:
 	_audiolog = "--audiolog" in OS.get_cmdline_user_args()
-	_streams["shoot"] = _make(0.14, Callable(self, "_v_gun_light"), SR_GUN)
+	# round 11 SIDE A 3 item 1 (SOUND 10, AUDIO 8): the synth bake draws its noise from its own seeded generator, so
+	# every launch bakes byte-identical voices (Data.fx_rng stays for runtime pitch jitter)
+	var bake_rng := RandomNumberGenerator.new()
+	bake_rng.seed = 90210
+	_bake_rng = bake_rng
+	_streams["shoot"] = _make(0.14, Callable(self, "_v_gun_light"), SR_GUN, SHOOT_CAP)
 	_streams["shoot_heavy"] = _make(0.18, Callable(self, "_v_gun_heavy"), SR_GUN)
 	_streams["music_sting"] = _make(1.5, Callable(self, "_v_sting"), SR_GUN)
 	# round 10 SIDE A 3 item 2: own end stingers on the v3c horn, rendered offline by tools/sfx.py (replace the Kenney
@@ -103,6 +108,7 @@ func _ready() -> void:
 	_streams["idol_claim"] = _make(0.6, Callable(self, "_v_idol_claim"), SR, 0.8)
 	_streams["heal_pickup"] = _make(0.3, Callable(self, "_v_heal_pickup"), SR, 0.8)
 	_streams["ward_buzz"] = _make(0.3, Callable(self, "_v_ward_buzz"))
+	_bake_rng = null   # end of the seeded bake
 	_streams["dash"] = _streams["ability"]
 	_streams["slide"] = _streams["reload"]
 	_streams["zap"] = _streams["crit"]
@@ -864,7 +870,13 @@ func _play_end_sting() -> void:
 	_end_p.play()
 	print("[audio] t=%.2f music %s" % [_t, n])
 
+# round 11 SIDE A 3 item 1: with the seeded bake (90210) the light gun's burst measured max-M -19.4 (round-10 runs
+# -21.3 .. -19.5, mean -20.0); its peak cap 0.9 -> 0.84 (-0.6 dB) puts it back on the round-10 mean, so the jungle-cue
+# targets SOUND 10 set against that mean still hold (iter_10/sound_work/gun_only.py)
+const SHOOT_CAP := 0.84
+var _bake_rng: RandomNumberGenerator = null   # set only while _ready bakes the voices (round 11 SIDE A 3 item 1)
 func _noise() -> float:
+	if _bake_rng != null: return _bake_rng.randf_range(-1.0, 1.0)   # seeded bake: same voices every launch
 	return Data.fx_rng.randf_range(-1.0, 1.0)   # cosmetic (synth noise), not the gameplay Data.rng
 
 var _lp := 0.0
@@ -1108,6 +1120,6 @@ func idol_claimed(pos: Vector3, by_player: bool) -> void:
 	# round 10 SIDE A 3 item 1 (AUDIO 7, SOUND 9 cue_vs_gun): the claimer hears it on the UI bus at -9 dB, everyone
 	# else in 3D at -16 dB (was -8 / -8: 3-7 LU over the player's own sustained fire at 5 m)
 	if by_player:
-		play_ui("idol_claim", -9.0)
+		play_ui("idol_claim", -10.5)   # round 11 SIDE A 3 item 2 (AUDIO 8): jungle cues -1.5 dB (was -9 / -16)
 	else:
-		play_at("idol_claim", pos, -16.0)
+		play_at("idol_claim", pos, -17.5)
