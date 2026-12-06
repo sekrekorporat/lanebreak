@@ -119,7 +119,7 @@ func setup(gfx_safe: bool) -> void:
 		var lc: Color = Data.LANE_COLORS[li]
 		var lt := StandardMaterial3D.new(); lt.albedo_color = lc.lerp(C_LANTERN, 0.35).darkened(0.3); lt.emission_enabled = true
 		lt.emission = lc.lerp(C_LANTERN, 0.35); lt.emission_energy_multiplier = 3.6
-		var st := StandardMaterial3D.new(); st.albedo_color = lc.darkened(0.2); st.emission_enabled = true; st.emission = lc
+		var st := StandardMaterial3D.new(); st.albedo_color = lc.darkened(0.75); st.emission_enabled = true; st.emission = lc   # dark albedo: lit from above it stays its own hue (try 1 read white)
 		st.emission_energy_multiplier = 1.5; st.roughness = 0.8
 		for pp in [["lantern_%d" % li, lt], ["stripe_%d" % li, st]]:
 			_part_mesh[pp[0]] = unit

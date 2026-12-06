@@ -751,6 +751,7 @@ func _main_tick(delta: float) -> void:
 var _lane_t := 0.0
 var _lane_next := 60.0
 var _lane_max_off := 0.0
+var _lane_max_fight := 0.0
 var _lane_met := [false, false, false]
 func _lane_tick(delta: float) -> void:
 	_lane_t -= delta
@@ -763,7 +764,9 @@ func _lane_tick(delta: float) -> void:
 		var l: int = int(c.lane)
 		if l < 0 or l > 2 or absf(c.global_position.z) > Data.GATE_Z - 3.0: continue
 		n += 1
-		_lane_max_off = maxf(_lane_max_off, absf(Data.lane_offset(l, c.global_position)))
+		var lo := absf(Data.lane_offset(l, c.global_position))
+		if c.get("_tgt") == null: _lane_max_off = maxf(_lane_max_off, lo)       # walking the lane (no target)
+		else: _lane_max_fight = maxf(_lane_max_fight, lo)                      # chasing / fighting a target
 		by_lane[l][int(c.team)].append(c.global_position)
 	for l in 3:
 		if _lane_met[l]: continue
@@ -774,8 +777,21 @@ func _lane_tick(delta: float) -> void:
 					print("[lane] first_meet lane=%s z=%.1f t=%.1f" % [Data.LANE_NAMES[l], ((pb as Vector3).z + (pr as Vector3).z) * 0.5, match_time])
 	if match_time >= _lane_next:
 		_lane_next += 60.0
-		print("[lane] max_off=%.2f grunts=%d t=%.0f" % [_lane_max_off, n, match_time])
+		print("[lane] max_off=%.2f grunts=%d t=%.0f fighting_max_off=%.2f" % [_lane_max_off, n, match_time, _lane_max_fight])
 		_lane_max_off = 0.0
+		_lane_max_fight = 0.0
+
+# round 10 MAIN 2 item 5 pace lever (a): heroes (bots and the demo autopilot) attack an enemy Bulwark only with >= 3 own
+# grunts within 12 m of it (QA 9: the first Bulwark fell at 2:46-3:03 to lone dives; band 3:45-7:00)
+func bulwark_pace_ok(tw, tm: int) -> bool:
+	if not is_instance_valid(tw) or tw.get("kind") != "Bulwark": return true
+	var n := 0
+	for c in group_cached("creep"):
+		if is_instance_valid(c) and c.team == tm and c.alive and c.den == null \
+				and Vector2(c.global_position.x - tw.global_position.x, c.global_position.z - tw.global_position.z).length() <= 12.0:
+			n += 1
+			if n >= 3: return true
+	return false
 
 # round 10 MAIN 1 item 7: lane-shape selftest group (bowed lanes, objective offsets, jungle clearances)
 func _selftest_lanes(R: Array) -> void:
@@ -1552,7 +1568,7 @@ func _demo_step(delta: float) -> void:
 	# round 3 (spec MAIN 2h): while our wave stands at the enemy Bulwark (its shield is down), the demo pours its
 	# fire into it instead of the grunts, so the objective loses >= 300 hp by 0:55 and V7 shows the push
 	# (stops at 80% so the Bulwark still stands, exposed-below-50% never triggers, in V7 at 0:55)
-	var eb_open: bool = demo_t > 34.0 and is_instance_valid(eb) and eb.alive and eb.hp > eb.max_hp * 0.80 and not eb._protected_from_hero() and p.global_position.distance_to(eb.global_position) < p.gun_range
+	var eb_open: bool = demo_t > 34.0 and is_instance_valid(eb) and eb.alive and eb.hp > eb.max_hp * 0.80 and not eb._protected_from_hero() and p.global_position.distance_to(eb.global_position) < p.gun_range and bulwark_pace_ok(eb, Data.BLUE)
 	var eb_look := false
 	if ((demo_t > 50.0 and not late) or eb_open) and is_instance_valid(eb) and eb.alive and not orb:
 		aim_pos = eb.global_position + Vector3(0, 3.0, 0); has_aim = true; eb_look = true
@@ -1970,6 +1986,7 @@ func _nearest_enemy(towers_too := true):
 		for u in group_cached(g):
 			if not is_instance_valid(u) or u.get("team") != Data.RED or u.get("alive") == false: continue
 			if g == "tower" and u._protected_from_hero(): continue
+			if g == "tower" and not bulwark_pace_ok(u, Data.BLUE): continue   # round 10 MAIN 2 item 5 lever (a), autopilot too
 			var d := player.global_position.distance_to(u.global_position)
 			if d < bd: bd = d; best = u
 	return best
