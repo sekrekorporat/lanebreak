@@ -671,6 +671,12 @@ var _t := 0.0
 var beam_frame := -1
 
 func _physics_process(delta: float) -> void:
+	if Prof.on:
+		var t0 := Time.get_ticks_usec(); _tick(delta); Prof.add("tower", t0)
+	else:
+		_tick(delta)
+
+func _tick(delta: float) -> void:
 	if not alive:
 		return
 	_t += delta

@@ -42,6 +42,12 @@ func _ready() -> void:
 	add_child(light)
 
 func _process(delta: float) -> void:
+	if Prof.on:
+		var t0 := Time.get_ticks_usec(); _tick(delta); Prof.add("orb", t0)
+	else:
+		_tick(delta)
+
+func _tick(delta: float) -> void:
 	_life -= delta
 	_t += delta
 	position.y += sin(_t * 4.0) * delta * 0.5

@@ -50,6 +50,9 @@ var spawnkills := 0         # player deaths within 15 m of its own spawn while >
 var bench := false
 var _bench_ms: Array = []
 var _bench_last_us := 0
+var bench_nobots := false
+var _perf_phys := 0.0     # sum of Performance TIME_PHYSICS_PROCESS (s) over bench frames
+var _perf_proc := 0.0
 
 const TEX := "res://assets/textures/"
 
@@ -62,6 +65,8 @@ func _ready() -> void:
 	bench = "--bench" in args
 	if bench:
 		demo_end = 60.0
+	Prof.on = "--prof" in args            # round 9 MAIN 1 item 1: per-script table at the end of the bench
+	bench_nobots = "--bench-nobots" in args   # round 9 MAIN 1 item 1: bots' processing stopped (their cost = difference)
 	if demo:
 		seed(20261205)   # same map + same fights every demo run, so the fixed views compare round to round
 		Data.rng.seed = 20261205   # gameplay draws (round 3: the merged 3D audio pool skips sounds by wall-clock timing)
@@ -329,6 +334,8 @@ func _spawn_bots() -> void:
 	bots.append(_make_bot(Data.RED, 0, other))
 	bots.append(_make_bot(Data.RED, 1, picked_hero))
 	bots.append(_make_bot(Data.RED, 2, other))
+	if bench_nobots:
+		for b in bots: b.process_mode = Node.PROCESS_MODE_DISABLED
 
 func _make_bot(t: int, lane: int, hid: String) -> BotHero:
 	var b := BotHero.new()
@@ -446,6 +453,50 @@ func _spawn_camp(i: int) -> void:
 		cr.home = cr.global_position
 
 # ---------------- queries used by bots / HUD / towers ----------------
+# ---------------- round 9 MAIN 1: per-tick caches (speed) ----------------
+# group_cached(name): one node list per group per physics tick (was a full get_nodes_in_group copy per unit per tick;
+# bench 36 ms/frame on r8). The cache is also dropped when the number of "unit" nodes changes, so code that spawns
+# and queries in the same frame (selftest) sees the new units. Callers still check is_instance_valid / alive.
+var _gc := {}
+var _gc_key := Vector2i(-1, -1)
+var _grid := {}          # Vector2i cell -> Array of mobile units (grunts, den creatures, heroes); towers excluded
+const GRID_CELL := 12.0
+func _gc_check() -> void:
+	var k := Vector2i(Engine.get_physics_frames(), get_tree().get_node_count_in_group("unit"))
+	if k != _gc_key:
+		_gc_key = k
+		_gc.clear()
+		_grid.clear()
+func group_cached(name: String) -> Array:
+	_gc_check()
+	var a = _gc.get(name)
+	if a == null:
+		a = get_tree().get_nodes_in_group(name)
+		_gc[name] = a
+	return a
+# mobile units whose cell is within one cell of pos (covers every unit within GRID_CELL m). Built once per tick.
+func units_near(pos: Vector3) -> Array:
+	_gc_check()
+	if _grid.is_empty():
+		_grid[Vector2i(99999, 99999)] = []   # marks "built" even when there are no units
+		for u in group_cached("unit"):
+			if not is_instance_valid(u) or u is Tower: continue
+			var c := Vector2i(floori(u.global_position.x / GRID_CELL), floori(u.global_position.z / GRID_CELL))
+			var arr = _grid.get(c)
+			if arr == null:
+				arr = []; _grid[c] = arr
+			arr.append(u)
+	var cx := floori(pos.x / GRID_CELL); var cz := floori(pos.z / GRID_CELL)
+	var out: Array = []
+	for dx in [-1, 0, 1]:
+		for dz in [-1, 0, 1]:
+			var arr = _grid.get(Vector2i(cx + dx, cz + dz))
+			if arr != null: out.append_array(arr)
+	return out
+# spec 9 interface name: the units a grunt of `team` in `lane` can fight this tick (= its neighbourhood)
+func lane_units(_team: int, _lane: int, pos: Vector3) -> Array:
+	return units_near(pos)
+
 func all_heroes() -> Array:
 	var out: Array = [player]
 	out.append_array(bots)
@@ -528,11 +579,20 @@ func _start_match() -> void:
 
 func _process(delta: float) -> void:
 	if state == S.PLAY or state == S.OVER:
-		hud.update(delta)
+		if Prof.on:
+			var t0 := Time.get_ticks_usec(); hud.update(delta); Prof.add("hud", t0)
+		else:
+			hud.update(delta)
 	if state == S.PLAY and demo:
 		_demo_step(delta)
 
 func _physics_process(delta: float) -> void:
+	if Prof.on:
+		var t0 := Time.get_ticks_usec(); _main_tick(delta); Prof.add("main", t0)
+	else:
+		_main_tick(delta)
+
+func _main_tick(delta: float) -> void:
 	if state != S.PLAY:
 		return
 	match_time += delta
@@ -1167,6 +1227,8 @@ func _demo_step(delta: float) -> void:
 		var now_us := Time.get_ticks_usec()
 		if demo_t > 1.0 and _bench_last_us > 0:
 			_bench_ms.append((now_us - _bench_last_us) / 1000.0)
+			_perf_phys += Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS)
+			_perf_proc += Performance.get_monitor(Performance.TIME_PROCESS)
 		_bench_last_us = now_us
 	if _demo_wall0 < 0:
 		_demo_wall0 = Time.get_ticks_msec()
@@ -1203,6 +1265,8 @@ func _demo_step(delta: float) -> void:
 			var tot := 0.0
 			for x in srt: tot += x
 			print("[bench] %d frames, mean %.2f ms, p95 %.2f ms, max %.2f ms per frame (wall time between frames = process + physics, headless, %d cores)" % [srt.size(), tot / srt.size(), srt[int(srt.size() * 0.95)], srt[-1], OS.get_processor_count()])
+			print("[bench] engine monitors: physics step %.2f ms, process step %.2f ms per frame%s" % [_perf_phys * 1000.0 / srt.size(), _perf_proc * 1000.0 / srt.size(), " (bots stopped: --bench-nobots)" if bench_nobots else ""])
+			if Prof.on: print(Prof.line(Engine.get_physics_frames()))
 		_print_idle()
 		_print_pace()
 		_print_spawnkill()

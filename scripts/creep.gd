@@ -69,6 +69,12 @@ func _build_bar() -> void:
 	_bar = OverheadBar.make(self, 1.75 if neutral else 2.0, 56.0, 6.0, Data.team_color(team), 55.0)
 
 func _physics_process(delta: float) -> void:
+	if Prof.on:
+		var t0 := Time.get_ticks_usec(); _tick(delta); Prof.add("creep", t0)
+	else:
+		_tick(delta)
+
+func _tick(delta: float) -> void:
 	if not alive:
 		return
 	if _atk_t > 0.0:
