@@ -22,7 +22,7 @@ const SETTINGS := "user://settings.cfg"
 # so SFX moves by (-18 - -20.8) = +2.8 dB -> +8.8, and because LRA < 6 LU the SFX compressor goes to 2:1 at -12 dB.
 # Round 8 (SOUND 7 AUDIO 5 item 1): the v1.7 capture read -14.9 LUFS, LRA 6.2 LU, true peak -0.6 dBFS, so SFX moves by
 # (-18 - -14.9) = -3.1 dB -> +5.7 and Master by the peak excess over -1 dBTP (0.4 dB); LRA >= 6, so the compressor stays.
-const BUS_DEFAULT := {"Master": -0.4, "Music": -10.0, "SFX": 5.7, "UI": 0.0}
+const BUS_DEFAULT := {"Master": -0.4, "Music": -11.0, "SFX": 5.7, "UI": 0.0}   # round 9 AUDIO 6 item 5: Music -10 -> -11 dB (music 6.8 LU under the mix, target 8-12)
 const SFX_COMP_RATIO := 2.0
 const SFX_COMP_THRESHOLD := -12.0
 const EDGE_FADE := 9.0        # round 7 AUDIO 4 item 3: linear fade over the last 9 m before the 45 m 3D cut
@@ -89,7 +89,13 @@ func _ready() -> void:
 	_streams["obj_taken"] = _make(0.9, Callable(self, "_v_obj_taken"))
 	_streams["obj_lost"] = _make(1.0, Callable(self, "_v_obj_lost"))
 	# round 8 (SOUND 7 AUDIO 5 item 2): late-game cues, own synth
-	_streams["ks_crack"] = _make(0.8, Callable(self, "_v_ks_crack"))
+	_streams["ks_crack"] = _make(1.2, Callable(self, "_v_ks_crack"), SR, 0.8)   # round 9 AUDIO 6 item 2: 0.8 -> 1.2 s, reads as stone on any speaker
+	# round 9 den cues (spec 9 SIDE A 3, own synth): MAIN plays them with play_at(name, pos); den_wake only to 30 m
+	_streams["den_wake"] = _make(0.9, Callable(self, "_v_den_wake"), SR, 0.8)
+	_streams["den_clear"] = _make(0.4, Callable(self, "_v_den_clear"), SR, 0.8)
+	_streams["crate_break"] = _make(0.18, Callable(self, "_v_crate_break"), SR, 0.8)
+	_streams["idol_claim"] = _make(0.6, Callable(self, "_v_idol_claim"), SR, 0.8)
+	_streams["heal_pickup"] = _make(0.3, Callable(self, "_v_heal_pickup"), SR, 0.8)
 	_streams["ward_buzz"] = _make(0.3, Callable(self, "_v_ward_buzz"))
 	_streams["dash"] = _streams["ability"]
 	_streams["slide"] = _streams["reload"]
@@ -139,6 +145,7 @@ func _ready() -> void:
 	_far.unit_size = 30.0        # an objective falling is heard across the map (spec: audible at 120 m)
 	_far.max_distance = FAR_DIST
 	_far.doppler_tracking = AudioStreamPlayer3D.DOPPLER_TRACKING_DISABLED
+	_far.panning_strength = 0.5   # round 9 AUDIO 6 item 1: stereo on (project 3d_panning_strength 1.0), far cues stay half-wide
 	add_child(_far)
 	music = _music_player("res://assets/audio/music_loop.ogg")
 	music_fight = _music_player("res://assets/audio/music_fight.ogg")
@@ -384,7 +391,7 @@ func play(name: String, vol_db := -6.0, pitch := 1.0) -> void:
 	_idx = (_idx + 1) % _pool.size()
 	p.stream = _streams[name]
 	p.volume_db = vol_db
-	p.pitch_scale = pitch * randf_range(0.97, 1.03)
+	p.pitch_scale = pitch * Data.fx_rng.randf_range(0.97, 1.03)
 	p.play()
 
 # Menus / HUD: UI bus, keeps playing while the tree is paused.
@@ -424,9 +431,13 @@ func pool3d_max_distance() -> float:
 	return _pool3d[0].max_distance if _pool3d.size() > 0 else 0.0
 
 # World sound at a position (bots, grunts, towers, projectiles). Returns false if culled (too far / voice cap).
+const CUE_RANGE := {"den_wake": 30.0}   # round 9: cues heard closer than the 45 m pool range
 func play_at(name: String, pos: Vector3, vol_db := -6.0, pitch := 1.0) -> bool:
 	if not _streams.has(name): return false
 	if not audible_at(pos): return false
+	if CUE_RANGE.has(name):
+		var lp = _listener_pos()
+		if lp != null and (lp as Vector3).distance_to(pos) > float(CUE_RANGE[name]): return false
 	var same := 0
 	for q in _pool3d:
 		if q.playing and q.get_meta("snd", "") == name: same += 1
@@ -443,7 +454,7 @@ func play_at(name: String, pos: Vector3, vol_db := -6.0, pitch := 1.0) -> bool:
 	q.stream = _stream_for(name)
 	q.global_position = pos
 	q.volume_db = vol_db + edge_db(pos)
-	q.pitch_scale = pitch * randf_range(0.97, 1.03)
+	q.pitch_scale = pitch * Data.fx_rng.randf_range(0.97, 1.03)
 	q.set_meta("snd", name)
 	_p3_t[pick] = _t
 	q.play()
@@ -570,7 +581,7 @@ func kill_confirm() -> void:
 
 func _stream_for(name: String) -> AudioStream:
 	if name == "step" and _steps.size() > 0:
-		return _steps[randi() % _steps.size()]
+		return _steps[Data.fx_rng.randi() % _steps.size()]
 	return _streams[name]
 
 func step() -> void:
@@ -578,9 +589,9 @@ func step() -> void:
 	if _audiolog: _alog("2d", "step")
 	var p: AudioStreamPlayer = _pool[_idx]   # typed differently on purpose: iter_02/sound_capture.sh patches only play()
 	_idx = (_idx + 1) % _pool.size()
-	p.stream = _steps[randi() % _steps.size()]
+	p.stream = _steps[Data.fx_rng.randi() % _steps.size()]
 	p.volume_db = -24.0
-	p.pitch_scale = randf_range(0.92, 1.08)
+	p.pitch_scale = Data.fx_rng.randf_range(0.92, 1.08)
 	p.play()
 
 # Hurt thud: at most one per 0.25 s, -14 .. -6 dB scaled with damage / 160.
@@ -644,18 +655,32 @@ func _poll_keystones() -> void:
 
 var _kc_lp := 0.0
 var _kc_lp2 := 0.0
+var _kc_hp := 0.0
+var _kc_bp := 0.0
+var _kc_bp2 := 0.0
+# round 9 AUDIO 6 item 2: the round-8 crack was 87 % sub-80 Hz (a laptop speaker played nothing). Now: sub 45 Hz x 0.35
+# plus a 90 + 135 Hz pair under the same envelope, the crackle through a 1.5-5 kHz band-pass at x 2.0, three 20 ms
+# 2.4 kHz shard pings at 0.10 / 0.32 / 0.55 s, 1.2 s long.
 func _v_ks_crack(t: float, dur: float) -> float:
-	if t == 0.0: _kc_lp = 0.0; _kc_lp2 = 0.0
+	if t == 0.0: _kc_lp = 0.0; _kc_lp2 = 0.0; _kc_hp = 0.0; _kc_bp = 0.0; _kc_bp2 = 0.0
 	var n := _noise()
-	_kc_lp += (n - _kc_lp) * 0.35
+	_kc_hp += (n - _kc_hp) * 0.348          # one-pole at 1.5 kHz (22.05 kHz SR) -> n - lp = high-pass
+	var hp := n - _kc_hp
+	_kc_bp += (hp - _kc_bp) * 0.723         # two one-pole low-passes at 4.5 kHz (one at 5 kHz leaked 24 % above 4 kHz)
+	_kc_bp2 += (_kc_bp - _kc_bp2) * 0.723
 	_kc_lp2 += (n - _kc_lp2) * 0.04
 	var cr := 0.0
-	for tb in [0.0, 0.06, 0.17, 0.30, 0.46, 0.60]:
-		if t >= tb: cr += exp(-(t - tb) * 55.0)
-	var crack := _kc_lp * cr * 1.2
-	var sub := sin(TAU * 45.0 * t) * _env(t, dur, 0.02, 0.8) * 0.9
-	var rumble := _kc_lp2 * 2.5 * _env(t, dur, 0.05, 1.0)
-	return crack + sub + rumble
+	for tb in [0.0, 0.06, 0.17, 0.30, 0.46, 0.60, 0.78]:
+		if t >= tb: cr += exp(-(t - tb) * 26.0)
+	var crack := _kc_bp2 * cr * 2.0
+	var e := _env(t, dur, 0.02, 0.8)
+	var low := sin(TAU * 45.0 * t) * 0.35 + sin(TAU * 90.0 * t) * 0.25 + sin(TAU * 135.0 * t) * 0.25
+	var ping := 0.0
+	for tp in [0.10, 0.32, 0.55]:
+		if t >= tp and t < tp + 0.02:
+			ping += sin(TAU * 2400.0 * (t - tp)) * (1.0 - (t - tp) / 0.02) * 1.2
+	var rumble := _kc_lp2 * 0.5 * _env(t, dur, 0.05, 1.0)
+	return crack + low * e + ping + rumble
 
 func _v_ward_buzz(t: float, dur: float) -> float:
 	var sq := signf(sin(TAU * 600.0 * t)) * 0.35 + sin(TAU * 1200.0 * t) * 0.2
@@ -667,7 +692,7 @@ func _alog(kind: String, name: String) -> void:
 func hurt(amount: float) -> void:
 	if _t - _hurt_t < 0.25: return
 	_hurt_t = _t
-	play("hurt", lerpf(-14.0, -6.0, clampf(amount / 160.0, 0.0, 1.0)), randf_range(0.9, 1.05))
+	play("hurt", lerpf(-14.0, -6.0, clampf(amount / 160.0, 0.0, 1.0)), Data.fx_rng.randf_range(0.9, 1.05))
 
 # ---------------- observed events ----------------
 func _player():
@@ -737,7 +762,7 @@ func _observe_bots(p, delta: float) -> void:
 
 # ---------------- synthesis ----------------
 # Synthesizes a voice and normalises it to peak 0.9 (no clamping).
-func _make(seconds: float, voice: Callable, sr := SR) -> AudioStreamWAV:
+func _make(seconds: float, voice: Callable, sr := SR, cap := 0.9) -> AudioStreamWAV:   # cap: peak normalise target (round 9 cues 0.8 = -1.9 dBFS, true peak <= -1)
 	var n := int(seconds * sr)
 	var buf := PackedFloat32Array()
 	buf.resize(n)
@@ -747,7 +772,7 @@ func _make(seconds: float, voice: Callable, sr := SR) -> AudioStreamWAV:
 		var s: float = voice.call(t, seconds)
 		buf[i] = s
 		peak = maxf(peak, absf(s))
-	var g := 0.9 / peak if peak > 0.9 else 1.0
+	var g := cap / peak if peak > cap else 1.0
 	var data := PackedByteArray()
 	data.resize(n * 2)
 	for i in n:
@@ -791,7 +816,7 @@ func _v_sting(t: float, dur: float) -> float:
 	return drum + br * env * 0.32
 
 func _noise() -> float:
-	return randf_range(-1.0, 1.0)
+	return Data.fx_rng.randf_range(-1.0, 1.0)   # cosmetic (synth noise), not the gameplay Data.rng
 
 var _lp := 0.0
 func _lpn(k: float) -> float:   # one-pole low-passed noise (k = 0..1, smaller = darker)
@@ -979,3 +1004,59 @@ func _v_obj_lost(t: float, dur: float) -> float:
 	var f := 220.0 if t < 0.25 else (174.61 if t < 0.5 else 146.83)
 	var saw := 2.0 * fmod(t * f, 1.0) - 1.0
 	return (saw * 0.4 + sin(TAU * f * 0.5 * t) * 0.3) * _env(t, dur, 0.01, 1.0)
+
+
+# ---- round 9 den cues (spec 9 SIDE A 3), own synth, 22.05 kHz, peaks kept near 0.5 so they sit under the gun ----
+# den_wake: a low swell (55 + 82.4 Hz) and two soft bell notes (A4, E5) at 0.25 / 0.5 s, 0.9 s
+func _v_den_wake(t: float, dur: float) -> float:
+	var sw := (sin(TAU * 55.0 * t) * 0.5 + sin(TAU * 82.41 * t) * 0.3) * sin(PI * minf(t / dur, 1.0)) * 0.6
+	var bell := 0.0
+	for b in [[0.25, 440.0], [0.5, 659.25]]:
+		if t >= b[0]:
+			var u: float = t - b[0]
+			bell += (sin(TAU * b[1] * u) + 0.4 * sin(TAU * b[1] * 2.76 * u)) * exp(-u * 7.0) * 0.28
+	return sw + bell
+
+# den_clear: a short falling minor third (E5 -> C#5), 0.4 s
+func _v_den_clear(t: float, dur: float) -> float:
+	var f := 659.25 if t < 0.16 else 554.37
+	var u := t if t < 0.16 else t - 0.16
+	return (sin(TAU * f * t) + 0.3 * sin(TAU * f * 2.0 * t)) * exp(-u * 9.0) * minf(t / 0.004, 1.0) * 0.4 * _env(t, dur, 0.004, 0.6)
+
+# crate_break: a wood crack, noise burst band-passed 0.8-3 kHz, 0.18 s (two splinter hits)
+var _cb_a := 0.0
+var _cb_b := 0.0
+var _cb_c := 0.0
+func _v_crate_break(t: float, dur: float) -> float:
+	if t == 0.0: _cb_a = 0.0; _cb_b = 0.0; _cb_c = 0.0
+	var n := _noise()
+	_cb_a += (n - _cb_a) * 0.204                # one-pole at 800 Hz -> high-pass
+	var hp := n - _cb_a
+	_cb_b += (hp - _cb_b) * 0.575               # two one-pole low-passes at 3 kHz
+	_cb_c += (_cb_b - _cb_c) * 0.575
+	var e := exp(-t * 30.0) + (exp(-(t - 0.05) * 45.0) * 0.7 if t >= 0.05 else 0.0)
+	return _cb_c * e * 1.6 * _env(t, dur, 0.001, 0.5)
+
+# idol_claim: a bright three-note chime (A5, C#6, E6), 0.6 s; Audio.idol_claimed() plays it 2D for the claimer
+func _v_idol_claim(t: float, dur: float) -> float:
+	var s := 0.0
+	for c in [[0.0, 880.0], [0.1, 1108.73], [0.2, 1318.51]]:
+		if t >= c[0]:
+			var u: float = t - c[0]
+			s += (sin(TAU * c[1] * u) + 0.25 * sin(TAU * c[1] * 3.0 * u)) * exp(-u * 6.0) * minf(u / 0.003, 1.0) * 0.22
+	return s * _env(t, dur, 0.003, 0.4)
+
+# heal_pickup: a soft rise (C5 -> G5 glide with a fifth), 0.3 s
+var _hp_ph := 0.0
+func _v_heal_pickup(t: float, dur: float) -> float:
+	if t == 0.0: _hp_ph = 0.0
+	var f := lerpf(523.25, 783.99, t / dur)
+	_hp_ph += TAU * f / SR
+	return (sin(_hp_ph) * 0.35 + sin(_hp_ph * 1.5) * 0.12) * sin(PI * minf(t / dur, 1.0))
+
+## round 9: an idol claimed at pos. The claimer hears it as a UI sound, everyone else in 3D.
+func idol_claimed(pos: Vector3, by_player: bool) -> void:
+	if by_player:
+		play_ui("idol_claim", -8.0)
+	else:
+		play_at("idol_claim", pos, -8.0)
