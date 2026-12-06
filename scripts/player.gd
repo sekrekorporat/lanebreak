@@ -221,10 +221,17 @@ func _unhandled_input(event: InputEvent) -> void:
 
 # round 4 (spec SIDE A 1d, QA 2/3 S2): turn from the mouse's physical motion (screen_relative), not the
 # stretched canvas delta (relative), so the same hand movement turns the same angle in any window size.
-# 0.0022 rad per physical pixel = round 3's rate at a 1920x1080 window (the fixed, halved rate is kept).
-const MOUSE_RAD_PER_PX := 0.0022
+# round 7 (William msg 38348, "keep, make it very similar to original deadlock"): the window-size fix stays; the rate is
+# now Deadlock's: 0.044 deg per mouse count per sensitivity unit (a player's measurement on forums.playdeadlock.com:
+# Deadlock 0.315 = Source 0.63 at 0.022 deg, 47.12 cm/360 at 1400 dpi; mouse-sensitivity.com and skin.club agree) at
+# Deadlock's default sensitivity 1.25 (win.gg / esports.net, third party) = 0.055 deg per count, same on both axes, no
+# smoothing, no acceleration. One count = one physical screen pixel at the default OS pointer speed. The pause menu
+# slider uses the same scale, so a Deadlock player's number gives the same cm/360 (was 0.126 deg = Deadlock 2.86).
+const DEADLOCK_YAW_DEG := 0.044
+const DEFAULT_SENS := 1.25
+static var sens := DEFAULT_SENS
 static func mouse_turn(e: InputEventMouseMotion) -> Vector2:
-	return e.screen_relative * MOUSE_RAD_PER_PX
+	return e.screen_relative * deg_to_rad(DEADLOCK_YAW_DEG * sens)
 
 func in_combat() -> bool:
 	return _combat_t < OOC_SPRINT_DELAY

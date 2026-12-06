@@ -55,6 +55,7 @@ const TEX := "res://assets/textures/"
 
 func _ready() -> void:
 	randomize()
+	_load_sens()
 	get_tree().node_added.connect(_on_node_added)   # round 6 MAIN 2 item 1: characters on render layer 2 (fill light)
 	var args := OS.get_cmdline_args() + OS.get_cmdline_user_args()
 	demo = "--demo" in args or "--bench" in args
@@ -896,11 +897,42 @@ func _toggle_pause() -> void:
 		v.add_theme_constant_override("separation", 12); r.add_child(v)
 		GameHUD.label(v, "PAUSED", 48, Color(0.8, 0.9, 1.0)).horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		Audio.build_volume_rows(v)   # Master / Music / SFX / UI, saved to user://settings.cfg (SIDE A 3)
+		_build_sens_row(v)
 		var b := Button.new(); b.text = "Resume (Esc)"; b.pressed.connect(close_panel); v.add_child(b)
 		var q := Button.new(); q.text = "Quit"; q.pressed.connect(quit_game); v.add_child(q)
 		for pb in [b, q]: pb.pressed.connect(func(): Audio.play_ui("click", -10.0))
 	elif state == S.PAUSE:
 		close_panel()
+
+# round 7 (William msg 38348): mouse sensitivity on Deadlock's scale (0.044 deg per count per unit, default 1.25),
+# saved to user://settings.cfg [mouse] sens
+const SENS_MIN := 0.2
+const SENS_MAX := 5.0
+func _load_sens() -> void:
+	var cf := ConfigFile.new()
+	if Audio._persist() and cf.load("user://settings.cfg") == OK:
+		Hero.sens = clampf(float(cf.get_value("mouse", "sens", Hero.DEFAULT_SENS)), SENS_MIN, SENS_MAX)
+
+func _set_sens(val: float) -> void:
+	Hero.sens = clampf(val, SENS_MIN, SENS_MAX)
+	if not Audio._persist(): return
+	var cf := ConfigFile.new()
+	cf.load("user://settings.cfg")
+	cf.set_value("mouse", "sens", Hero.sens)
+	cf.save("user://settings.cfg")
+
+func _build_sens_row(parent: Node) -> HSlider:
+	var hb := HBoxContainer.new(); parent.add_child(hb)
+	var l := Label.new(); l.text = "Mouse"; l.custom_minimum_size.x = 90
+	l.add_theme_font_size_override("font_size", 18); hb.add_child(l)
+	var s := HSlider.new(); s.min_value = SENS_MIN; s.max_value = SENS_MAX; s.step = 0.05
+	s.custom_minimum_size.x = 210; s.value = Hero.sens; s.name = "mouse_sens"; hb.add_child(s)
+	var n := Label.new(); n.text = "%.2f" % Hero.sens; n.custom_minimum_size.x = 70
+	n.add_theme_font_size_override("font_size", 18); hb.add_child(n)
+	s.value_changed.connect(func(val): _set_sens(val); n.text = "%.2f" % Hero.sens)
+	var hint := Label.new(); hint.text = "Deadlock scale (default 1.25)"; hint.add_theme_font_size_override("font_size", 14)
+	hint.modulate = Color(0.7, 0.75, 0.85); parent.add_child(hint)
+	return s
 
 func close_panel() -> void:
 	if _panel and is_instance_valid(_panel):
@@ -1922,6 +1954,16 @@ func _selftest_rejoin(R: Array) -> void:
 	b.global_position = pos0; b.velocity = Vector3.ZERO
 	b.process_mode = pm
 	_check("bot rejoin rule: no support alone (%s), own grunt at 4 m is support (%s), back from a retreat at 80 %% hp it goes to heal (%s)" % [not alone, with_grunt, went_heal], (not alone) and with_grunt and went_heal, R)
+	# round 7 (William msg 38348): mouse turning on Deadlock's scale, pause-menu slider changes it
+	var e := InputEventMouseMotion.new(); e.screen_relative = Vector2(100, 0)
+	var dpc := rad_to_deg(Hero.mouse_turn(e).x) / 100.0
+	var box := VBoxContainer.new(); add_child(box)
+	var sl := _build_sens_row(box)
+	sl.value = 2.5
+	var dpc2 := rad_to_deg(Hero.mouse_turn(e).x) / 100.0
+	sl.value = Hero.DEFAULT_SENS
+	box.queue_free()
+	_check("mouse turn on Deadlock's scale: %.4f deg per count at the default 1.25 (0.044 x 1.25), slider 2.50 -> %.4f" % [dpc, dpc2], absf(dpc - 0.055) < 0.0001 and absf(dpc2 - 0.11) < 0.0001 and is_equal_approx(Hero.sens, Hero.DEFAULT_SENS), R)
 
 func _run_selftest() -> void:
 	_start_match()

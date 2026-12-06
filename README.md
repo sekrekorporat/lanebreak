@@ -9,7 +9,7 @@ The heroes, names, map, items, art direction and code are original. Third-party 
    hero damage while your grunts stand in its beam (and for 6 s after the last one), so push with your wave.
 2. **Keys:** `WASD` move, mouse look, left mouse shoot, `R` reload, `Shift` dash, `Ctrl`/`C` slide, `Space` jump
    (double jump), `1`–`4` abilities, `Alt`+`1`–`4` upgrade an ability, `Z` `X` `V` item actives, `B` shop (left click
-   buys, right click sells), `Esc` pause / volume / quit.
+   buys, right click sells), `Esc` pause / volume / mouse sensitivity (Deadlock scale) / quit.
 3. **Safe ground:** you respawn with 3 s of protection (it ends when you shoot or cast). Your spawn pad is warded:
    enemy heroes inside it burn (150 hp/s), and bots and grunts never pick you there. You get the same burn if you
    walk onto the enemy's pad.
@@ -30,6 +30,10 @@ The heroes, names, map, items, art direction and code are original. Third-party 
   front and never inside its own base while the enemy Keystone is open.
 - **Readable end.** The result screen text is 22–24 px and the HUD hides behind it; the README starts with "Play in
   60 seconds".
+- **Mouse turning like Deadlock** (William, msg 38348). The window-size fix stays; the turn rate is Deadlock's scale:
+  0.044° per mouse count per sensitivity unit, default **1.25** (0.055° per count; v1.6 turned 0.126°, = 2.86 on that
+  scale). Pause menu → **Mouse** slider (0.20–5.00, saved), so a Deadlock player's number gives the same cm/360. No
+  smoothing, no acceleration.
 - **Music v3b.** The calm stem opens with a round 8th-note bass and a kick instead of the distorted saw bass that
   read as "stringy" (William's note on v3); the fight stem is re-rendered with it so the two stay in sync.
 - Characters and sound (side builder): see the release notes.
