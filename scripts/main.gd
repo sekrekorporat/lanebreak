@@ -16,6 +16,7 @@ var wave_t := 3.0
 var wave_interval := 20.0
 var trickle_t := 0.0
 var match_time := 0.0
+var match_seed := 20261205   # round 9 NET-READY: --seed=<n>; the demo / ruler keep 20261205; Data.rng.seed = match_seed
 var _ks_tick := -1
 var team_kills := [0, 0]
 var secured := 0
@@ -57,6 +58,7 @@ var _perf_proc := 0.0
 const TEX := "res://assets/textures/"
 
 func _ready() -> void:
+	NetIds.reset()   # round 9 SIDE A 1 (NET-READY rule 3)
 	randomize()
 	_load_sens()
 	get_tree().node_added.connect(_on_node_added)   # round 6 MAIN 2 item 1: characters on render layer 2 (fill light)
@@ -92,6 +94,16 @@ func _ready() -> void:
 		if a == "--demo-idle": demo_idle = true
 		if a == "--demo-passive": demo_passive = true
 		if a.begins_with("--qa="): qa_view = a.substr(5)   # --qa=shop: the demo opens the shop at 1.5 s and keeps it open (fixed shop view)
+	var seed_arg := ""   # round 9 SIDE A 1 item 5: --seed=<n> (tools/dettest.sh runs --seed=7)
+	for a in args:
+		if a.begins_with("--seed="): seed_arg = a.substr(7)
+	if seed_arg != "":
+		match_seed = int(seed_arg)
+	elif not demo and not ("--ruler" in args):
+		match_seed = randi()   # normal play: a fresh seed each match (was: Data.rng unseeded = random)
+	if seed_arg != "" or not demo:
+		seed(match_seed)
+		Data.rng.seed = match_seed
 	_build_world()
 	_build_overlay()
 	hud = GameHUD.new()
@@ -106,6 +118,11 @@ func _ready() -> void:
 	ui.name = "UIInput"
 	ui.main = self
 	add_child(ui)
+	if "--statehash" in args:   # round 9 SIDE A 1 item 5: "[statehash] t=<s> <hash> n=<n>" every 10 s (tools/dettest.sh)
+		var nsn = load("res://scripts/net_state.gd").new()
+		nsn.name = "NetState"
+		nsn.main = self
+		add_child(nsn)
 	_build_menu()
 	if "--spawnscan" in args:   # round 9 MAIN 2 item 6: list what stands in front of the spawn points, then quit
 		for bl in spawn_exit_blockers(): print("[spawnscan] ", bl)
@@ -2562,6 +2579,12 @@ func _run_selftest() -> void:
 	if fr8.has_method("side08a"):
 		for c in await fr8.side08a(self): _check(c[0], c[1], R)
 	fr8.free()
+	# SIDE A (round 9): NET-READY core: HeroCommand round trip, the 600-tick hero replay, NetIds ids / node_of,
+	# unknown sound names silent
+	var fr9 = load("res://tools/feel_ruler.gd").new()
+	if fr9.has_method("side09a"):
+		for c in await fr9.side09a(self): _check(c[0], c[1], R)
+	fr9.free()
 	# round 4 MAIN 2: objective models, beam, rubble, unchanged numbers
 	var tw_ok := true
 	var tw_bad := []

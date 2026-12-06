@@ -10,6 +10,10 @@ config/features=PackedStringArray("4.7", "GL Compatibility")
 config/icon="res://icon.svg"
 boot_splash/show_image=false
 
+[audio]
+
+general/3d_panning_strength=1.0
+
 [autoload]
 Data="*res://scripts/data.gd"
 Juice="*res://scripts/juice.gd"
