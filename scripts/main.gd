@@ -294,7 +294,7 @@ func _build_world() -> void:
 	for l in 3:
 		var side := 1
 		for z in [-30, -14, -4, 4, 14, 30]:
-			_cover(World.lane_side(l, z, 3.2 * side), ci)
+			_cover(World.cover_spot(l, z, side), ci)   # round 11 SIDE A 1 item 5: 4.4 m in the first-meet zone
 			side = -side
 			ci += 1
 	# jungle camps: paved rounds with a low kerb
@@ -3176,6 +3176,11 @@ func _run_selftest() -> void:
 	if fr10.has_method("side10a"):
 		for c in await fr10.side10a(self): _check(c[0], c[1], R)
 	fr10.free()
+	# SIDE A (round 11): plaza clear 16 m, spawn clear 6 m, first-meet zone clear 3 m, lane stripes, rails
+	var fr11 = load("res://tools/feel_ruler.gd").new()
+	if fr11.has_method("side11a"):
+		for c in await fr11.side11a(self): _check(c[0], c[1], R)
+	fr11.free()
 	# round 4 MAIN 2: objective models, beam, rubble, unchanged numbers
 	var tw_ok := true
 	var tw_bad := []
