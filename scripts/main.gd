@@ -1544,6 +1544,9 @@ func _qa_cam_view() -> void:
 		_qa_cam.far = 400.0
 		_qa_cam.global_position = Vector3(0, 150, 0)
 		_qa_cam.look_at(Vector3(0, 0, 0), Vector3(1, 0, 0))   # screen up = +x: z runs left-right
+		# the 150 m of fog washed the first render grey (blue domes hardly visible): no fog for the map view only
+		for we in find_children("*", "WorldEnvironment", true, false):
+			if we.environment: we.environment.fog_enabled = false
 	else:
 		_qa_cam.fov = 70.0
 		_qa_cam.global_position = Vector3(0, 11.0, Data.RED_BASE_Z + 24.0)
