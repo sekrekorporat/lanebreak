@@ -26,10 +26,80 @@ func team_name(team:int) -> String:
 # base two Wardstones (open once one lane's Gatewarden pair is down), then the Keystone (open once both Wardstones are
 # down). Real game: 3 lanes, a guardian pair at each base gate, 2 shrines, the core last (refs/FULL_FEATURES.md 1-2).
 # Distances are ours (the map is still short; rails and a longer map are round 10).
-const BUILD := "r9"
+const BUILD := "r10"
 const BLUE_BASE_Z := 56.0
 const RED_BASE_Z := -56.0
-const LANES := [-30.0, 0.0, 30.0]     # lane centre X: 0 = Harbor (player), 1 = Midway, 2 = Orchard
+const LANES := [-30.0, 0.0, 30.0]     # OLD straight lane centre X (round 8-9); deleted at the round-10 final merge
+# round 10 MUST 1 (William msg 38769 "why the lane like that not like deadlock map"): the lanes take the reference's
+# bowed lozenge. Shear, not rotate: z never changes, only x = lane_x(lane, z). Outer lane |x| by |z|, linear between
+# knots: 40 for |z| <= 12, 35 at 25, 27 at 38, 18 at 47 and beyond (to the spawn). Midway stays at x = 0. [design:
+# the shape read off the reference minimap at 15:50, every distance ours]
+const LANE_KNOTS := [[0.0, 40.0], [12.0, 40.0], [25.0, 35.0], [38.0, 27.0], [47.0, 18.0], [78.0, 18.0]]  # |z| -> |x| of an outer lane
+const LANE_COLORS := [Color(1.0, 0.78, 0.25), Color(0.35, 0.9, 0.8), Color(0.72, 0.5, 1.0)]   # Harbor gold, Midway teal, Orchard violet
+const LANE_OUTER_WALL := 8.0          # the outer wall's inner face sits this far outside the outer lane centre
+
+# |x| of an outer lane centre at depth z
+static func _outer_x(z: float) -> float:
+	var az: float = absf(z)
+	for i in range(1, LANE_KNOTS.size()):
+		var a: Array = LANE_KNOTS[i - 1]
+		var b: Array = LANE_KNOTS[i]
+		if az <= b[0]:
+			var t: float = (az - a[0]) / (b[0] - a[0])
+			return lerpf(a[1], b[1], t)
+	return LANE_KNOTS[LANE_KNOTS.size() - 1][1]
+
+# lane centre x at depth z: 0 Harbor = -f(|z|), 1 Midway = 0.0, 2 Orchard = +f(|z|)
+static func lane_x(lane: int, z: float) -> float:
+	if lane == 1: return 0.0
+	return -_outer_x(z) if lane == 0 else _outer_x(z)
+
+static func lane_pos(lane: int, z: float) -> Vector3:
+	return Vector3(lane_x(lane, z), 0.0, z)
+
+# dx/dz of the lane centre at z (the segment just toward +z at a knot)
+static func lane_slope(lane: int, z: float) -> float:
+	if lane == 1: return 0.0
+	var e := 0.01
+	return (lane_x(lane, z + e) - lane_x(lane, z - e)) / (2.0 * e) if not _is_knot(z) else (lane_x(lane, z + e) - lane_x(lane, z)) / e
+
+static func _is_knot(z: float) -> bool:
+	var az: float = absf(z)
+	for k in LANE_KNOTS:
+		if absf(az - float(k[0])) < 0.011: return true
+	return false
+
+# unit vector along the lane toward +z
+static func lane_tangent(lane: int, z: float) -> Vector3:
+	return Vector3(lane_slope(lane, z), 0.0, 1.0).normalized()
+
+# signed x distance of pos from the lane centre at pos.z
+static func lane_offset(lane: int, pos: Vector3) -> float:
+	return pos.x - lane_x(lane, pos.z)
+
+# lane with the smallest |lane_offset|
+static func lane_of(pos: Vector3) -> int:
+	var best := 1
+	var bd := INF
+	for l in 3:
+		var d: float = absf(lane_offset(l, pos))
+		if d < bd:
+			bd = d
+			best = l
+	return best
+
+# (x, z) of the lane centre at every knot from z = -SPAWN_Z to +SPAWN_Z (11 points)
+static func lane_polyline(lane: int) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	var zs: Array = [-SPAWN_Z, -47.0, -38.0, -25.0, -12.0, 0.0, 12.0, 25.0, 38.0, 47.0, SPAWN_Z]
+	for z in zs:
+		out.append(Vector2(lane_x(lane, z), z))
+	return out
+
+# lane half-width measured along x at depth z, for a half-width `across` measured across the lane
+static func lane_half_x(lane: int, z: float, across: float = 4.5) -> float:
+	var s: float = lane_slope(lane, z)
+	return across * sqrt(1.0 + s * s)
 const LANE_NAMES := ["Harbor", "Midway", "Orchard"]
 const LANE_HALF_WIDTH := 4.5
 const BULWARK_Z := 22.0
@@ -38,7 +108,7 @@ const GATE_Z := 47.0                  # Gatewarden pair per lane, at lane x -+ G
 const GATE_DX := 5.0
 const KEYSTONE_Z := 60.0
 const SPAWN_Z := 72.0                 # three spawn points 6 m apart behind the Keystone
-const MAP_HALF_X := 46.5              # walkable bounds 93 x 156 m (edge walls; the outer house rows stand at x -+42)
+const MAP_HALF_X := 54.0              # walkable bounds 108 x 156 m (round 10: outer lane 40 + wall 8 + 6); the real edge is the lozenge wall
 const MAP_HALF_Z := 78.0
 const WARDSTONE_X := 14.0
 const WARDSTONE_Z := 54.0
@@ -254,7 +324,7 @@ const SHARD_COLOSSUS := 800
 # round 3 (QA 2 SHOULD 4a): one tier-1 item (800) affordable at 0:00 (was 600)
 const SHARD_START := 800
 # round 3 (SHOULD 4c): the one place the version lives (menu subtitle; the HUD watermark should read it too)
-const VERSION := "1.8"
+const VERSION := "1.9"
 const SHARD_TRICKLE := 8        # shards/sec passive income
 # round 5 (spec MAIN 2 / SIDE A 2 item 1): abilities 1-4 unlock at these shards EARNED after the start grant
 # (player and bots; the player's --demo is exempt)
