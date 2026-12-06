@@ -1141,6 +1141,7 @@ func sell_item(item: Dictionary) -> void:
 			items_owned.remove_at(i); break
 	shards += int(item.cost * 0.5)
 	apply_items()
+	Audio.play("buy", -8.0, 0.8)   # round 7 AUDIO 4 item 3: selling sounds like buying, lower and quieter
 	emit_signal("shards_changed", shards)
 
 var respawn_timer := 0.0

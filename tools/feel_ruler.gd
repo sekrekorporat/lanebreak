@@ -247,6 +247,7 @@ func fx_lines() -> void:
 			"chainspark": from = g + Vector3(0, 1.4, 0); to = g + right * 8.0 + Vector3(0, 1.0, 0)
 		FX.cast(id, c, from, to, col)
 		var over := 0
+		var over2 := 0
 		var best := 0.0
 		for f in 150:
 			await get_tree().process_frame
@@ -264,9 +265,14 @@ func fx_lines() -> void:
 			var frac := maxf(hi.x - lo.x, 0.0) * maxf(hi.y - lo.y, 0.0) / (vs.x * vs.y)
 			best = maxf(best, frac)
 			if frac >= 0.03: over += 1
+			if frac >= 0.02: over2 += 1
 		var secs := over / 60.0
 		print("[fx] %-12s max %.1f %% of the frame, >= 3 %% for %.2f s" % [id, best * 100.0, secs])
-		_line("fx %s: screen box >= 3 %% (12 m)" % id, secs, 0.4, 99.0, "s", "[spec 05 SIDE A 1b] max %.1f %% of the frame; reference casts 10-15 %%" % (best * 100.0))
+		if id == "ashward":
+			# round 7 (spec SIDE A 2 item 4): a self-shield is a rim on the hero, so its line is >= 2 % of the frame
+			_line("fx %s: screen box >= 2 %% (12 m)" % id, over2 / 60.0, 0.4, 99.0, "s", "[spec 07 SIDE A 2.4] self-shield: a rim on the hero, not a 10-15 %% cast; max %.1f %% of the frame" % (best * 100.0))
+		else:
+			_line("fx %s: screen box >= 3 %% (12 m)" % id, secs, 0.4, 99.0, "s", "[spec 05 SIDE A 1b] max %.1f %% of the frame; reference casts 10-15 %%" % (best * 100.0))
 		for part in FX.FxPart.live_parts():
 			if part.fx_id == id: part.queue_free()
 		c.queue_free()
@@ -680,4 +686,32 @@ func side07a(main: Node) -> Array:
 	await tree.process_frame
 	var back: bool = hud.h.obj_plate.visible and hud.h.shards_plate.visible
 	out.append(["HUD hidden under the shop (visible while open: %s; objective + shards back on close: %s)" % [str(vis_open), str(back)], vis_open.is_empty() and back])
+	# 5. SIDE A 3 (AUDIO 4): mix numbers, intro sting, low-hp low-pass, 2 s end fade, 9 m edge fade
+	var sfx_i := AudioServer.get_bus_index("SFX")
+	var comp = AudioServer.get_bus_effect(sfx_i, 0) if AudioServer.get_bus_effect_count(sfx_i) > 0 else null
+	var mix_ok: bool = absf(float(Audio.BUS_DEFAULT.SFX) - 8.8) < 0.01 and comp is AudioEffectCompressor and absf(comp.ratio - 2.0) < 0.01 and absf(comp.threshold + 12.0) < 0.01
+	var st = Audio._streams.get("music_sting")
+	var st_len: float = st.get_length() if st else 0.0
+	var was_playing: bool = Audio.music.playing
+	if not was_playing: Audio.play_music(true)
+	var keep_hp: float = pl.hp
+	pl.hp = pl.max_hp * 0.2
+	for i in 40: await tree.physics_frame
+	var cut_low: float = Audio.lowpass_cutoff()
+	pl.hp = pl.max_hp
+	for i in 40: await tree.physics_frame
+	var cut_back: float = Audio.lowpass_cutoff()
+	pl.hp = keep_hp
+	Audio.play_music(false)
+	await tree.process_frame
+	var mid_fade: bool = Audio.is_fading() and Audio.music.playing
+	for i in 150: await tree.process_frame
+	var stopped: bool = not Audio.music.playing and not Audio.is_fading()
+	Audio.play_music(true)   # back on for the rest of the selftest
+	var cam_pos = Audio._listener_pos()
+	var e30 := 0.0; var e40 := 0.0
+	if cam_pos != null:
+		e30 = Audio.edge_db(cam_pos + Vector3(30, 0, 0)); e40 = Audio.edge_db(cam_pos + Vector3(40, 0, 0))
+	out.append(["music states + mix (SFX +%.1f dB, comp %s; sting %.2f s; low hp -> %.0f Hz, back %.0f Hz; end fade keeps playing %s then stops %s; edge 30 m %.1f dB, 40 m %.1f dB)" % [Audio.BUS_DEFAULT.SFX, "2:1 @ -12" if mix_ok else "?", st_len, cut_low, cut_back, str(mid_fade), str(stopped), e30, e40],
+		mix_ok and absf(st_len - 1.5) < 0.01 and cut_low < 1000.0 and cut_back > 19000.0 and mid_fade and stopped and e30 == 0.0 and e40 < -4.0 and e40 > -6.5])
 	return out
