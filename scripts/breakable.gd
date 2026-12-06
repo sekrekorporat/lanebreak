@@ -211,7 +211,9 @@ static func give_idol(h, ik: String, mn) -> void:
 	ib[ik] = int(ib.get(ik, 0)) + 1
 	h.set_meta("idol_buffs", ib)
 	if "idol_buffs" in h: h.set("idol_buffs", ib)
-	match ik:
+	if h.has_method("_apply_items") and "gun_pct" in h:
+		h._apply_items()   # round 11 MAIN 3 (QA 10 S2 1): a bot re-adds every idol in _apply_items (all 4 kinds, kept after purchases)
+	else: match ik:
 		"weapon":
 			if "gun_damage" in h: h.gun_damage *= 1.03
 		"health":

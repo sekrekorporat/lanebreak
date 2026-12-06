@@ -942,7 +942,7 @@ var _soften_next := -1.0
 func _pace_tick() -> void:
 	var f0: float = float(Data.PACE.late_soften_from)
 	if match_time >= f0 and match_time >= _soften_next:
-		_soften_next = (maxf(_soften_next, f0) if _soften_next >= 0.0 else f0) + 60.0
+		_soften_next = (floorf(match_time / 60.0) + 1.0) * 60.0   # once per match minute (a stage take starts late)
 		print("[pace] soften t=%.0f factor=%.2f" % [match_time, Tower.soften_at(match_time)])
 	if demo_stage != "" and _stage_on and match_time - _stage_t0 >= float(Data.PACE.stage_timeout):
 		_stage_end("timeout")
@@ -1054,9 +1054,13 @@ func _stage_setup() -> void:
 		on_keystone_phase2(ks)
 	var give := int(T * 11.0)
 	player.add_shards(give)
+	for id in Data.BOT_BUILDS.get(player.hero_id, []):   # the pilot buys its whole build now (it would wait 60 s)
+		var it: Dictionary = Data.item(id)
+		if not player.owns(id) and player.shards >= int(it.cost): player.buy_item(it)
+	if hud: hud.refresh_items()
 	for b in bots:
 		b.add_shards(give)
-		b._try_buy()
+		for i in Data.MAX_ITEMS: b._try_buy()   # one item per call
 	_stage_on = true
 	_stage_t0 = match_time
 	demo_end = 1e9

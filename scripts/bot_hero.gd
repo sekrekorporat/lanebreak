@@ -190,11 +190,18 @@ func _apply_items() -> void:
 		gun_pct += Data.invest_bonus("Weapon", sp.Weapon)
 		arcane += Data.invest_bonus("Arcana", sp.Arcana)
 		inv_hp = Data.invest_bonus("Vigor", sp.Vigor)
+	# round 11 MAIN 3 (QA 10 S2 1): idol buffs survive purchases, same formula as the player's (weapon x1.03, health +30,
+	# arcane +0.04, move x1.015 per idol)
+	var ib: Dictionary = get_meta("idol_buffs", {})
+	var n_w := int(ib.get("weapon", 0)); var n_h := int(ib.get("health", 0)); var n_a := int(ib.get("arcane", 0)); var n_m := int(ib.get("move", 0))
+	gun_pct = (1.0 + gun_pct) * pow(1.03, n_w) - 1.0
+	arcane += 0.04 * n_a
+	hp_add += 30.0 * n_h
 	var new_max := (base_max_hp + hp_add) * (1.0 + inv_hp)
 	if new_max > max_hp: hp += new_max - max_hp
 	max_hp = new_max
 	hp = minf(hp, max_hp)
-	speed = base_speed + ms
+	speed = (base_speed + ms) * pow(1.015, n_m)
 	stamina_max = 3 + st
 	atk_cd = base_atk_cd / (1.0 + fire_pct)
 	_update_bar()
