@@ -1,17 +1,21 @@
 extends RefCounted
 class_name NetIds
 ## Stable integer ids for every gameplay entity (NET-READY rule 3, William msg 38597).
-## Ids are 1, 2, 3 ... in register() call order within one match; reset() starts a new match.
+## Heroes get 1, 2, 3 ... (up to HERO_SLOTS) in register() call order, everything else HERO_SLOTS + 1, + 2 ...,
+## so the six heroes are ids 1-6 in every match whatever MAIN builds first (dens, towers); reset() starts a new match.
 ## Gameplay should refer to entities by id (later: the id is what goes over the network).
 ## Kinds: hero, grunt, den_creature, objective, projectile, orb, den, crate, idol, pickup.
 
-static var _next: int = 1
+const HERO_SLOTS := 32
+static var _next: int = HERO_SLOTS + 1
+static var _next_hero: int = 1
 static var _nodes: Dictionary = {}   # id -> Node
 static var _kinds: Dictionary = {}   # id -> kind
 
 static func reset() -> void:
 	# Nodes of the old match that leave later are ignored by _on_exit (it checks the node too).
-	_next = 1
+	_next = HERO_SLOTS + 1
+	_next_hero = 1
 	_nodes.clear()
 	_kinds.clear()
 
@@ -25,12 +29,16 @@ static func register(n: Node, kind: String) -> int:
 		if _nodes.has(old) and _nodes[old] == n:
 			return old
 	var id := _next
-	_next += 1
+	if kind == "hero" and _next_hero <= HERO_SLOTS:
+		id = _next_hero
+		_next_hero += 1
+	else:
+		_next += 1
 	_nodes[id] = n
 	_kinds[id] = kind
 	n.set_meta("net_id", id)
 	n.set_meta("net_kind", kind)
-	var wr := weakref(n)
+	var wr: WeakRef = weakref(n)
 	n.tree_exiting.connect(func(): _on_exit(id, wr.get_ref()), CONNECT_ONE_SHOT)
 	return id
 
