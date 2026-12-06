@@ -19,6 +19,9 @@ var index := 0           # Gatewarden 0/1 of its lane pair, Wardstone 0/1 of its
 var phase := 1
 const PHASE2_AT := 0.40
 const RING_R := 10.0
+# round 9 MAIN 2 item 5 (QA 8 S3: "finish it!" fired while the phase-2 break toast was up, two toasts at once): the
+# Keystone alarm fires at 20 % of its phase-2 health (40 % x 0.2 = 8 % of max hp), not at 50 %
+const ALARM_AT := 0.4 * 0.2
 const CRACK_INVULN := 4.0
 var _invuln_until := -1.0
 var phase2_at := -1.0           # match time of the break
@@ -116,6 +119,7 @@ func _ready() -> void:
 	var box := BoxShape3D.new()
 	var h := _height()
 	var w := 5.0 if kind == "Keystone" else 2.6
+	if kind == "Bulwark": w = BW_HIT_W   # round 9 MAIN 2 item 3: the hit box follows the bigger Bulwark model
 	box.size = Vector3(w, h, w)
 	cs.shape = box
 	cs.position.y = h/2.0
@@ -126,7 +130,7 @@ func _height() -> float:
 	match kind:
 		"Keystone": return 10.0
 		"Colossus": return 7.0 * VIS_Y
-		"Bulwark": return 5.0 * VIS_Y
+		"Bulwark": return 5.0 * BW_Y
 		"Wardstone": return 8.0
 		"Gatewarden": return 4.6
 	return 5.0
@@ -145,6 +149,11 @@ func locked() -> bool:
 # round 8 MAIN 3 item 2: Bulwark and Colossus models x1.35 in height (x1.15 in width) so they read at fight distance
 const VIS_Y := 1.35
 const VIS_XZ := 1.15
+# round 9 MAIN 2 item 3: the Bulwark reads at fight distance (V7: lit part ~95 px, asked >= 160): x1.75 tall, x1.4 wide,
+# with a team-colour lens head on a turning neck and a lit spine on its lane face
+const BW_Y := 1.75
+const BW_XZ := 1.4
+const BW_HIT_W := 2.6 * BW_XZ / VIS_XZ
 
 # ---------------- look (round 4 MAIN 2: objectives are landmarks, not a box with a ball) ----------------
 # Real game: the first lane objective is a figure about two hero heights tall with a burning head that fires a beam
@@ -157,6 +166,10 @@ var _seam_mats: Array = []     # Keystone seams / crack lines (emission set per 
 var _cracks: Array = []        # shown below 50 % hp
 var _rings: Array = []
 var _crystal_base_y := 0.0
+var _lens_mat: StandardMaterial3D
+var _core: MeshInstance3D
+var _core_mat: StandardMaterial3D
+var _flash_t := 0.0
 var _beam: MeshInstance3D
 var _beam_t := 0.0
 const BEAM_TIME := 0.15
@@ -305,12 +318,12 @@ func _build_visual(h: float) -> void:
 	elif kind == "Wardstone":
 		_build_wardstone(h)
 	else:
-		_build_bulwark(h / VIS_Y)
+		_build_bulwark(h / BW_Y)
 	if kind == "Bulwark" or kind == "Colossus":
 		# round 8 MAIN 3 item 2: the model parts move under one scaled node (collision box scaled by _height())
 		var model := Node3D.new()
 		model.name = "Model"
-		model.scale = Vector3(VIS_XZ, VIS_Y, VIS_XZ)
+		model.scale = Vector3(BW_XZ, BW_Y, BW_XZ) if kind == "Bulwark" else Vector3(VIS_XZ, VIS_Y, VIS_XZ)
 		var moved: Array = []
 		for i in range(before, get_child_count()): moved.append(get_child(i))
 		add_child(model)
@@ -323,8 +336,8 @@ func _build_visual(h: float) -> void:
 	ol.name = "ObjLight"
 	# blue team: a cool cyan-white with green >= blue, so lit walls never read as sky in lookcheck (blue = sky)
 	ol.light_color = Color(0.72, 0.92, 0.92) if team == Data.BLUE else Data.team_color(team).lightened(0.15)
-	ol.omni_range = 11.0 if kind == "Keystone" else 9.0
-	ol.light_energy = 2.6 if kind == "Keystone" else (1.9 if kind == "Colossus" else 1.6)
+	ol.omni_range = 18.0 if kind == "Keystone" else 9.0                 # round 9 MAIN 2 item 3: Keystone 11 -> 18 m
+	ol.light_energy = 2.0 if kind == "Keystone" else (1.9 if kind == "Colossus" else 1.6)
 	ol.shadow_enabled = false
 	ol.light_cull_mask = 1
 	var eye_local: Vector3 = Vector3(0, h, 0)
@@ -378,6 +391,17 @@ func _build_bulwark(h: float) -> void:
 	_crystal_base_y = h + 0.6
 	_eye = _make_crystal(Vector3(0, _crystal_base_y, 0), 1.1, 0.42)
 	_eye.name = "Crystal"
+	# round 9 MAIN 2 item 3: a team-colour lens (1.1 m across, energy 2.2) on the crystal's front; the crystal turns to
+	# its target (<= 120 deg/s, _animate), idle sweep +-30 deg; a lit spine runs up the lane face of the body
+	_lens_mat = _glow_mat(2.2)
+	var lens := MeshInstance3D.new()
+	var lm := CylinderMesh.new(); lm.top_radius = 0.55; lm.bottom_radius = 0.55; lm.height = 0.12; lm.radial_segments = 20; lm.rings = 1
+	lens.mesh = lm; lens.material_override = _lens_mat
+	lens.rotation_degrees = Vector3(90, 0, 0); lens.position = Vector3(0, 0, -0.5); lens.name = "Lens"
+	_eye.add_child(lens)
+	var spine := _box(Vector3(0.1, 3.3, 0.36), Vector3(-1.07, 2.35, 0), _glow_mat(1.6))
+	spine.name = "Spine"
+	parts += 2
 	for i in 2:
 		var ring := MeshInstance3D.new()
 		var tm := TorusMesh.new(); tm.inner_radius = 0.72; tm.outer_radius = 0.86; tm.rings = 18; tm.ring_segments = 6
@@ -461,6 +485,19 @@ func _build_keystone(h: float) -> void:
 		var w: float = 0.62 + (1.15 - 0.62) * (float(y) + 1.5) / 3.0
 		var s := _box(Vector3(w * 1.44, 0.07, w * 1.44), Vector3(0, y, 0), _crystal_mat, wedge)
 		s.rotation_degrees = Vector3(0, 0, 0)
+	# round 9 MAIN 2 item 3: an emissive core sphere 3.2 m across (energy 3.0, team colour) around the wedge; the
+	# Keystone's light reaches 18 m so the plaza floor is lit by it (ref: the core is the light source of the base)
+	_core = MeshInstance3D.new()
+	var sph := SphereMesh.new(); sph.radius = 1.6; sph.height = 3.2; sph.radial_segments = 24; sph.rings = 12
+	_core.mesh = sph
+	_core_mat = _glow_mat(3.0)
+	_core_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_core_mat.albedo_color.a = 0.78
+	_core.material_override = _core_mat
+	_core.position = Vector3(0, _crystal_base_y, 0)
+	_core.name = "Core"
+	add_child(_core)
+	parts += 1
 	# inner edge of the arch glows too
 	for i in 7:
 		var a := PI * (float(i) + 0.5) / 7.0
@@ -554,8 +591,14 @@ func in_ring(p: Vector3) -> bool:
 	return Vector2(p.x - global_position.x, p.z - global_position.z).length() <= RING_R
 
 # phase 2 damage factor: 0 when the source is outside the ring; 1 / 0.5 / 0 for 0 / 1 / 2+ defenders in the ring.
-# A grunt's source is its own position; a hero's hit counts when a living hero of the attacking team stands in the
-# ring (the hit has no shooter position: builder's rule, dev.md Decisions).
+# A grunt's source is its own position. A hero's hit: round 9 MAIN 2 item 2 (QA 8 S2 "ring leak": one allied bot in the
+# ring let everybody hit the Keystone from 18 m). With the shooter's position (hero_damage(), or Tower.shooter_pos set
+# by the caller) the shooter must stand in the ring. Without it (callers not yet passing it): the hit counts only when
+# at least one attacking hero is in the ring AND no living attacking hero stands outside the ring within SHOOT_R.
+const SHOOT_R := 45.0
+static var shooter_pos := Vector3.INF   # set by a hero's hit code right before take_damage (cleared after)
+var ring_blocked := 0                   # hero hits blocked because the shooter stood outside (selftest / [ring] log)
+var _ring_log_t := -99.0
 func ring_factor(from_team: int, from_creep: bool) -> float:
 	var inside := false
 	if from_creep and _src_pos != Vector3.INF:
@@ -564,9 +607,22 @@ func ring_factor(from_team: int, from_creep: bool) -> float:
 		for u in _grp("creep"):
 			if is_instance_valid(u) and u.get("team") == from_team and u.get("alive") and in_ring(u.global_position):
 				inside = true; break
+	elif _hero_src != Vector3.INF:
+		inside = in_ring(_hero_src)
 	else:
 		inside = heroes_in_ring(from_team) > 0
-	if not inside: return 0.0
+		if inside:
+			for hh in _grp("hero"):
+				if is_instance_valid(hh) and hh.get("team") == from_team and hh.get("alive") != false \
+						and not in_ring(hh.global_position) and _flat_dist(hh.global_position) <= SHOOT_R:
+					inside = false; break
+	if not inside:
+		if not from_creep:
+			ring_blocked += 1
+			if _match_time() - _ring_log_t > 10.0:
+				_ring_log_t = _match_time()
+				print("[ring] blocked outside shot t=%.1f team=%d" % [_match_time(), from_team])
+		return 0.0
 	var dn := heroes_in_ring(team)
 	return 1.0 if dn == 0 else (0.5 if dn == 1 else 0.0)
 
@@ -587,9 +643,32 @@ func _ring_tick(delta: float) -> void:
 
 # visual update, game time (called from _physics_process)
 func _animate(delta: float) -> void:
-	if _eye:
+	if _eye and kind == "Bulwark":
+		# round 9 MAIN 2 item 3: the head turns toward its target at <= 120 deg/s; idle: slow sweep +-30 deg
+		var want := 0.0
+		if _target_ok(_tgt):
+			var d: Vector3 = _tgt.global_position - _eye.global_position
+			want = atan2(-d.x, -d.z) - global_rotation.y
+		else:
+			want = deg_to_rad(30.0) * sin(_t * 0.5) + (PI if team == Data.BLUE else 0.0)
+		_eye.rotation.y = rotate_toward(_eye.rotation.y, want, deg_to_rad(120.0) * delta)
+		_eye.position.y = _crystal_base_y + 0.15 * sin(_t * 1.6)
+		if _lens_mat:
+			_flash_t = maxf(0.0, _flash_t - delta)
+			_lens_mat.emission_energy_multiplier = 4.0 if _flash_t > 0.0 else 2.2
+	elif _eye:
 		_eye.rotation.y += deg_to_rad(20.0) * delta
 		_eye.position.y = _crystal_base_y + 0.15 * sin(_t * 1.6)
+	if _core:
+		var tc := Data.team_color(team)
+		if phase == 2:
+			_core_mat.emission = tc.lerp(Color(1, 1, 1), 0.4)
+			_core_mat.emission_energy_multiplier = 3.6
+			_core.scale = Vector3.ONE * (1.15 + 0.15 * sin(_t * TAU))
+		else:
+			_core_mat.emission = tc
+			_core_mat.emission_energy_multiplier = 3.0 * (0.9 + 0.1 * sin(_t * PI))
+			_core.scale = Vector3.ONE
 	for i in _rings.size():
 		_rings[i].rotation.y += deg_to_rad(12.0 if i == 0 else -9.0) * delta
 	var hurt := hp < max_hp * 0.5
@@ -676,7 +755,7 @@ func _crack_tick(delta: float) -> void:
 	var a := max_hp * CRACK_FRAC
 	dmg_crack += minf(a, maxf(hp, 0.0))
 	hp -= a
-	if not _half_told and hp < max_hp * 0.5 and hp > 0.0:
+	if not _half_told and hp < max_hp * ALARM_AT and hp > 0.0:
 		_half_told = true
 		if mn and mn.has_method("on_keystone_half"): mn.on_keystone_half(self)
 	if _bar: _bar.set_ratio(hp / max_hp)
@@ -726,6 +805,7 @@ func _tick(delta: float) -> void:
 			# round 5 (QA 4 feel note 2: the beam showed at once, the 30 m/s bolt landed 0.40-0.66 s later): the beam IS
 			# the shot, so the damage lands on the frame the beam is drawn (selftest + ruler "tower beam to damage")
 			_fire_beam(tgt.global_position + Vector3(0, 0.8, 0))
+			_flash_t = 0.12
 			beam_frame = Engine.get_physics_frames()
 			if tgt.has_method("take_damage"):
 				tgt.take_damage(beam_damage_to(tgt), team, false, tgt.global_position + Vector3(0, 0.8, 0))
@@ -793,8 +873,23 @@ func grunt_damage(amount: float, from_team: int, hit_pos := Vector3.ZERO, src_po
 	_grunt_hit = false
 	_src_pos = Vector3.INF
 
+var _hero_src := Vector3.INF
+func _flat_dist(p: Vector3) -> float:
+	return Vector2(p.x - global_position.x, p.z - global_position.z).length()
+
+# round 9 MAIN 2 item 2: a hero's hit with the shooter's position (the phase-2 ring tests the shooter, not its allies)
+func hero_damage(amount: float, from_team: int, src_pos: Vector3, crit := false, hit_pos := Vector3.ZERO) -> void:
+	_hero_src = src_pos
+	take_damage(amount, from_team, crit, hit_pos)
+	_hero_src = Vector3.INF
+
 func take_damage(amount: float, from_team: int, crit := false, hit_pos := Vector3.ZERO) -> void:
 	if not alive or from_team == team:
+		return
+	if _hero_src == Vector3.INF and shooter_pos != Vector3.INF and not _grunt_hit:
+		_hero_src = shooter_pos
+		take_damage(amount, from_team, crit, hit_pos)
+		_hero_src = Vector3.INF
 		return
 	# heroes are blocked while protected; creeps always damage
 	var from_creep := _grunt_hit
@@ -835,7 +930,7 @@ func take_damage(amount: float, from_team: int, crit := false, hit_pos := Vector
 		_invuln_until = phase2_at + CRACK_INVULN
 		var m2 = get_node_or_null("/root/Main")
 		if m2 and m2.has_method("on_keystone_phase2"): m2.on_keystone_phase2(self)
-	if kind == "Keystone" and not _half_told and hp < max_hp * 0.5 and hp > 0.0:
+	if kind == "Keystone" and not _half_told and hp < max_hp * ALARM_AT and hp > 0.0:
 		_half_told = true
 		var mk = get_node_or_null("/root/Main")
 		if mk and mk.has_method("on_keystone_half"): mk.on_keystone_half(self)

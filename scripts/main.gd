@@ -107,6 +107,11 @@ func _ready() -> void:
 	ui.main = self
 	add_child(ui)
 	_build_menu()
+	if "--spawnscan" in args:   # round 9 MAIN 2 item 6: list what stands in front of the spawn points, then quit
+		for bl in spawn_exit_blockers(): print("[spawnscan] ", bl)
+		print("[spawnscan] done")
+		get_tree().quit()
+		return
 	if selftest:
 		_run_selftest()
 	elif "--ruler" in args:
@@ -847,11 +852,11 @@ func on_keystone_cracking(tw: Tower) -> void:
 	_toast("The enemy KEYSTONE is cracking — it will fall" if tw.team == Data.RED else "Your KEYSTONE is cracking — defend or lose")
 	print("[obj] %s Keystone cracking t=%.1f (unlocked %.0f s)" % [Data.team_name(tw.team), match_time, tw.unlocked_for()])
 
-# round 6 MAIN 1a item 5: Keystone at 50 % -> one toast + the objective alarm
+# round 6 MAIN 1a item 5: Keystone alarm -> one toast + the objective alarm (round 9 MAIN 2 item 5: at 20 % of the phase-2 health)
 func on_keystone_half(tw: Tower) -> void:
-	_toast("Enemy KEYSTONE below half — finish it!" if tw.team == Data.RED else "Your KEYSTONE is below half — defend the base!")
+	_toast("Enemy KEYSTONE nearly down — finish it!" if tw.team == Data.RED else "Your KEYSTONE is nearly down — defend the base!")
 	if Audio.has_method("objective_charge"): Audio.objective_charge(tw.global_position)
-	print("[obj] %s Keystone at 50 %% t=%.1f" % [Data.team_name(tw.team), match_time])
+	print("[obj] %s Keystone at %d %% (alarm, round 9: was 50 %%) t=%.1f" % [Data.team_name(tw.team), int(round(Tower.ALARM_AT * 100.0)), match_time])
 
 # ---- round 6 MAIN 3: death screen support ----
 var world_env_res: Environment
@@ -964,8 +969,11 @@ func hud_hitmark(crit := false, kill := false) -> void:
 
 var toast_log: Array = []   # every toast this match (selftest scans it for banned words)
 
+var toast_times: Array = []   # [match_time, text] per toast (round 9 MAIN 2 item 5: no two toasts at once)
+
 func _toast(txt: String) -> void:
 	toast_log.append(txt)
+	toast_times.append([match_time, txt])
 	if hud: hud.toast(txt)
 
 func _floating_text(world: Vector3, txt: String, col: Color) -> void:
@@ -1101,6 +1109,41 @@ func _min_font(root: Node, px: int) -> void:
 	for n in root.find_children("*", "Control", true, false):
 		if n is Label or n is Button or n is LineEdit or n is CheckBox or n is OptionButton:
 			if n.get_theme_font_size("font_size") < px: n.add_theme_font_size_override("font_size", px)
+
+# round 9 MAIN 2 item 6 (ref_compare V1 "first frame is a wall"): everything taller than 1.2 m whose footprint comes
+# within 8 m in front of a spawn point (front = toward the map centre, inside a 50 degree half-angle cone)
+const SPAWN_CLEAR_R := 8.0
+const SPAWN_CLEAR_H := 1.2
+func _front_hit(sp: Vector3, fwd: Vector3, c: Vector3, half: Vector2) -> bool:
+	# nearest point of the footprint box (axis-aligned, centre c, half size) to the spawn point
+	var q := Vector3(clampf(sp.x, c.x - half.x, c.x + half.x), 0, clampf(sp.z, c.z - half.y, c.z + half.y))
+	var d := Vector3(q.x - sp.x, 0, q.z - sp.z)
+	if d.length() > SPAWN_CLEAR_R: return false
+	if d.length() < 0.01: return true
+	var ahead := d.dot(fwd)
+	return ahead > 0.0 and ahead >= d.length() * cos(deg_to_rad(50.0))
+func spawn_exit_blockers() -> Array:
+	var out: Array = []
+	for t in [Data.BLUE, Data.RED]:
+		for ln in Data.LANES.size():
+			var sp := spawn_point(t, ln)
+			var fwd := Vector3(0, 0, -signf(sp.z))
+			for part in world._parts.keys():
+				for xf in world._parts[part]:
+					var tr: Transform3D = xf
+					var sx := tr.basis.x.length(); var sy := tr.basis.y.length(); var sz := tr.basis.z.length()
+					var hy := absf(tr.basis.y.y) * 0.5 + absf(tr.basis.x.y) * 0.5 + absf(tr.basis.z.y) * 0.5
+					var top := tr.origin.y + hy
+					if top <= SPAWN_CLEAR_H: continue
+					var hx := maxf(sx, sz) * 0.5
+					if _front_hit(sp, fwd, tr.origin, Vector2(hx, hx)): out.append("t%d ln%d part %s at %s top %.1f m" % [t, ln, part, str(tr.origin.snapped(Vector3.ONE * 0.1)), top])
+			for b in world.buildings:
+				if _front_hit(sp, fwd, b.pos, Vector2(b.size.x, b.size.z) * 0.5): out.append("t%d ln%d building at %s" % [t, ln, str(b.pos)])
+			for n in get_tree().get_nodes_in_group("cover"):
+				if _front_hit(sp, fwd, n.global_position, Vector2(1.1, 1.1)): out.append("t%d ln%d cover at %s" % [t, ln, str(n.global_position)])
+			for n in get_tree().get_nodes_in_group("tower"):
+				if _front_hit(sp, fwd, n.global_position, Vector2(1.3, 1.3)): out.append("t%d ln%d %s at %s" % [t, ln, n.kind, str(n.global_position)])
+	return out
 
 # round 9 MAIN 2 item 1: the pause box's rect and the viewport rect (selftest: box inside the viewport, centred)
 func pause_box_rect() -> Rect2:
@@ -1248,6 +1291,9 @@ func _demo_step(delta: float) -> void:
 		player.take_damage(player.hp + 1000.0, Data.RED, false, player.global_position)
 	if qa_view == "board" and demo_t > 1.5 and hud.has_method("show_board") and not hud.board_open():   # round 8 SIDE A 1 item 5
 		hud.show_board(true)
+	if qa_view == "pause" and not _qa_done and demo_t > 2.0 and state == S.PLAY:   # round 9 MAIN 2 item 1: fixed pause view
+		_qa_done = true
+		_toggle_pause()
 	if qa_view == "shop" and not _qa_done and demo_t > 1.5:
 		_qa_done = true
 		if hud.has_method("qa_shop_setup"): hud.qa_shop_setup()   # round 6 SIDE A 1 item 5
@@ -1619,7 +1665,11 @@ func _qa_cam_view() -> void:
 		_qa_cam.look_at(Vector3(0, 0, 0), Vector3(1, 0, 0))   # screen up = +x: z runs left-right
 		# the 150 m of fog washed the first render grey (blue domes hardly visible): no fog for the map view only
 		for we in find_children("*", "WorldEnvironment", true, false):
-			if we.environment: we.environment.fog_enabled = false
+			if we.environment:
+				we.environment.fog_enabled = false
+				we.environment.ambient_light_energy *= 3.0   # round 9 MAIN 2 item 7: map frame luma 36 -> >= 70
+		for dl in find_children("*", "DirectionalLight3D", true, false):
+			(dl as DirectionalLight3D).shadow_enabled = false   # shadows of the tall fronts hid one team's marks
 	else:
 		_qa_cam.fov = 70.0
 		_qa_cam.global_position = Vector3(0, 11.0, Data.RED_BASE_Z + 24.0)
@@ -1842,6 +1892,22 @@ func _selftest_ui(R: Array) -> void:
 	var paused_ok := state == S.PAUSE and get_tree().paused
 	var pfont := pause_min_font()
 	_check("pause menu text >= %d px on the canvas (smallest %d px)" % [PAUSE_FONT, pfont], pfont >= PAUSE_FONT and pfont < 999, R)
+	# round 9 MAIN 2 item 1 (REGRESSION r8: box off screen): the box lies inside the viewport and is centred
+	var win0: Vector2i = get_tree().root.size
+	var pbad: Array = []
+	var pinfo: Array = []
+	for wsz in [Vector2i(1280, 720), Vector2i(1920, 1080)]:
+		get_tree().root.size = wsz
+		await get_tree().process_frame
+		await get_tree().process_frame
+		var vr := get_viewport().get_visible_rect()
+		var pbr := pause_box_rect()
+		var pc := pbr.get_center() - vr.get_center()
+		pinfo.append("%dx%d: box %.0fx%.0f at %.0f,%.0f, centre off %.0f,%.0f" % [wsz.x, wsz.y, pbr.size.x, pbr.size.y, pbr.position.x, pbr.position.y, pc.x, pc.y])
+		if not (pbr.size.x > 100.0 and vr.encloses(pbr) and absf(pc.x) <= 20.0 and absf(pc.y) <= 20.0): pbad.append(str(wsz))
+	get_tree().root.size = win0
+	await get_tree().process_frame
+	_check("pause box inside the viewport at 1280x720 and 1920x1080 (%s)" % "; ".join(pinfo), pbad.is_empty(), R)
 	await _sim_key(KEY_ESCAPE)
 	_check("real input: Esc pauses, Esc resumes", paused_ok and state == S.PLAY and not get_tree().paused and mouse_wanted == cap, R)
 	await _sim_key(KEY_ESCAPE)
@@ -2212,8 +2278,31 @@ func _selftest_phase2(R: Array, pr: Tower) -> void:
 	dead_bot.alive = false; dead_bot._respawn_t = 30.0
 	var src_in := pr.global_position + Vector3(4, 0, 4)
 	var src_out := pr.global_position + Vector3(0, 0, 14)
+	# round 9 MAIN 2 item 5 (QA 8 bug 3): the QA case: 52 % -> 49 % (the old 50 % alarm), the shell breaks 1.5 s later
+	var nt0 := toast_times.size()
+	pr._half_told = false
+	pr.hp = pr.max_hp * 0.52
+	pr.grunt_damage(pr.max_hp * 0.03 / pr.grunt_mult(), Data.BLUE, pr.global_position, src_out)
+	match_time += 1.5
 	pr.hp = pr.max_hp * 0.45
 	pr.grunt_damage(pr.max_hp * 0.10 / pr.grunt_mult(), Data.BLUE, pr.global_position, src_out)
+	var t_p2: float = pr.phase2_at
+	var near_p2: Array = []
+	for tt in toast_times.slice(nt0):
+		if absf(float(tt[0]) - t_p2) <= 3.0 and not String(tt[1]).contains("shell broke"):
+			near_p2.append(tt[1])
+	# the alarm still fires: below 20 % of the phase-2 health (8 % of max)
+	var mt_a := match_time
+	match_time = t_p2 + Tower.CRACK_INVULN + 10.0
+	var hp_a := pr.hp
+	var na := toast_times.size()
+	pr.hp = pr.max_hp * (Tower.ALARM_AT + 0.01)
+	pr.grunt_damage(pr.max_hp * 0.02 / pr.grunt_mult(), Data.BLUE, pr.global_position, src_in)
+	var alarm_ok := false
+	for tt in toast_times.slice(na):
+		if String(tt[1]).contains("nearly down"): alarm_ok = true
+	pr.hp = hp_a; match_time = mt_a
+	_check("no second toast within 3.0 s of the phase-2 toast (%d: %s); the Keystone alarm moved to 20 %% of the phase-2 health (fires: %s)" % [near_p2.size(), ", ".join(near_p2), alarm_ok], near_p2.is_empty() and alarm_ok, R)
 	var flipped: bool = pr.phase == 2 and is_equal_approx(pr.hp, pr.max_hp * Tower.PHASE2_AT)
 	var respawned: bool = dead_bot.alive
 	var hpb := pr.hp
@@ -2243,6 +2332,35 @@ func _selftest_phase2(R: Array, pr: Tower) -> void:
 	player.global_position = pr.global_position + Vector3(0, 0, 6)
 	pr.take_damage(100.0, Data.BLUE, false, pr.global_position + Vector3(0, 4, 0))
 	var hero_in: float = hpb - pr.hp
+	# round 9 MAIN 2 item 2 (QA 8 S2 ring leak): the shooter's own position decides, not an ally's
+	var blues: Array = bots.filter(func(b): return b.team == Data.BLUE)
+	var hfull: float = 100.0 * pr.hero_mult()
+	blues[0].global_position = pr.global_position + Vector3(2, 0, 3)           # ally bot inside the ring
+	player.global_position = pr.global_position + Vector3(0, 0, 18)            # shooter at 18 m
+	var h0 := pr.hp
+	pr.hero_damage(100.0, Data.BLUE, player.global_position, false, pr.global_position + Vector3(0, 4, 0))
+	var leak_src: float = h0 - pr.hp
+	h0 = pr.hp
+	pr.take_damage(100.0, Data.BLUE, false, pr.global_position + Vector3(0, 4, 0))   # caller without a shooter position
+	var leak_nosrc: float = h0 - pr.hp
+	blues[0].global_position = Vector3(40, 0, 0)
+	player.global_position = pr.global_position + Vector3(0, 0, 6)
+	h0 = pr.hp
+	pr.hero_damage(100.0, Data.BLUE, player.global_position, false, pr.global_position + Vector3(0, 4, 0))
+	var s_full: float = h0 - pr.hp
+	reds[0].global_position = pr.global_position + Vector3(-3, 0, 2)
+	h0 = pr.hp
+	pr.hero_damage(100.0, Data.BLUE, player.global_position, false, pr.global_position + Vector3(0, 4, 0))
+	var s_one: float = h0 - pr.hp
+	reds[1].global_position = pr.global_position + Vector3(3, 0, 2)
+	h0 = pr.hp
+	pr.hero_damage(100.0, Data.BLUE, player.global_position, false, pr.global_position + Vector3(0, 4, 0))
+	var s_two: float = h0 - pr.hp
+	reds[0].global_position = Vector3(40, 0, 0); reds[1].global_position = Vector3(40, 0, 0)
+	_check("phase 2 ring leak closed: ally in the ring + shooter at 18 m -> %.0f (with shooter pos) / %.0f (without)" % [leak_src, leak_nosrc], is_equal_approx(leak_src, 0.0) and is_equal_approx(leak_nosrc, 0.0), R)
+	_check("phase 2 hero shooter inside, 0 defenders -> %.0f (full %.0f)" % [s_full, hfull], is_equal_approx(s_full, hfull), R)
+	_check("phase 2 hero shooter inside, 1 defender -> %.0f (x0.5)" % s_one, is_equal_approx(s_one, hfull * 0.5), R)
+	_check("phase 2 hero shooter inside, 2 defenders -> %.0f (blocked)" % s_two, is_equal_approx(s_two, 0.0), R)
 	# a second break does not respawn again
 	dead_bot.alive = false; dead_bot._respawn_t = 30.0
 	on_keystone_phase2(pr)
@@ -2424,13 +2542,15 @@ func _run_selftest() -> void:
 			if ch is CollisionShape3D: cs = ch
 		var bx: Vector3 = (cs.shape as BoxShape3D).size if cs else Vector3.ZERO
 		# round 8: Bulwark / Colossus hit boxes follow the x1.35 model (MAIN 3), Colossus 6000 hp (MAIN 2 item 3)
-		if tw.kind == "Bulwark": nums_ok = nums_ok and tw.max_hp == 1500.0 and tw.atk_range == 18.0 and tw.atk_dmg == 48.0 and bx.is_equal_approx(Vector3(2.6, 5 * Tower.VIS_Y, 2.6))
+		if tw.kind == "Bulwark": nums_ok = nums_ok and tw.max_hp == 1500.0 and tw.atk_range == 18.0 and tw.atk_dmg == 48.0 and bx.is_equal_approx(Vector3(Tower.BW_HIT_W, 5 * Tower.BW_Y, Tower.BW_HIT_W))
 		elif tw.kind == "Colossus": nums_ok = nums_ok and tw.max_hp == 6000.0 and tw.atk_range == 20.0 and tw.atk_dmg == 70.0 and bx.is_equal_approx(Vector3(2.6, 7 * Tower.VIS_Y, 2.6))
 		elif tw.kind == "Gatewarden": nums_ok = nums_ok and tw.max_hp == 1400.0 and tw.atk_range == 14.0 and tw.atk_dmg == 40.0
 		elif tw.kind == "Wardstone": nums_ok = nums_ok and tw.max_hp == 2600.0 and tw.atk_dmg == 0.0
 	var ksn: Tower = keystones[Data.BLUE]
 	nums_ok = nums_ok and ksn.max_hp == 6000.0 and ksn.atk_range == 22.0 and ksn.atk_dmg == 95.0
-	_check("objective hp / range / damage / hit box (round 8: Colossus 6000, hit boxes x1.35, Gatewarden 1400/14 m/40, Wardstone 2600 no attack)", nums_ok, R)
+	var sblk := spawn_exit_blockers()
+	_check("spawn exits clear: nothing taller than %.1f m within %.0f m in front of the 6 spawn points (%d%s)" % [SPAWN_CLEAR_H, SPAWN_CLEAR_R, sblk.size(), "" if sblk.is_empty() else ": " + ", ".join(sblk.slice(0, 3))], sblk.is_empty(), R)
+	_check("objective hp / range / damage / hit box (round 8: Colossus 6000, hit boxes x1.35, round 9: Bulwark box follows its x1.75 model, Gatewarden 1400/14 m/40, Wardstone 2600 no attack)", nums_ok, R)
 	var bt: Tower = keystones[Data.RED]
 	bt._fire_beam(bt.global_position + Vector3(0, 1, 15))
 	var beam_on: bool = bt._beam.visible

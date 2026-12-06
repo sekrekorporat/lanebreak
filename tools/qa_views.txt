@@ -1,3 +1,4 @@
 map 3
 base 3
 board 3
+pause 3

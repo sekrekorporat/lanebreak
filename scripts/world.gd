@@ -309,9 +309,23 @@ func _wants_sign(c: Vector3) -> bool:
 		if absf(c.x - float(lx)) <= 10.5: return true
 	return false
 
+# round 9 MAIN 2 item 3: one sign per post. Two sign texts sat on top of each other in each base gate (base view, r8):
+# a sign whose box centre is within SIGN_GAP m of an earlier sign's is not built.
+const SIGN_GAP := 1.5
+var _sign_spots: Array = []
+var signs_skipped := 0
+func _sign_free(p: Vector3) -> bool:
+	for q in _sign_spots:
+		if (q as Vector3).distance_to(p) < SIGN_GAP:
+			signs_skipped += 1
+			return false
+	_sign_spots.append(p)
+	return true
+
 func _sign(parent: Node3D, at: Vector3, rot: Basis) -> void:
 	var name_txt: String = SHOP_NAMES[_sign_i % SHOP_NAMES.size()]
 	_sign_i += 1
+	if not _sign_free(at): return
 	var w := maxf(2.4, 0.2 * name_txt.length() + 0.5)
 	_add("board", at, Vector3(w, 0.7, 0.08), rot)
 	var l := Label3D.new()
@@ -372,6 +386,9 @@ func blade_signs(parent: Node3D, lanes: Array, half_w: float) -> void:
 				var cy := 4.0
 				var near_x: float = mount_x + toward * 0.3
 				var cx: float = near_x + toward * bw * 0.5
+				if not _sign_free(Vector3(cx, cy, z)):
+					z += 14.0
+					continue
 				if not outer:
 					_add("iron", Vector3(mount_x, 2.35, z), Vector3(0.14, 4.7, 0.14))          # the post
 				var arm_len: float = bw + 0.35
