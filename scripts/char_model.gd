@@ -196,6 +196,48 @@ const LOOKS := {
 const UPPER := ["spine_02", "spine_03", "neck_01", "clavicle_l", "upperarm_l", "lowerarm_l", "hand_l",
 	"clavicle_r", "upperarm_r", "lowerarm_r", "hand_r"]
 const GUNMETAL := Color("#2B2E33")
+# round 7 (spec SIDE A 1, MUST 2): the coat albedo is ~0.01 linear (tint x the dark Ranger atlas), so more light
+# barely moves it. Every hero outfit / body / hood material gets an emission FLOOR = its own albedo x FLOOR_E, plus a
+# back rim; enemy heroes (team != the player's, always Data.RED) a stronger rim and a red emission add.
+# Real game: the hero is the brightest, most saturated thing in the over-shoulder frame, herocheck ratio 0.70-1.15
+# (IGN_FhJDzbVRSgE @ 0:50, 1:50, 3:00, measured in round 5). Enemy red: [design] readability at 25 m, not a reference feature.
+const FLOOR_E := 0.45
+const HERO_RIM := 0.6
+const HERO_RIM_TINT := 0.35
+const ENEMY_RIM := 0.9
+const ENEMY_RIM_TINT := 0.0
+const ENEMY_EMIT := Color("#FF5A4A")
+const ENEMY_EMIT_E := 0.12
+const GRUNT_FLOOR := 0.30
+var enemy_look := false
+var floor_n := 0       # materials that got the floor (selftest: N of N)
+var floor_of := 0      # hero materials that should carry it
+
+func _floor(m: BaseMaterial3D, col: Color) -> void:
+	floor_of += 1
+	m.emission_enabled = true
+	m.emission = col + ENEMY_EMIT * (ENEMY_EMIT_E / FLOOR_E) if enemy_look else col
+	m.emission_energy_multiplier = FLOOR_E
+	m.rim_enabled = true
+	m.rim = ENEMY_RIM if enemy_look else HERO_RIM
+	m.rim_tint = ENEMY_RIM_TINT if enemy_look else HERO_RIM_TINT
+	m.set_meta("floor", FLOOR_E)
+	floor_n += 1
+
+# selftest helper: how many hero materials carry the floor (emission on, energy FLOOR_E, meta set) out of all of them
+func floor_report() -> Dictionary:
+	var n := 0
+	var of := 0
+	for c in (skel.find_children("*", "MeshInstance3D", true, false) if skel else []):
+		var mi := c as MeshInstance3D
+		if mi.mesh == null or not mi.has_meta("hero_part"): continue
+		for si in mi.mesh.get_surface_count():
+			var m := mi.get_surface_override_material(si)
+			if m == null: continue
+			of += 1
+			if m is BaseMaterial3D and (m as BaseMaterial3D).emission_enabled and absf((m as BaseMaterial3D).emission_energy_multiplier - FLOOR_E) < 0.001 and m.has_meta("floor"): n += 1
+			elif m is ShaderMaterial and absf(float((m as ShaderMaterial).get_shader_parameter("floor_e")) - FLOOR_E) < 0.001: n += 1
+	return {"n": n, "of": of, "enemy": enemy_look}
 
 var hero_look := ""
 var aim_target := Vector3.ZERO    # world point the gun points at (set by player.gd / bot_hero.gd every frame)
@@ -226,6 +268,7 @@ class AimMod extends SkeletonModifier3D:
 func build_hero(id: String, team_col: Color, mark_col: Color) -> void:
 	hero_look = id
 	var L: Dictionary = LOOKS.get(id, LOOKS["vess"])
+	enemy_look = team_col.is_equal_approx(Data.team_color(Data.RED))   # the player is always Data.BLUE
 	build(L.coat, L.dark, team_col, 1.0, false)
 	if skel == null: return
 	if mesh: mesh.visible = false
@@ -306,6 +349,10 @@ uniform sampler2D tex : source_color, filter_linear_mipmap;
 uniform vec4 under : source_color = vec4(0.12, 0.11, 0.1, 1.0);
 uniform float neck_y = 1.48;
 uniform bool has_tex = true;
+uniform vec4 floor_col : source_color = vec4(0.0, 0.0, 0.0, 1.0);
+uniform float floor_e = 0.0;
+uniform float rim_amt = 0.0;
+uniform float rim_tint_amt = 0.5;
 varying float my;
 void vertex() { my = VERTEX.y; }
 void fragment() {
@@ -313,6 +360,9 @@ void fragment() {
 	float k = smoothstep(neck_y - 0.03, neck_y + 0.03, my);
 	ALBEDO = mix(under.rgb, c, k);
 	ROUGHNESS = mix(0.75, 0.6, k);
+	EMISSION = floor_col.rgb * floor_e * (1.0 - k);
+	RIM = rim_amt * (1.0 - k);
+	RIM_TINT = rim_tint_amt;
 }
 """
 var under_col := Color(0.12, 0.11, 0.1)
@@ -400,6 +450,13 @@ func _undershirt(m: MeshInstance3D) -> void:
 		if bt: sm.set_shader_parameter("tex", bt)
 		sm.set_shader_parameter("under", under_col)
 		sm.set_shader_parameter("neck_y", neck_y)
+		if hero_look != "":   # round 7 floor (only heroes; grunts never use this shader)
+			floor_of += 1; floor_n += 1
+			sm.set_shader_parameter("floor_col", under_col + ENEMY_EMIT * (ENEMY_EMIT_E / FLOOR_E) if enemy_look else under_col)
+			sm.set_shader_parameter("floor_e", FLOOR_E)
+			sm.set_shader_parameter("rim_amt", ENEMY_RIM if enemy_look else HERO_RIM)
+			sm.set_shader_parameter("rim_tint_amt", ENEMY_RIM_TINT if enemy_look else HERO_RIM_TINT)
+			m.set_meta("hero_part", true)
 		m.set_surface_override_material(si, sm)
 
 func _q_outfit(path: String, parts: Array, L: Dictionary) -> void:
@@ -427,6 +484,7 @@ func _q_outfit(path: String, parts: Array, L: Dictionary) -> void:
 				# look render, the base body's pale suit texture showed through as patches on the back)
 				var us := StandardMaterial3D.new(); us.albedo_color = L.dark.lightened(0.12); us.roughness = 0.9
 				us.grow = true; us.grow_amount = 0.012
+				_floor(us, us.albedo_color)
 				m.set_surface_override_material(si, us); continue
 			if src is BaseMaterial3D:
 				var d := (src as BaseMaterial3D).duplicate() as BaseMaterial3D
@@ -440,7 +498,10 @@ func _q_outfit(path: String, parts: Array, L: Dictionary) -> void:
 					d.albedo_color = coat_flat(tint)
 				d.rim_enabled = true; d.rim = 0.3; d.rim_tint = 0.6
 				d.grow = true; d.grow_amount = 0.02 if hit != "Head_Hood" else 0.03   # outfits fit a slimmer base than the hero body
+				# round 7 floor: own albedo for the flat coat / hood, tint x coat_flat for the textured pieces
+				_floor(d, d.albedo_color if d.albedo_texture == null else coat_flat(tint))
 				m.set_surface_override_material(si, d)
+		m.set_meta("hero_part", true)
 		skel.add_child(m); m.transform = Transform3D.IDENTITY; m.skeleton = NodePath("..")
 	q.free()
 
@@ -487,6 +548,18 @@ func _part(nm: String, bone: String, m: Mesh, mat: Material, off: Vector3, rot :
 func build_grunt(team: int, sc: float, ranged: bool) -> void:
 	build(GRUNT_CLOTH, GRUNT_CLOTH.darkened(0.25), Color(0, 0, 0), sc, ranged, 0.4)
 	_no_glow()
+	# round 7 (spec SIDE A 1 item 3): the body material gets an emission floor = albedo x 0.30 + team light x 0.10
+	# (marked "floor", so grunt_report still counts ONE team light)
+	if mesh:
+		var done := {}
+		for si in mesh.mesh.get_surface_count():
+			var bm := mesh.get_surface_override_material(si) as StandardMaterial3D
+			if bm == null or done.has(bm) or bm.albedo_color != GRUNT_CLOTH: continue
+			done[bm] = true
+			bm.emission_enabled = true
+			bm.emission = GRUNT_CLOTH * GRUNT_FLOOR + GRUNT_LIGHT.get(team, Color.BLACK) * 0.10
+			bm.emission_energy_multiplier = 1.0
+			bm.set_meta("floor", GRUNT_FLOOR)
 	if skel == null: return
 	var head := skel.get_bone_global_rest(skel.find_bone("Head")).origin if skel.find_bone("Head") >= 0 else Vector3(0, 1.57, 0)
 	var iron := _mat(GRUNT_IRON, 0.6, 0.45)
@@ -522,12 +595,12 @@ func grunt_report() -> Dictionary:
 	if mesh:
 		for si in mesh.mesh.get_surface_count():
 			var m2 := mesh.get_surface_override_material(si) as StandardMaterial3D
-			if m2 and m2.emission_enabled and m2.emission != Color(0, 0, 0): lights += 1
+			if m2 and m2.emission_enabled and m2.emission != Color(0, 0, 0) and not m2.has_meta("floor"): lights += 1
 	return {"parts": parts.keys(), "lights": lights}
 
 # mean colour (linear) of the green coat-cloth pixels of T_Ranger_BaseColor.png (44 % of the atlas), measured 5 Dec
 const COAT_TEX_LIN := Color(0.0195, 0.0482, 0.0095)
-const COAT_GAIN := 1.0
+const COAT_GAIN := 1.5   # round 7 (spec SIDE A 1, probe-tuned): the coat albedo x1.5 (sRGB); see side_a.md
 static func coat_flat(tint: Color) -> Color:
 	var l := tint.lightened(0.25).srgb_to_linear()
 	return Color(l.r * COAT_TEX_LIN.r, l.g * COAT_TEX_LIN.g, l.b * COAT_TEX_LIN.b).linear_to_srgb() * COAT_GAIN

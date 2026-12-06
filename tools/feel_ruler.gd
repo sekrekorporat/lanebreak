@@ -247,6 +247,7 @@ func fx_lines() -> void:
 			"chainspark": from = g + Vector3(0, 1.4, 0); to = g + right * 8.0 + Vector3(0, 1.0, 0)
 		FX.cast(id, c, from, to, col)
 		var over := 0
+		var over2 := 0
 		var best := 0.0
 		for f in 150:
 			await get_tree().process_frame
@@ -264,9 +265,14 @@ func fx_lines() -> void:
 			var frac := maxf(hi.x - lo.x, 0.0) * maxf(hi.y - lo.y, 0.0) / (vs.x * vs.y)
 			best = maxf(best, frac)
 			if frac >= 0.03: over += 1
+			if frac >= 0.02: over2 += 1
 		var secs := over / 60.0
 		print("[fx] %-12s max %.1f %% of the frame, >= 3 %% for %.2f s" % [id, best * 100.0, secs])
-		_line("fx %s: screen box >= 3 %% (12 m)" % id, secs, 0.4, 99.0, "s", "[spec 05 SIDE A 1b] max %.1f %% of the frame; reference casts 10-15 %%" % (best * 100.0))
+		if id == "ashward":
+			# round 7 (spec SIDE A 2 item 4): a self-shield is a rim on the hero, so its line is >= 2 % of the frame
+			_line("fx %s: screen box >= 2 %% (12 m)" % id, over2 / 60.0, 0.4, 99.0, "s", "[spec 07 SIDE A 2.4] self-shield: a rim on the hero, not a 10-15 %% cast; max %.1f %% of the frame" % (best * 100.0))
+		else:
+			_line("fx %s: screen box >= 3 %% (12 m)" % id, secs, 0.4, 99.0, "s", "[spec 05 SIDE A 1b] max %.1f %% of the frame; reference casts 10-15 %%" % (best * 100.0))
 		for part in FX.FxPart.live_parts():
 			if part.fx_id == id: part.queue_free()
 		c.queue_free()
@@ -441,7 +447,7 @@ func side06a(main: Node) -> Array:
 			if int(per.get("%s%d" % [cat, tier], 0)) != [0, 3, 3, 2, 2][tier]: rows_ok = false
 	out.append(["shop items: %d items, %d unique names, 3/3/2/2 per tier per category %s, tier 4 = 6400 %s, a glyph each %s, banned words %s" % [Data.ITEMS.size(), names.size(), str(rows_ok), str(t4_ok), str(glyph_ok), str(banned)],
 		Data.ITEMS.size() == 30 and names.size() == 30 and rows_ok and t4_ok and glyph_ok and banned.is_empty()])
-	# 2. spending bonus: +5 % weapon damage at 800 spent, gone after selling (player), interface for MAIN's bots
+	# 2. spending bonus: +7 % weapon damage at 800 spent (round 7 table), gone after selling (player), interface for MAIN's bots
 	pl.items_owned = []
 	pl.apply_items()
 	var dmg0: float = pl.gun_damage
@@ -452,9 +458,9 @@ func side06a(main: Node) -> Array:
 	pl.sell_item(Data.item("w2"))
 	var b2: float = pl.invest.Weapon
 	var dmg2: float = pl.gun_damage
-	var steps_ok: bool = absf(Data.invest_bonus("Vigor", 2400) - 0.12) < 0.001 and absf(Data.invest_bonus("Arcana", 12800) - 0.34) < 0.001 and Data.invest_bonus("Weapon", 799) == 0.0
+	var steps_ok: bool = absf(Data.invest_bonus("Vigor", 1600) - 0.14) < 0.001 and absf(Data.invest_bonus("Arcana", 7200) - 0.38) < 0.001 and Data.invest_bonus("Weapon", 799) == 0.0
 	out.append(["spending bonus: 800 spent in Weapon -> +%d %% (damage %.1f -> %.1f), sold -> +%d %% (%.1f); table steps %s" % [roundi(b1 * 100), dmg0, dmg1, roundi(b2 * 100), dmg2, str(steps_ok)],
-		bought and absf(b1 - 0.05) < 0.001 and absf(dmg1 - dmg0 * 1.05) < 0.01 and b2 == 0.0 and absf(dmg2 - dmg0) < 0.01 and steps_ok])
+		bought and absf(b1 - 0.07) < 0.001 and absf(dmg1 - dmg0 * 1.07) < 0.01 and b2 == 0.0 and absf(dmg2 - dmg0) < 0.01 and steps_ok])
 	# 3. the board: open with real input, 4 tier rows, >= 10 tiles, owned stamp + dimmed tile, detail, bar, layout, fonts
 	pl.items_owned = [Data.item("w1")]
 	pl.apply_items()
@@ -629,4 +635,83 @@ func side05a(main: Node) -> Array:
 	var bus := AudioServer.get_bus_index("Ambience")
 	out.append(["street ambience: %.1f s loop (%s) on bus Ambience at %.0f dB" % [amb_len, "loops" if amb and amb.loop_mode == AudioStreamWAV.LOOP_FORWARD else "no loop", AudioServer.get_bus_volume_db(bus) if bus >= 0 else 0.0],
 		amb != null and amb_len >= 28.0 and amb.loop_mode == AudioStreamWAV.LOOP_FORWARD and bus >= 0 and absf(AudioServer.get_bus_volume_db(bus) - Audio.amb_target_db()) < 0.5 and Audio.amb_target_db() <= -19.5])
+	return out
+
+# ---- round 7 SIDE A (spec 07): hero emission floor, spending bonus table, no refill while dead, HUD under the shop ----
+func side07a(main: Node) -> Array:
+	var out: Array = []
+	var tree: SceneTree = main.get_tree()
+	var pl: Node = main.player
+	var hud = main.hud
+	# 1. SIDE A 1: every hero outfit / body / hood material carries the 0.45 floor; enemy heroes get the enemy look
+	var n := 0; var of := 0; var enemy_ok := true; var txt: Array = []
+	var heroes: Array = [pl]
+	for b in main.bots: heroes.append(b)
+	for hn in heroes:
+		if not is_instance_valid(hn) or hn.get("model") == null: continue
+		var r: Dictionary = hn.model.floor_report()
+		n += int(r.n); of += int(r.of)
+		if bool(r.enemy) != (int(hn.team) != int(pl.team)): enemy_ok = false
+		txt.append("%s%s %d/%d" % [hn.hero_id if hn.get("hero_id") != null else "?", " (enemy)" if r.enemy else "", r.n, r.of])
+	out.append(["hero materials carry the %.2f floor (%d of %d; %s)" % [CharModel.FLOOR_E, n, of, ", ".join(txt)], of >= 4 * heroes.size() and n == of and enemy_ok])
+	# 2. SIDE A 2 item 1: the round-7 spending bonus table
+	var w32 := Data.invest_bonus("Weapon", 3200)
+	out.append(["spending bonus: +%d %% weapon at 3,200 spent (+20 %%), next step 1,600 after 800, Vigor 7,200 -> +%d %%" % [roundi(w32 * 100), roundi(Data.invest_bonus("Vigor", 7200) * 100)],
+		absf(w32 - 0.20) < 0.001 and Data.INVEST_STEPS[1] == 1600 and absf(Data.invest_bonus("Vigor", 7200) - 0.44) < 0.001])
+	# 3. SIDE A 2 item 2: buying while dead keeps hp at 0 (QA 6 bug 3)
+	var keep_items: Array = pl.items_owned.duplicate()
+	var keep_shards: int = pl.shards
+	var keep_alive: bool = pl.alive
+	pl.items_owned = []
+	pl.apply_items()
+	pl.alive = false
+	pl.hp = 0.0
+	pl.shards = 1600
+	var bought: bool = pl.buy_item(Data.item("v1"))
+	var hp_buy: float = pl.hp
+	pl.sell_item(Data.item("v1"))
+	var hp_sell: float = pl.hp
+	pl.alive = keep_alive
+	pl.items_owned = keep_items
+	pl.apply_items()
+	pl.hp = pl.max_hp
+	pl.shards = keep_shards
+	out.append(["buying while dead keeps hp at 0 (bought %s: hp %.0f, sold: hp %.0f)" % [str(bought), hp_buy, hp_sell], bought and hp_buy == 0.0 and hp_sell == 0.0])
+	# 4. SIDE A 2 item 3: objective plate, toast and big shard counter hidden while the shop is open, back on close
+	hud.toast("selftest toast")
+	hud.open_shop()
+	await tree.process_frame
+	var vis_open: Array = hud.under_shop_visible()
+	hud.close_shop(false)
+	await tree.process_frame
+	var back: bool = hud.h.obj_plate.visible and hud.h.shards_plate.visible
+	out.append(["HUD hidden under the shop (visible while open: %s; objective + shards back on close: %s)" % [str(vis_open), str(back)], vis_open.is_empty() and back])
+	# 5. SIDE A 3 (AUDIO 4): mix numbers, intro sting, low-hp low-pass, 2 s end fade, 9 m edge fade
+	var sfx_i := AudioServer.get_bus_index("SFX")
+	var comp = AudioServer.get_bus_effect(sfx_i, 0) if AudioServer.get_bus_effect_count(sfx_i) > 0 else null
+	var mix_ok: bool = absf(float(Audio.BUS_DEFAULT.SFX) - 8.8) < 0.01 and comp is AudioEffectCompressor and absf(comp.ratio - 2.0) < 0.01 and absf(comp.threshold + 12.0) < 0.01
+	var st = Audio._streams.get("music_sting")
+	var st_len: float = st.get_length() if st else 0.0
+	var was_playing: bool = Audio.music.playing
+	if not was_playing: Audio.play_music(true)
+	var keep_hp: float = pl.hp
+	pl.hp = pl.max_hp * 0.2
+	for i in 40: await tree.physics_frame
+	var cut_low: float = Audio.lowpass_cutoff()
+	pl.hp = pl.max_hp
+	for i in 40: await tree.physics_frame
+	var cut_back: float = Audio.lowpass_cutoff()
+	pl.hp = keep_hp
+	Audio.play_music(false)
+	await tree.process_frame
+	var mid_fade: bool = Audio.is_fading() and Audio.music.playing
+	for i in 150: await tree.process_frame
+	var stopped: bool = not Audio.music.playing and not Audio.is_fading()
+	Audio.play_music(true)   # back on for the rest of the selftest
+	var cam_pos = Audio._listener_pos()
+	var e30 := 0.0; var e40 := 0.0
+	if cam_pos != null:
+		e30 = Audio.edge_db(cam_pos + Vector3(30, 0, 0)); e40 = Audio.edge_db(cam_pos + Vector3(40, 0, 0))
+	out.append(["music states + mix (SFX +%.1f dB, comp %s; sting %.2f s; low hp -> %.0f Hz, back %.0f Hz; end fade keeps playing %s then stops %s; edge 30 m %.1f dB, 40 m %.1f dB)" % [Audio.BUS_DEFAULT.SFX, "2:1 @ -12" if mix_ok else "?", st_len, cut_low, cut_back, str(mid_fade), str(stopped), e30, e40],
+		mix_ok and absf(st_len - 1.5) < 0.01 and cut_low < 1000.0 and cut_back > 19000.0 and mid_fade and stopped and e30 == 0.0 and e40 < -4.0 and e40 > -6.5])
 	return out

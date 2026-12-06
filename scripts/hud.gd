@@ -716,6 +716,7 @@ func open_shop() -> void:
 	shop_ui = load("res://scripts/shop_ui.gd").new()
 	shop_layer.add_child(shop_ui)
 	shop_ui.setup(self, player)
+	_under_shop(true)
 	if _qa_hover:
 		var t = shop_ui.selected_tile()
 		if t: t.hovered = true; t._refresh()
@@ -736,7 +737,28 @@ func close_shop(sound := true) -> void:
 	if shop_layer and is_instance_valid(shop_layer):
 		shop_layer.queue_free()
 		if sound: Audio.play_ui("shop_close", -8.0)
+		_under_shop(false)
 	shop_layer = null
+
+## round 7 (QA 6 bug 4): the objective plate, the toast and the big shard counter showed through the shop board.
+## They hide while the shop is open and come back on close (the toast only with its next message).
+func _under_shop(open: bool) -> void:
+	for key in ["obj_plate", "shards_plate", "toast_plate"]:
+		var c = h.get(key)
+		if c == null or not is_instance_valid(c): continue
+		if open:
+			(c as CanvasItem).visible = false
+		elif key != "toast_plate":
+			(c as CanvasItem).visible = true
+	if open and _toast_tw and _toast_tw.is_valid(): _toast_tw.kill()
+
+## selftest helper: names of the HUD plates that are visible while the shop is open (should be none of the three)
+func under_shop_visible() -> Array:
+	var out: Array = []
+	for key in ["obj_plate", "shards_plate", "toast_plate"]:
+		var c = h.get(key)
+		if c != null and is_instance_valid(c) and (c as CanvasItem).is_visible_in_tree(): out.append(key)
+	return out
 
 # every shop button clicks on the UI bus (keeps playing while the tree is paused, see audio.gd)
 func _click(b: BaseButton) -> void:

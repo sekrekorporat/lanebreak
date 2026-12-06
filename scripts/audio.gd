@@ -18,7 +18,15 @@ const SR_GUN := 44100
 const SETTINGS := "user://settings.cfg"
 # Round 6 (SOUND 5 AUDIO 3 item 1): round 4's capture read -27.3 LUFS / peak -12.1 dBFS, so SFX +8, UI +4 and
 # Music +3 dB against the old numbers (start point of the package; the master limiter keeps peaks under 0 dBFS).
-const BUS_DEFAULT := {"Master": 0.0, "Music": -10.0, "SFX": 6.0, "UI": 0.0}
+# Round 7 (SOUND 6 AUDIO 4 item 1): the v1.6 capture read -20.8 LUFS integrated, LRA 5.2 LU, peak -4.3 dBFS, 0 clipped,
+# so SFX moves by (-18 - -20.8) = +2.8 dB -> +8.8, and because LRA < 6 LU the SFX compressor goes to 2:1 at -12 dB.
+const BUS_DEFAULT := {"Master": 0.0, "Music": -10.0, "SFX": 8.8, "UI": 0.0}
+const SFX_COMP_RATIO := 2.0
+const SFX_COMP_THRESHOLD := -12.0
+const EDGE_FADE := 9.0        # round 7 AUDIO 4 item 3: linear fade over the last 9 m before the 45 m 3D cut
+const LOWHP_CUT := 900.0      # round 7 AUDIO 4 item 2b: Music bus low-pass while the player's hp < 30 %
+const LOWHP_RAMP := 0.4
+const END_FADE := 2.0         # round 7 AUDIO 4 item 2c: play_music(false) fades both stems over 2 s
 const POOL3D := 24
 const MAX_PER_NAME := 4
 const UNIT_SIZE := 6.0
@@ -49,6 +57,7 @@ func _ready() -> void:
 	_audiolog = "--audiolog" in OS.get_cmdline_user_args()
 	_streams["shoot"] = _make(0.14, Callable(self, "_v_gun_light"), SR_GUN)
 	_streams["shoot_heavy"] = _make(0.18, Callable(self, "_v_gun_heavy"), SR_GUN)
+	_streams["music_sting"] = _make(1.5, Callable(self, "_v_sting"), SR_GUN)
 	_streams["creep_shot"] = _make(0.06, Callable(self, "_v_creep_shot"), SR_GUN)
 	_streams["tower_shot"] = _make(0.30, Callable(self, "_v_tower_shot"), SR_GUN)
 	_streams["hit"]   = _make(0.06, Callable(self, "_v_hit"))
@@ -154,9 +163,16 @@ func _setup_buses() -> void:
 	var sfx := AudioServer.get_bus_index("SFX")
 	if AudioServer.get_bus_effect_count(sfx) == 0:
 		var c := AudioEffectCompressor.new()
-		c.threshold = -14.0
-		c.ratio = 3.0
+		c.threshold = SFX_COMP_THRESHOLD
+		c.ratio = SFX_COMP_RATIO
 		AudioServer.add_bus_effect(sfx, c)
+	# round 7 AUDIO 4 item 2b: low-pass on the Music bus, off (disabled, cutoff 20 kHz) until the player is low
+	var mb := AudioServer.get_bus_index("Music")
+	if mb >= 0 and _music_lp_idx() < 0:
+		var lp := AudioEffectLowPassFilter.new()
+		lp.cutoff_hz = 20000.0
+		AudioServer.add_bus_effect(mb, lp)
+		AudioServer.set_bus_effect_enabled(mb, AudioServer.get_bus_effect_count(mb) - 1, false)
 	if AudioServer.get_bus_effect_count(0) == 0:
 		var lim := AudioEffectHardLimiter.new()
 		AudioServer.add_bus_effect(0, lim)
@@ -219,20 +235,100 @@ func build_volume_rows(parent: Node) -> Array:
 	return sliders
 
 # ---------------- music ----------------
+# Round 7 (SOUND 6 AUDIO 4 item 2, own synth): (a) a 1.5 s intro sting (taiko hit + low brass fifth, D minor) on the
+# first play_music(true) of a match; (b) a 900 Hz low-pass on the Music bus (0.4 s ramp) while the player's hp < 30 %;
+# (c) play_music(false) fades both stems over 2.0 s instead of cutting. --audiolog prints [sndmusic] lines.
+var _sting_done := false
+var _sting_p: AudioStreamPlayer
+var _end_tw: Tween
+var _fading := false
+var _lp_mix := 0.0
+var _lp_on := false
+
 func play_music(on := true) -> void:
 	if music.stream == null: return
-	if on and not music.playing:
-		music.play()
-		if music_fight.stream: music_fight.play()
+	if on and (not music.playing or _fading):
+		if _end_tw and _end_tw.is_valid(): _end_tw.kill()
+		_fading = false
+		if not music.playing:
+			music.play()
+			if music_fight.stream: music_fight.play()
 		_fight_mix = 0.0
 		music.volume_db = 0.0
 		music_fight.volume_db = -80.0
+		if not _sting_done:
+			_sting_done = true
+			_play_sting()
 	elif not on:
-		music.stop()
-		music_fight.stop()
+		_sting_done = false
+		_set_lowpass(0.0)
+		if not music.playing or _fading: return
+		_fading = true
+		if _audiolog: print("[sndmusic] t=%.2f end fade %.1f s" % [_t, END_FADE])
+		if _end_tw and _end_tw.is_valid(): _end_tw.kill()
+		_end_tw = create_tween().set_parallel(true)
+		_end_tw.set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
+		_end_tw.tween_property(music, "volume_db", -60.0, END_FADE)
+		if music_fight.playing: _end_tw.tween_property(music_fight, "volume_db", -60.0, END_FADE)
+		_end_tw.chain().tween_callback(_end_fade_done)
+
+func _end_fade_done() -> void:
+	if not _fading: return
+	_fading = false
+	music.stop()
+	music_fight.stop()
+
+func is_fading() -> bool:
+	return _fading
+
+func _play_sting() -> void:
+	if not _streams.has("music_sting"): return
+	if _sting_p == null:
+		_sting_p = AudioStreamPlayer.new()
+		_sting_p.bus = "Music"
+		_sting_p.process_mode = Node.PROCESS_MODE_ALWAYS
+		add_child(_sting_p)
+	_sting_p.stream = _streams["music_sting"]
+	_sting_p.volume_db = -1.5
+	_sting_p.play()
+	if _audiolog: print("[sndmusic] t=%.2f intro sting 1.5 s" % _t)
+
+func _music_lp_idx() -> int:
+	var mb := AudioServer.get_bus_index("Music")
+	if mb < 0: return -1
+	for i in AudioServer.get_bus_effect_count(mb):
+		if AudioServer.get_bus_effect(mb, i) is AudioEffectLowPassFilter: return i
+	return -1
+
+# k = 0 (off) .. 1 (900 Hz); the cutoff moves on a log scale so the ramp sounds even
+func _set_lowpass(k: float) -> void:
+	_lp_mix = clampf(k, 0.0, 1.0)
+	var i := _music_lp_idx()
+	if i < 0: return
+	var mb := AudioServer.get_bus_index("Music")
+	var lp := AudioServer.get_bus_effect(mb, i) as AudioEffectLowPassFilter
+	lp.cutoff_hz = exp(lerpf(log(20000.0), log(LOWHP_CUT), _lp_mix))
+	AudioServer.set_bus_effect_enabled(mb, i, _lp_mix > 0.001)
+
+func lowpass_cutoff() -> float:
+	var i := _music_lp_idx()
+	if i < 0 or not AudioServer.is_bus_effect_enabled(AudioServer.get_bus_index("Music"), i): return 20000.0
+	return (AudioServer.get_bus_effect(AudioServer.get_bus_index("Music"), i) as AudioEffectLowPassFilter).cutoff_hz
+
+func _lowhp_tick(delta: float) -> void:
+	var p = _player()
+	var low := false
+	if p and is_instance_valid(p) and p.get("alive") and float(p.get("max_hp")) > 0.0:
+		low = float(p.hp) < 0.3 * float(p.max_hp)
+	if low != _lp_on:
+		_lp_on = low
+		if _audiolog: print("[sndmusic] t=%.2f lowhp %s" % [_t, "on" if low else "off"])
+	var tgt := 1.0 if low else 0.0
+	if _lp_mix != tgt: _set_lowpass(move_toward(_lp_mix, tgt, delta / LOWHP_RAMP))
 
 func _music_tick(delta: float) -> void:
-	if not music.playing or music_fight.stream == null: return
+	if not music.playing or music_fight.stream == null or _fading: return
+	_lowhp_tick(delta)
 	var p = _player()
 	var hot := false
 	if p and is_instance_valid(p) and p.alive:
@@ -308,6 +404,14 @@ func audible_at(pos: Vector3) -> bool:
 	if lp == null: return true
 	return (lp as Vector3).distance_to(pos) < MAX_DIST
 
+## round 7 AUDIO 4 item 3: 0 dB inside 36 m, then a linear gain down to 0 at the 45 m cut (no audible step)
+func edge_db(pos: Vector3) -> float:
+	var lp = _listener_pos()
+	if lp == null: return 0.0
+	var d := (lp as Vector3).distance_to(pos)
+	if d <= MAX_DIST - EDGE_FADE: return 0.0
+	return linear_to_db(maxf((MAX_DIST - d) / EDGE_FADE, 0.001))
+
 func pool3d_size() -> int:
 	return _pool3d.size()
 
@@ -333,7 +437,7 @@ func play_at(name: String, pos: Vector3, vol_db := -6.0, pitch := 1.0) -> bool:
 	q.stop()
 	q.stream = _stream_for(name)
 	q.global_position = pos
-	q.volume_db = vol_db
+	q.volume_db = vol_db + edge_db(pos)
 	q.pitch_scale = pitch * randf_range(0.97, 1.03)
 	q.set_meta("snd", name)
 	_p3_t[pick] = _t
@@ -576,6 +680,32 @@ func _env(t: float, dur: float, a := 0.005, d := 0.5) -> float:
 	if t < a:
 		return t / a
 	return pow(max(0.0, 1.0 - (t - a) / (dur - a)), d)
+
+# Round 7 intro sting (own synth, 1.5 s, D minor): a taiko hit (pitch-dropping sine + skin noise) under a low brass
+# fifth D2 + A2 (+ D3) with a 0.06 s swell and a long fall. Peak-normalised to 0.9 by _make; played at -1.5 dB.
+var _st_ph := [0.0, 0.0, 0.0, 0.0]
+var _st_lp := 0.0
+func _v_sting(t: float, dur: float) -> float:
+	if t == 0.0: _st_ph = [0.0, 0.0, 0.0, 0.0]; _st_lp = 0.0
+	var sr := float(SR_GUN)
+	# taiko: 110 -> 52 Hz body over 0.25 s, skin = low-passed noise burst
+	var fb := lerpf(110.0, 52.0, minf(t / 0.25, 1.0))
+	_st_ph[0] += TAU * fb / sr
+	var drum := sin(_st_ph[0]) * exp(-t * 6.0) * 1.1
+	_st_lp += (_noise() - _st_lp) * 0.12
+	drum += _st_lp * exp(-t * 28.0) * 1.6
+	# brass fifth: band-limited saw (6 partials) on D2 73.42, A2 110.0, D3 146.83
+	var br := 0.0
+	var fr := [73.42, 110.0, 146.83]
+	var gains := [1.0, 0.8, 0.45]
+	for v in 3:
+		_st_ph[v + 1] += TAU * fr[v] / sr
+		var sw := 0.0
+		for h in range(1, 7):
+			sw += sin(_st_ph[v + 1] * h) / h * (1.0 if h < 4 else 0.5)
+		br += sw * gains[v]
+	var env := minf(t / 0.06, 1.0) * (1.0 - smoothstep(0.35, dur, t)) * (0.85 + 0.15 * sin(TAU * 5.0 * t))
+	return drum + br * env * 0.32
 
 func _noise() -> float:
 	return randf_range(-1.0, 1.0)

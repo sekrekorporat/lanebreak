@@ -485,6 +485,12 @@ static func _ashward(root: Node, caster: Node3D, c: Color) -> void:
 		pivot.add_child(card)
 		card.position = Vector3(cos(ang) * 0.5, (0.15 + 1.1 * fmod(k * 0.37, 1.0)) , sin(ang) * 0.5)   # pivot is x2 wide -> 1.0 m
 	_light(root, caster.global_position + chest, c, 0.7, 3.5, dur)
+	# round 7 (spec SIDE A 2 item 4, BUILDER 6's question): a thin amber ring on the ground at cast, radius 2.2 m,
+	# ~0.12 m band, alpha 0.5, fades over 0.6 s, mix blend (never a ground wash), no light. Stays where it was cast.
+	var ring := _part(root, "ashward", _plane(Vector2(4.4, 4.4)), _mat(_hot(c), 1.0, 1, false), caster.global_position + Vector3(0, 0.06, 0), [0.02, 0.0, 0.6])
+	ring.a_max = 0.5
+	ring.mat.set_shader_parameter("inner", 0.96)
+	ring.set_meta("ground_ring", true)
 
 static func _pyreclaim(root: Node, caster: Node3D, from: Vector3, c: Color) -> void:
 	var g := Vector3(caster.global_position.x, caster.global_position.y, caster.global_position.z)

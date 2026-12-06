@@ -131,9 +131,12 @@ const CATS := ["Weapon", "Vigor", "Arcana"]
 const TIER_COST := [0, 800, 1600, 3200, 6400]
 # round 6 (spec SIDE A 1 item 4) spending bonus [design, own numbers]: shards spent in a category (items owned now)
 # -> a bonus while they are owned. Real game: a per-category bar that grows with what you spend there.
-const INVEST_STEPS := [800, 2400, 4800, 8000, 12800]
-const INVEST_BONUS := {"Weapon": [0.05, 0.10, 0.16, 0.24, 0.34], "Vigor": [0.06, 0.12, 0.20, 0.30, 0.42],
-	"Arcana": [0.05, 0.10, 0.16, 0.24, 0.34]}
+# round 7 (spec SIDE A 2 item 1): steps closer together and bigger, so what you buy is felt. Real game: Weapon +18 % at
+# 3,200 spent, +46 % at 4,800, a step every 800 early (DattoDoesDeadlock jloym5Qs7lo @ 3:21-4:31, QA 6's reading).
+# Ours stays a little under on purpose (bots get it too; the Keystone phase was tuned on the old table).
+const INVEST_STEPS := [800, 1600, 3200, 4800, 7200]
+const INVEST_BONUS := {"Weapon": [0.07, 0.13, 0.20, 0.28, 0.38], "Vigor": [0.08, 0.14, 0.22, 0.32, 0.44],
+	"Arcana": [0.07, 0.13, 0.20, 0.28, 0.38]}
 const INVEST_WHAT := {"Weapon": "weapon damage", "Vigor": "max health", "Arcana": "ability power"}
 
 ## Interface (1) of spec 6: bonus (0.05 = +5 %) for `spent` shards in category `cat`.
