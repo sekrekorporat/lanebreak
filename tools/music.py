@@ -12,13 +12,17 @@
 # 49-56 half-time, 57-64 build. Everything is rendered CIRCULARLY (overruns wrap to the start, filters work on the
 # whole loop), then rotated to start on a bar line inside a steady section, so the last sample flows into the first.
 # Loudness: fight -16.3 LUFS, calm -18.6 LUFS (ffmpeg ebur128), look-ahead limiter at -2.6 dBFS sample peak.
+# v3c (William 6 Dec msg 38352 "too much beats make it slower and the calm part need more melody instead of just
+#   bass"): 120 BPM (was 140), fewer drum hits in both stems (hats 8ths, fewer taiko/toms, fills only every 8 bars,
+#   shorter snare rolls, bass + strings 8ths), and a horn melody (own) over the calm stem in every section, doubled
+#   an octave down; the fight stem carries the same melody quieter outside its horn sections.
 # usage: python3 tools/music.py <out_dir> [--ogg]   -> music_loop.wav + music_fight.wav (+ .ogg, libvorbis q4)
 import sys, os, re, subprocess, tempfile
 import numpy as np
 from scipy.ndimage import maximum_filter1d, minimum_filter1d, uniform_filter1d
 
 SR = 44100
-BPM = 140
+BPM = 120   # v3c (William msg 38352 "too much beats make it slower"): was 140
 BEAT = 60.0 / BPM
 S16 = BEAT / 4
 BAR = BEAT * 4
@@ -220,9 +224,22 @@ STR_PAT = [12, 12, 19, 12, 24, 12, 19, 12, 12, 12, 19, 12, 24, 19, 15, 19]
 HORN = [[(0, 3, 69), (3, 1, 72)], [(0, 2, 74), (2, 2, 72)], [(0, 3, 70), (3, 1, 69)], [(0, 2, 69), (2, 2, 73)],
         [(0, 3, 74), (3, 1, 76)], [(0, 2, 77), (2, 2, 74)], [(0, 2, 72), (2, 2, 70)], [(0, 4, 69)]]
 
+# v3c calm melody (own): per section type, 8 bars of (start beat, beats, MIDI)
+MEL = {
+    "A": [[(0, 2, 62), (2, 1, 65), (3, 1, 69)], [(0, 3, 74), (3, 1, 72)], [(0, 2, 70), (2, 2, 65)], [(0, 3, 69), (3, 1, 73)],
+          [(0, 2, 74), (2, 1, 76), (3, 1, 77)], [(0, 3, 79), (3, 1, 77)], [(0, 2, 74), (2, 1, 72), (3, 1, 70)], [(0, 4, 69)]],
+    "B": [[(0, 2, 69), (2, 2, 74)], [(0, 2, 77), (2, 1, 76), (3, 1, 74)], [(0, 3, 74), (3, 1, 72)], [(0, 2, 73), (2, 2, 76)],
+          [(0, 3, 77), (3, 1, 74)], [(0, 2, 70), (2, 2, 74)], [(0, 2, 77), (2, 2, 74)], [(0, 2, 73), (2, 2, 69)]],
+    "R": [[(0, 4, 69)], [(0, 2, 65), (2, 2, 62)], [(0, 4, 67)], [(0, 2, 64), (2, 2, 67)],
+          [(0, 4, 65)], [(0, 2, 62), (2, 2, 70)], [(0, 4, 69)], [(0, 2, 73), (2, 2, 76)]],
+    "H": [[(0, 4, 74)], [(0, 4, 70)], [(0, 4, 67)], [(0, 2, 69), (2, 2, 73)],
+          [(0, 4, 74)], [(0, 2, 77), (2, 2, 74)], [(0, 4, 72)], [(0, 4, 73)]],
+}
+MEL_OF = {"drive": "A", "horn": "B", "build": "A", "break": "R", "half": "H"}
+
 def render():
     Lz = lambda: np.zeros((L, 2))
-    bus = {k: Lz() for k in ("bass", "bass_c", "kit_c", "taiko", "taiko_c", "kit", "hat_f", "hat_c", "str", "stab", "horn", "fx", "fx_c", "drone")}
+    bus = {k: Lz() for k in ("bass", "bass_c", "kit_c", "taiko", "taiko_c", "kit", "hat_f", "hat_c", "str", "stab", "horn", "fx", "fx_c", "drone", "mel")}
     for b in range(BARS):
         sec = SECT[b]; k8 = b % 8; root, tones = CHORDS[b]
         build_amt = (k8 + 1) / 8.0 if sec == "build" else 1.0
@@ -230,7 +247,7 @@ def render():
         # --- bass ostinato (both stems): 16ths; breakdown = 8ths, quieter; half-time = 8ths
         for i in range(16):
             iv, v = BASS_PAT[i]
-            if sec in ("break", "half") and i % 2: continue
+            if i % 2 and (sec in ("break", "half") or i < 13): continue   # v3c: 8ths, 16th pickup on beat 4 only
             if sec == "break": v *= 0.5; iv = 0 if i % 8 else iv
             if sec == "build": v *= 0.55 + 0.45 * build_amt
             ln = S16 * (1.85 if sec in ("break", "half") else 0.92)
@@ -252,13 +269,13 @@ def render():
             big_f = [0, 6, 8]; mid_f = [12, 14]
             big_c = [0, 8]; mid_c = [12]
         else:
-            big_f = [0, 6, 10]; mid_f = [3, 8, 14]
-            big_c = [0, 8]; mid_c = [6, 11, 14]
+            big_f = [0, 8]; mid_f = [6, 14]          # v3c: was big 0/6/10, mid 3/8/14
+            big_c = [0, 8]; mid_c = [14]             # v3c: was mid 6/11/14
         if sec == "build" and k8 < 6: big_f = [0, 8]; mid_f = [4, 12]
-        fill = phrase_end and sec != "break"
+        fill = k8 == 7 and sec != "break"          # v3c: one fill per 8 bars (was every 4)
         if fill:                                             # 16th tom fill over beat 4
-            mid_f = [i for i in mid_f if i < 12] + [12, 13, 14, 15]
-            mid_c = [i for i in mid_c if i < 12] + [12, 14, 15]
+            mid_f = [i for i in mid_f if i < 12] + [12, 14, 15]
+            mid_c = [i for i in mid_c if i < 12] + [12, 14]
         for (bigs, mids, key, g) in ((big_f, mid_f, "taiko", 1.0), (big_c, mid_c, "taiko_c", 0.75)):
             for i in bigs:
                 for lay, (dt, p) in enumerate(((0.0, -0.35), (0.009, 0.3), (0.017, 0.0))):
@@ -270,7 +287,7 @@ def render():
                 add(bus[key], t16(b, i), pan2(taiko("mid", var) * vv * g * build_amt ** 0.5, p))
         # --- kit (fight): rock backbeat; half-time: kick 1 + 3&, snare on 3
         if sec in ("drive", "horn") or (sec == "build" and k8 >= 4):
-            kicks = [0, 8, 10] if sec != "build" else [0, 4, 8, 12]
+            kicks = [0, 8] if sec != "build" else [0, 8]   # v3c: was 0/8/10 and four-on-floor in builds
             for i in kicks: add(bus["kit"], t16(b, i), pan2(kick() * 0.55, 0.0))
             if sec != "build":
                 for i in (4, 12): add(bus["kit"], t16(b, i), pan2(snare(i) * 0.42, 0.05))
@@ -279,11 +296,11 @@ def render():
             add(bus["kit"], t16(b, 8), pan2(snare(8) * 0.5, 0.05))
         # calm kick: 1 and 3 (break: 1 only), so the bed is drum-led
         if sec != "break" or k8 >= 4:
-            for i in ((0, 8) if sec != "break" else (0,)):
+            for i in ((0,) if sec != "break" or k8 % 2 == 0 else ()):   # v3c: beat 1 only (was 1 and 3)
                 add(bus["kit_c"], t16(b, i), pan2(kick() * 0.5 * build_amt ** 0.5, 0.0))
         # snare roll in the last 2 bars of every build: 8ths -> 16ths -> 32nds, crescendo
         if sec == "build" and k8 >= 6:
-            steps = 8 if k8 == 6 else 32
+            steps = 4 if k8 == 6 else 16                   # v3c: was 8 -> 32
             for i in range(steps):
                 pos = b * 16 + i * (16 / steps)
                 prog = ((k8 - 6) * 16 + i * (16 / steps)) / 32.0
@@ -291,8 +308,8 @@ def render():
         # --- hats: fight 16ths (accented 8ths) + open hat on the "&" of 4; calm 16ths, softer
         if sec != "break" or k8 >= 4:
             for i in range(16):
-                acc = 1.0 if i % 2 == 0 else 0.55
-                if sec == "half" and i % 2: continue
+                acc = 1.0 if i % 4 == 2 else 0.6
+                if i % 2 or (sec == "half" and i % 4): continue   # v3c: 8ths (half-time quarters), was 16ths
                 add(bus["hat_f"], t16(b, i), pan2(hat(i % 3) * 0.16 * acc * build_amt, 0.35 if i % 4 in (1, 2) else -0.25))
                 add(bus["hat_c"], t16(b, i), pan2(hat(i % 3) * 0.13 * acc * (0.5 if sec == "break" else 1.0), 0.3 if i % 4 in (1, 2) else -0.3))
             if sec in ("drive", "horn"):
@@ -300,7 +317,7 @@ def render():
         # --- spiccato string ostinato (fight): 16ths; half-time 8ths; builds from bar 3
         if sec in ("drive", "horn", "half") or (sec == "build" and k8 >= 2):
             for i in range(16):
-                if sec == "half" and i % 2: continue
+                if i % 2 or (sec == "half" and i % 4): continue   # v3c: 8ths, was 16ths
                 iv = STR_PAT[i]
                 m = root + 24 + (tones[1] + 12 if iv == 15 else iv)   # 15 = the chord third (minor or major)
                 vel = (1.0 if i % 4 == 0 else 0.7) * (0.6 if sec == "build" else 1.0) * (0.5 + 0.5 * build_amt)
@@ -312,6 +329,11 @@ def render():
                 add(bus["stab"], t16(b, i), pan2(stab(root, tones, v * 0.30), -0.15 if i % 4 == 2 else 0.15))
         elif sec == "half":
             add(bus["stab"], t16(b, 0), pan2(stab(root, tones, 0.34, length=0.6), 0.0))
+        # --- v3c melody (calm lead, fight under-layer): horn voice + octave below, build sections swell in
+        for (sb, nb, m) in MEL[MEL_OF[sec]][k8]:
+            st = int(round(b * BAR * SR + sb * BEAT * SR)); ln = nb * BEAT + 0.08
+            w = horn_note(m, ln) + horn_note(m - 12, ln) * 0.55
+            add(bus["mel"], st, pan2(w * 0.55 * (0.6 + 0.4 * build_amt), -0.1))
         # --- horn motif (fight) in horn sections
         if sec == "horn":
             for (sb, nb, m) in HORN[k8]:
@@ -332,8 +354,8 @@ def render():
 # ---------------- mix ----------------
 # bus gains in dB (round 5 tuning with tools/music_measure.py: v3 first pass had the taiko 16 dB over the bass and the
 # fight stem read low% 80 / mid% 2.6 / centroid 212 Hz; these put the bite (stabs, strings, snare) on top of the drums)
-GF = dict(bass=4.0, drone=0.0, taiko=-12.0, kit=-7.0, hat=9.0, str=11.0, stab=10.0, horn=1.0, fx=4.0)
-GC = dict(bass=4.0, drone=0.0, taiko=-6.0, kit=-6.0, hat=6.0, fx=3.0)   # v3b: taiko +3, kick added, bass = round voice
+GF = dict(mel=-4.0, bass=4.0, drone=0.0, taiko=-12.0, kit=-7.0, hat=9.0, str=11.0, stab=10.0, horn=1.0, fx=4.0)
+GC = dict(mel=5.0, bass=2.0, drone=0.0, taiko=-6.0, kit=-6.0, hat=6.0, fx=3.0)   # v3b: taiko +3, kick added, bass = round voice
 db = lambda v: 10 ** (v / 20)
 
 def mix(bus, fight):
@@ -348,13 +370,17 @@ def mix(bus, fight):
         out = (bass * db(G["bass"]) + drone * db(G["drone"]) + taiko * db(G["taiko"]) + kit * db(G["kit"])
                + bus["hat_f"] * db(G["hat"]) + bus["str"] * db(G["str"]) + stabs * db(G["stab"]) + horn * db(G["horn"])
                + bus["fx"] * db(G["fx"]))
+        melf = bus["mel"].copy()                           # v3c: fight melody rests where the horn motif plays
+        for b in range(BARS):
+            if SECT[b] == "horn": melf[t16(b, 0):t16(b + 1, 0)] = 0
+        out = out + fft_filter(melf, lo=120.0, bp=(1500.0, 2.0, 1.5)) * db(G["mel"])
     else:
         G = GC
         taiko = fft_filter(bus["taiko_c"], lo=40.0)
         bass = fft_filter(bus["bass_c"], lo=32.0, hi=420.0, order=2)
         kitc = fft_filter(bus["kit_c"], lo=35.0, hi=6000.0)
         out = (bass * db(G["bass"]) + kitc * db(G["kit"]) + drone * db(G["drone"]) + taiko * db(G["taiko"]) + bus["hat_c"] * db(G["hat"])
-               + bus["fx_c"] * db(G["fx"]))
+               + bus["fx_c"] * db(G["fx"]) + fft_filter(bus["mel"], lo=110.0, hi=5000.0) * db(G["mel"]))
         # the calm bed drops 4 dB in the breakdown (50 ms ramps) so it breathes like the fight stem
         env = np.ones(L)
         for b in range(BARS):
@@ -429,7 +455,7 @@ if __name__ == "__main__":
         for nm in ("music_loop", "music_fight"):
             subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", os.path.join(out_dir, nm + ".wav"), "-c:a", "libvorbis",
                             "-q:a", "4", os.path.join(out_dir, nm + ".ogg")], check=True)
-    print(f"music v3: {BPM} BPM, key {KEY}, {BARS} bars, {L / SR:.2f} s; file starts at bar {b0 + 1:.4g} "
+    print(f"music v3c: {BPM} BPM, key {KEY}, {BARS} bars, {L / SR:.2f} s; file starts at bar {b0 + 1:.4g} "
           f"(seam level diff {sc:.2f} dB)")
     for nm, x in (("calm", calm), ("fight", fight)):
         I, LRA, P = lufs(x)
