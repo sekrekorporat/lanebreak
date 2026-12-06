@@ -34,8 +34,9 @@ The heroes, names, map, items, art direction and code are original. Third-party 
   0.044° per mouse count per sensitivity unit, default **1.25** (0.055° per count; v1.6 turned 0.126°, = 2.86 on that
   scale). Pause menu → **Mouse** slider (0.20–5.00, saved), so a Deadlock player's number gives the same cm/360. No
   smoothing, no acceleration.
-- **Music v3b.** The calm stem opens with a round 8th-note bass and a kick instead of the distorted saw bass that
-  read as "stringy" (William's note on v3); the fight stem is re-rendered with it so the two stay in sync.
+- **Music v3c** (William's notes on v3 and v3b). Slower (120 BPM, was 140), fewer drum hits, a round bass instead
+  of the "stringy" saw bass, and a horn melody over the calm stem (quieter under the fight stem); the two stems stay
+  in sync (128 s loops).
 - Characters and sound (side builder): see the release notes.
 
 ## New in v1.6
