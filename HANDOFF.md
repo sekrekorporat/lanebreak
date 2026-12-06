@@ -1,5 +1,24 @@
 # HANDOFF (top = newest)
 
+## Round 10 — the reference map shape, a match that ends (BUILDER 10 MAIN = job caea + SIDE BUILDER a, 7 Dec 2026) → v1.9 queued
+- State: master 60fe88f = MAIN round 10 + side/10a merged twice (`iter_10/side_a_merge.py`, 11 × APPLIED). `Data.VERSION`
+  "1.9", `Data.BUILD` "r10". `const LANES` is gone: every lane position comes from `Data.lane_x(lane, z)` (bowed lanes,
+  `LANE_KNOTS`: outer |x| 40 for |z| ≤ 12 → 35 at 25 → 27 at 38 → 18 at 47+). Selftest 147/148 on 6847160 (1 timing line
+  under load); final-commit selftest in ~/.tmp/lb10/selftest5.txt. Release v1.9 = heavy ticket lb-build10r (after v1.8's
+  lb-build09r, both still queued at 04:30).
+- Done: lane shape (objectives sheared with ±4.5 m kept, grunts follow the polyline, bots per-z lane x, road / stripe /
+  lanterns per lane piece, rotated outer houses, lozenge walls, jungle sheared, lane-shape selftest group, `[lane]
+  first_meet` / `max_off` logs); ring_factor fallback = attacker in the ring only; bot hits through hero_damage; fray valve
+  180 s; attacker ring duty (`[siege] ring_in`, not yet seen in play); pace lever (a) (bots + demo autopilot: first Bulwark
+  176 s → 379 / 505 s); lever (b) defence call built and OFF (`main.DEFENCE_CALL`); Keystone core r 4.6 + base fill lights
+  (142 px, luma 78.2 — targets 200 / 80 not met).
+- Not done: stripe colours do not read in the `--qa=map` frame (washed white by the QA top light); `[lane] max_off` over
+  7 m for grunts returning from a chase (steering doubled in 34dc34f, not re-measured); no long demo reached `[end]` by
+  hand-off (Sable / idle demos on 6847160 still running, iter_10/long/); MAIN 3 items 2–7; dettest / bench / ruler /
+  hudcheck not run; README not updated. Open question for William: objectives on the lane centre or beside it.
+- Known: bots path straight to their destination, not along the bowed lane (one bot `[stuck]` 8 s at the Orchard base
+  exit, sable demo t=152). Details: `/work/deadlock/loop/iter_10/dev.md`.
+
 ## Round 9 — speed, r8 breakage, jungle, v1.8 (BUILDER 9 MAIN = job 21cd + SIDE BUILDER a, 6–7 Dec 2026) → v1.8
 - State: master = MAIN round 9 + net-1 + side/09a merged (`iter_09/side_a_merge.py`, idempotent). `Data.VERSION`
   "1.8", `Data.BUILD` "r9". Selftest 130/130 PASS, hudcheck PASS (watermark v1.8), ruler 36 PASS / 1 FAIL (lone hero
