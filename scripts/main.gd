@@ -42,6 +42,8 @@ var _shot_mode := false
 var _clip_mode := false
 var _clip_n := 0
 var demo_end := 40.0
+var demo_stage := ""         # round 11: --demo-stage=<mid|gates|siege|ring> starts the demo from a prepared mid-match state
+var stage_def := 1           # defending team of the stage (Hollow; --stage-side=covenant mirrors it)
 var demo_idle := false      # round 7 MAIN 1a item 4: --demo-idle, the hero never leaves spawn and gives no input
 var demo_passive := false   # round 7 MAIN 1b item 4: --demo-passive, QA 6's newcomer harness (holds, shoots, buys)
 var spawnkills := 0         # player deaths within 15 m of its own spawn while >= 1 own Colossus stands ([spawnkill])
@@ -92,6 +94,8 @@ func _ready() -> void:
 		if a.begins_with("--demo-end="): demo_end = float(a.substr(11))
 		if a == "--demo-idle": demo_idle = true
 		if a == "--demo-passive": demo_passive = true
+		if a.begins_with("--demo-stage="): demo_stage = a.substr(13)   # round 11 MAIN 1 step 1: mid | gates | siege | ring
+		if a == "--stage-side=covenant": stage_def = Data.BLUE
 		if a.begins_with("--qa="): qa_view = a.substr(5)   # --qa=shop: the demo opens the shop at 1.5 s and keeps it open (fixed shop view)
 	var seed_arg := ""   # round 9 SIDE A 1 item 5: --seed=<n> (tools/dettest.sh runs --seed=7)
 	for a in args:
@@ -134,6 +138,7 @@ func _ready() -> void:
 		_run_ruler()
 	elif demo:
 		_start_match()
+		if demo_stage != "": _stage_setup()
 	else:
 		_show_menu()
 
@@ -740,6 +745,8 @@ func _main_tick(delta: float) -> void:
 		for tm in [Data.BLUE, Data.RED]: print(push_line(tm))
 	_lane_tick(delta)
 	_defence_tick(delta)
+	_push_tick(delta)
+	_pace_tick()
 	if not player.alive:
 		player.respawn_timer -= delta
 		if player.respawn_timer <= 0.0:
@@ -784,10 +791,10 @@ func _lane_tick(delta: float) -> void:
 
 # round 10 MAIN 2 item 5 lever (b) defence call: an own Bulwark / Colossus that lost >= 15 % hp to heroes within 10 s
 # calls the nearest own bot from another lane; it stays until 8 s pass without hero damage on it (bot_hero.gd)
-const DEFENCE_CALL := false     # lever (b) ready but OFF: lever (a) alone held the first Bulwark past 240 s in long demos #2/#3 (spec: one lever at a time)
+# lever (b) ready but OFF (Data.PACE.defence_call): lever (a) alone held the first Bulwark past 240 s in long demos #2/#3
 var _def_t := 0.0
 func _defence_tick(delta: float) -> void:
-	if not DEFENCE_CALL: return
+	if not bool(Data.PACE.defence_call): return
 	_def_t -= delta
 	if _def_t > 0.0: return
 	_def_t = 0.5
@@ -905,7 +912,7 @@ func _spawn_wave(team: int, lane: int) -> void:
 	var lx: float = Data.lane_x(lane, from_z)       # round 10: the bowed lane's x at the spawn row
 	var dir := Vector3(0, 0, -1) if team == Data.BLUE else Vector3(0, 0, 1)
 	var ws := wave_scale() * lane_mult(team, lane) * float(ward_buff[team][lane])
-	for i in 3:
+	for i in 3 + sudden_extra():
 		var c := Creep.new()
 		c.setup(team, false, dir, lx)
 		c.lane = lane
@@ -918,6 +925,154 @@ func _spawn_wave(team: int, lane: int) -> void:
 	r.max_hp *= ws; r.hp = r.max_hp; r.atk_dmg *= ws
 	add_child(r)
 	r.global_position = Vector3(lx + Data.rng.randf_range(-1.5, 1.5), 0, from_z + dir.z * 2)
+
+# ---------------- round 11 MAIN 1 (spec 11, PLATEAU: focus): a match that ends ----------------
+# [pace] milestone lines (once per event and team; team = the team that reached it), the push call, the late soften
+# log, sudden-death waves and the --demo-stage harness. Every number is in Data.PACE.
+var pace_t := {}            # "<event>:<team>" -> match time
+func pace_mark(ev: String, team: int) -> void:
+	var k := "%s:%d" % [ev, team]
+	if pace_t.has(k): return
+	pace_t[k] = match_time
+	print("[pace] %s team=%s t=%.1f" % [ev, Data.team_name(team), match_time])
+	if demo_stage != "" and _stage_on and team == 1 - stage_def and ev == STAGE_NEXT.get(demo_stage, ""):
+		_stage_end(ev)
+
+var _soften_next := -1.0
+func _pace_tick() -> void:
+	var f0: float = float(Data.PACE.late_soften_from)
+	if match_time >= f0 and match_time >= _soften_next:
+		_soften_next = (maxf(_soften_next, f0) if _soften_next >= 0.0 else f0) + 60.0
+		print("[pace] soften t=%.0f factor=%.2f" % [match_time, Tower.soften_at(match_time)])
+	if demo_stage != "" and _stage_on and match_time - _stage_t0 >= float(Data.PACE.stage_timeout):
+		_stage_end("timeout")
+
+func sudden_extra() -> int:
+	var f0: float = float(Data.PACE.sudden_from)
+	if match_time < f0: return 0
+	return mini(int(Data.PACE.sudden_cap), 1 + int((match_time - f0) / float(Data.PACE.sudden_every)))
+
+# push call: a team whose enemy has lost the Bulwark and Colossus of a lane sends push_group of its bots to that lane
+# (bot.lane is set to the push lane, bot.home_lane keeps the old one); they walk in with the waves and stay on the next
+# objective; a bot leaves the push when it retreats or after push_timeout s without an own wave in that lane.
+var _pc_t := 0.0
+var push_calls := {0: {}, 1: {}}
+const PUSH_STEP := ["", "gate", "wardstone", "keystone"]
+func push_step(en: int, l: int) -> int:
+	if _alive_tower("%d:Colossus:%d" % [en, l]) != null or _alive_tower("%d:Bulwark:%d" % [en, l]) != null: return 0
+	if not keystone_locked(en): return 3
+	if lane_gate_open(en, l): return 2
+	return 1
+func _push_tick(delta: float) -> void:
+	if not bool(Data.PACE.push_call): return
+	_pc_t -= delta
+	if _pc_t > 0.0: return
+	var dt: float = float(Data.PACE.push_check)
+	_pc_t = dt
+	for tm in [Data.BLUE, Data.RED]:
+		var en: int = 1 - tm
+		var cur: Dictionary = push_calls[tm]
+		var lane_p := -1; var step := 0
+		if not cur.is_empty() and push_step(en, int(cur.lane)) > 0:
+			lane_p = int(cur.lane); step = push_step(en, lane_p)
+		else:
+			for l in Data.LANE_NAMES.size():
+				var st := push_step(en, l)
+				if st > step: step = st; lane_p = l
+		var mine: Array = []
+		for b in bots:
+			if is_instance_valid(b) and b.team == tm: mine.append(b)
+		var want: int = int(Data.PACE.push_group) if mine.size() >= 3 else maxi(1, mine.size() - 1)
+		var members: Array = []
+		if lane_p >= 0:
+			var fo = front_objective(en, lane_p)
+			var fp: Vector3 = fo.global_position if fo else Vector3(Data.lane_x(lane_p, 0.0), 0, 0)
+			var cands: Array = []
+			for b in mine:
+				if b.push_lane == lane_p and b.alive and not b._retreating: members.append(b)
+				elif b.alive and not b._retreating and b.push_cd <= 0.0: cands.append(b)
+			cands.sort_custom(func(a, c): return a.global_position.distance_squared_to(fp) < c.global_position.distance_squared_to(fp))
+			while members.size() < want and not cands.is_empty(): members.append(cands.pop_front())
+		for b in mine:
+			if b.push_cd > 0.0: b.push_cd -= dt
+			if b in members:
+				if b.push_lane != lane_p:
+					b.push_lane = lane_p; b.lane = lane_p; b.push_nowave = 0.0
+				b.push_nowave = 0.0 if b._lane_wave else b.push_nowave + dt
+				if b.push_nowave >= float(Data.PACE.push_timeout):
+					b.push_lane = -1; b.lane = b.home_lane; b.push_cd = 20.0; members.erase(b)
+			elif b.push_lane >= 0:
+				b.push_lane = -1; b.lane = b.home_lane
+				if b._retreating: b.push_cd = 10.0
+		var names: Array = []
+		for b in members: names.append(b.hero_id + "@" + Data.LANE_NAMES[b.home_lane])
+		var key := "%d|%d|%s" % [lane_p, step, ",".join(names)]
+		if members.is_empty():
+			if not cur.is_empty(): print("[bot] push_end team=%s t=%.1f" % [Data.team_name(tm), match_time])
+			push_calls[tm] = {}
+		elif str(cur.get("key", "")) != key:
+			push_calls[tm] = {"lane": lane_p, "step": step, "key": key}
+			print("[bot] push_call team=%s lane=%s step=%s heroes=%s t=%.1f" % [Data.team_name(tm), Data.LANE_NAMES[lane_p], PUSH_STEP[step], ",".join(names), match_time])
+
+# --demo-stage: a headless demo that starts from a prepared mid-match state (spec 11 MAIN 1 step 1). The defending
+# team (Hollow, or Covenant with --stage-side=covenant) loses the objectives listed below, match time jumps to T, every
+# hero gets the shards a hero typically has earned by T (round-10 logs: about 11 per second) and buys with them. The
+# take ends at the attackers' next milestone or after Data.PACE.stage_timeout s and prints one [take] line.
+const STAGE_T := {"mid": 360.0, "gates": 720.0, "siege": 1080.0, "ring": 1320.0}
+const STAGE_NEXT := {"mid": "first_colossus", "gates": "gate_open", "siege": "phase2", "ring": "end"}
+var _stage_on := false
+var _stage_t0 := 0.0
+func _stage_setup() -> void:
+	if not STAGE_T.has(demo_stage):
+		print("[take] unknown stage %s" % demo_stage); demo_stage = ""; return
+	var D := stage_def
+	var A := 1 - D
+	var fell: Array = []
+	match demo_stage:
+		"mid": fell = ["%d:Bulwark:0" % D, "%d:Bulwark:2" % A]
+		"gates": fell = ["%d:Bulwark:0" % D, "%d:Bulwark:1" % D, "%d:Bulwark:2" % D, "%d:Colossus:0" % D, "%d:Bulwark:2" % A]
+		"siege": fell = ["%d:Bulwark:0" % D, "%d:Bulwark:1" % D, "%d:Bulwark:2" % D, "%d:Colossus:0" % D, "%d:Colossus:1" % D,
+			"%d:Gatewarden:0:0" % D, "%d:Gatewarden:0:1" % D, "%d:Bulwark:1" % A, "%d:Bulwark:2" % A]
+		"ring": fell = ["%d:Bulwark:0" % D, "%d:Bulwark:1" % D, "%d:Bulwark:2" % D, "%d:Colossus:0" % D, "%d:Colossus:1" % D,
+			"%d:Gatewarden:0:0" % D, "%d:Gatewarden:0:1" % D, "%d:Wardstone:0" % D, "%d:Wardstone:1" % D, "%d:Bulwark:1" % A, "%d:Bulwark:2" % A]
+	var T: float = STAGE_T[demo_stage]
+	match_time = T
+	_push_next = floorf(T / 60.0) * 60.0 + 60.0
+	_lane_next = _push_next
+	_bots_i = BOTS_REPORT.size()
+	for k in fell:
+		var tw = _alive_tower(k)
+		if tw: tw._die(1 - tw.team)
+		else: print("[take] stage %s: no tower %s" % [demo_stage, k])
+	if demo_stage == "ring":
+		var ks: Tower = keystones[D]
+		ks.hp = ks.max_hp * Tower.PHASE2_AT
+		ks.phase = 2
+		ks.phase2_at = match_time
+		ks._invuln_until = match_time + Tower.CRACK_INVULN
+		if ks._bar: ks._bar.set_ratio(ks.hp / ks.max_hp)
+		on_keystone_phase2(ks)
+	var give := int(T * 11.0)
+	player.add_shards(give)
+	for b in bots:
+		b.add_shards(give)
+		b._try_buy()
+	_stage_on = true
+	_stage_t0 = match_time
+	demo_end = 1e9
+	print("[take] stage=%s side=%s start t=%.1f fell=%d shards=%d seed=%d" % [demo_stage, Data.team_name(D), T, fell.size(), give, match_seed])
+
+func _stage_end(reached: String) -> void:
+	if not _stage_on: return
+	_stage_on = false
+	var ri := 0
+	for b in bots: ri += int(b.ring_ins)
+	var ks: Tower = keystones.get(stage_def)
+	var p2txt := ""
+	if ks and is_instance_valid(ks) and (float(ks.p2_hero) + float(ks.p2_grunt)) > 0.0:
+		p2txt = " p2_hero=%.0f%%" % (100.0 * ks.p2_hero / (ks.p2_hero + ks.p2_grunt))
+	print("[take] stage=%s side=%s seed=%d hero=%s reached=%s t=%.1f dt=%.1f ring_in=%d ks_hp=%s%s" % [demo_stage, Data.team_name(stage_def), match_seed, ("idle" if demo_idle else picked_hero), reached, match_time, match_time - _stage_t0, ri, ("%d" % int(ks.hp)) if ks and is_instance_valid(ks) and ks.alive else "down", p2txt])
+	demo_end = demo_t + 0.5
 
 # ---------------- rewards / events ----------------
 func award_shards(amount: int, lasthit: bool, pos: Vector3) -> void:
@@ -982,6 +1137,13 @@ var obj_taken := {}   # hero -> objectives it was nearest to when they fell (res
 func on_tower_down(tw: Tower, by_team: int) -> void:
 	var _dsum: float = maxf(tw.dmg_hero + tw.dmg_grunt, 1.0)
 	print("[obj] %s %s%s down t=%.1f by %s (dmg heroes %d%% grunts %d%%)" % [Data.team_name(tw.team), tw.kind, "" if tw.lane < 0 else " " + Data.LANE_NAMES[tw.lane], match_time, Data.team_name(by_team), roundi(100.0 * tw.dmg_hero / _dsum), roundi(100.0 * tw.dmg_grunt / _dsum)])
+	var att := 1 - tw.team   # round 11 [pace] milestones: team = the team that reached it
+	match tw.kind:
+		"Bulwark": pace_mark("first_bulwark", att)
+		"Colossus": pace_mark("first_colossus", att)
+		"Gatewarden":
+			if tw.lane >= 0 and lane_gate_open(tw.team, tw.lane): pace_mark("gate_open", att)
+		"Wardstone": pace_mark("first_wardstone", att)
 	var taker = _nearest_hero_of(by_team, tw.global_position)
 	if taker: obj_taken[taker] = int(obj_taken.get(taker, 0)) + 1
 	obj_events.append([match_time, "%s %s%s" % [Data.team_name(tw.team), tw.kind, "" if tw.lane < 0 else " " + Data.LANE_NAMES[tw.lane]], tw.team])
@@ -1048,6 +1210,7 @@ var phase2_respawned := {0: false, 1: false}
 func on_keystone_phase2(tw: Tower) -> void:
 	var t := int(match_time)
 	print("[obj] keystone phase2 team=%s t=%d:%02d" % [Data.team_name(tw.team), t / 60, t % 60])
+	pace_mark("phase2", 1 - tw.team)
 	_toast("The enemy KEYSTONE's shell broke — get inside the ring!" if tw.team == Data.RED else "Your KEYSTONE's shell broke — stand in the ring to block it!")
 	if Audio.has_method("keystone_crack"): Audio.keystone_crack(tw.global_position)
 	elif Audio.has_method("objective_charge"): Audio.objective_charge(tw.global_position)
@@ -1139,7 +1302,10 @@ func _end(win: bool, ks: Tower = null) -> void:
 	Audio.play_music(false)
 	Audio.play("win" if win else "lose", -2.0)
 	print("[match] over win=%s t=%.1f kills=%s" % [win, match_time, str(team_kills)])
+	pace_mark("end", Data.BLUE if win else Data.RED)
 	if ks:
+		var p2: float = maxf(float(ks.p2_hero) + float(ks.p2_grunt), 1.0)
+		print("[pace] phase2_dmg team=%s hero=%.0f%% grunts=%.0f%% (hero %.0f, grunts %.0f of the phase-2 hp)" % [Data.team_name(ks.team), 100.0 * ks.p2_hero / p2, 100.0 * ks.p2_grunt / p2, ks.p2_hero, ks.p2_grunt])
 		var crack: float = float(ks.get("dmg_crack")) if ks.get("dmg_crack") != null else 0.0
 		var tot := maxf(ks.dmg_hero + ks.dmg_grunt + crack, 1.0)
 		print("[end] winner=%s t=%d:%02d keystone_dmg hero=%.0f%% grunts=%.0f%%%s" % [Data.team_name(Data.BLUE if win else Data.RED), int(match_time) / 60, int(match_time) % 60, 100.0 * ks.dmg_hero / tot, 100.0 * ks.dmg_grunt / tot, (" cracking=%.0f%%" % (100.0 * crack / tot)) if crack > 0.0 else ""])

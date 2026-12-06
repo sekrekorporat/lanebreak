@@ -83,9 +83,16 @@ var _acted_move := false             # brain: an order that moves the body this 
 var _dash_world := Vector3.ZERO      # brain: world direction of this tick's dash order
 var cmd_tick := 0
 
+# round 11 MAIN 1 push call (main.gd _push_tick): lane is the lane the bot plays now; home_lane its own
+var home_lane := 0
+var push_lane := -1
+var push_cd := 0.0
+var push_nowave := 0.0
+
 func setup(t: int, ln: int, hid: String) -> void:
 	team = t
 	lane = ln
+	home_lane = ln
 	lane_x = Data.lane_x(ln, 0.0)    # round 10: bowed lanes; per-z x comes from Data.lane_x(lane, z)
 	hero_id = hid
 	var k := Data.hero(hid)
@@ -873,12 +880,12 @@ func _siege_target():
 		if global_position.distance_to(t.global_position) < atk_range and not t._protected_from_hero():
 			# round 10 MAIN 2 item 5 pace lever (a): a Bulwark only with >= 3 own grunts within 12 m of it (QA 9: bots dove
 			# it alone, first Bulwark at 2:46-3:03 against the 3:45-7:00 band)
-			if t.kind == "Bulwark" and _own_grunts_at(t.global_position, PACE_GRUNT_R) < PACE_GRUNTS: continue
+			# round 11: the numbers moved into Data.PACE (grunts_needed per kind, grunt_r)
+			var need: int = int(Data.PACE.grunts_needed.get(t.kind, 0))
+			if need > 0 and _own_grunts_at(t.global_position, float(Data.PACE.grunt_r)) < need: continue
 			return t
 	return null
 
-const PACE_GRUNTS := 3
-const PACE_GRUNT_R := 12.0
 func _own_grunts_at(p: Vector3, r: float) -> int:
 	var n := 0
 	for c in _grp("creep"):

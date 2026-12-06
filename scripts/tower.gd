@@ -66,6 +66,8 @@ var GATE_GRACE := float(OS.get_environment("LB_GRACE")) if OS.get_environment("L
 var KEYSTONE_GRUNT_BEAM_LATE := float(OS.get_environment("LB_KSB2")) if OS.get_environment("LB_KSB2") != "" else 0.35
 const BEAM_LATE_AFTER := 180.0
 var _gate_open_until := -1.0
+var p2_hero := 0.0              # round 11: damage taken in phase 2 from heroes / grunts ([pace] phase2_dmg, [take] p2_hero)
+var p2_grunt := 0.0
 var dmg_hero := 0.0             # damage taken from heroes (gun, abilities) — the [end] line's keystone_dmg split
 var dmg_grunt := 0.0            # damage taken from grunts
 var _grunt_hit := false
@@ -908,6 +910,13 @@ func hero_loss(window: float) -> float:
 	for h in hero_hits: sum += float(h[1])
 	return sum
 
+# round 11 MAIN 1 step 3 late soften [design, logged, removable]: from Data.PACE.late_soften_from living Gatewardens and
+# Wardstones take +late_soften_per_min per minute more damage (cap late_soften_cap), so a level match still opens
+static func soften_at(mt: float) -> float:
+	var f0: float = float(Data.PACE.late_soften_from)
+	if mt <= f0: return 1.0
+	return 1.0 + minf(float(Data.PACE.late_soften_cap), float(Data.PACE.late_soften_per_min) * (mt - f0) / 60.0)
+
 func take_damage(amount: float, from_team: int, crit := false, hit_pos := Vector3.ZERO) -> void:
 	if not alive or from_team == team:
 		return
@@ -936,12 +945,16 @@ func take_damage(amount: float, from_team: int, crit := false, hit_pos := Vector
 		if amount <= 0.0:
 			Juice.damage_number(global_position + Vector3(0,4,0), 0, Color(1.0,1.0,1.0))
 			return
+	if kind == "Gatewarden" or kind == "Wardstone":
+		amount *= soften_at(_match_time())   # round 11 late soften (Data.PACE): 1.0 before 20:00
 	if _grunt_hit:
 		amount *= grunt_mult()
 		dmg_grunt += minf(amount, maxf(hp, 0.0))
+		if kind == "Keystone" and phase == 2: p2_grunt += minf(amount, maxf(hp, 0.0))
 	else:
 		amount *= hero_mult()
 		dmg_hero += minf(amount, maxf(hp, 0.0))
+		if kind == "Keystone" and phase == 2: p2_hero += minf(amount, maxf(hp, 0.0))
 		if kind == "Bulwark" or kind == "Colossus":
 			hero_hits.append([_match_time(), minf(amount, maxf(hp, 0.0))])
 			last_hero_hit_t = _match_time()

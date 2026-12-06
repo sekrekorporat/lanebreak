@@ -183,6 +183,27 @@ func GATEWARDEN_POS(team:int, lane:int) -> Array:
 	var lx: float = lane_x(lane, z)       # round 10: the bowed lane's x at the gate row
 	return [Vector3(lx - GATE_DX, 0, z), Vector3(lx + GATE_DX, 0, z)]
 
+# ---------------- pace ----------------
+# round 11 MAIN 1 step 2 (spec 11, PLATEAU: focus): every match-pace number in one table, so a take changes numbers,
+# not code. [design] values, tuned on stage takes (iter_11/takes.txt). Tower.KS_FRAY_AFTER (180 s) stays a tower.gd
+# constant because tools/feel_ruler.gd reads it from that script's constant map.
+const PACE := {
+	"grunts_needed": {"Bulwark": 3, "Colossus": 0, "Gatewarden": 0, "Wardstone": 0},   # own grunts within grunt_r before a bot sieges it (round 10 lever (a): Bulwark 3)
+	"grunt_r": 12.0,
+	"defence_call": false,           # round 10 lever (b), still off
+	"push_call": true,               # round 11: enemy Colossus down in a lane -> push_group bots of that team go there
+	"push_group": 2,                 # of 3 bots (a team with 2 bots, e.g. the player's, sends 1)
+	"push_timeout": 25.0,            # s without an own wave in the push lane -> the push ends
+	"push_check": 1.0,               # s between push-call checks
+	"late_soften_from": 1200.0,      # from 20:00 living Gatewardens / Wardstones take more damage ...
+	"late_soften_per_min": 0.06,     # ... +6 % per minute ...
+	"late_soften_cap": 0.6,          # ... at most +60 %
+	"sudden_from": 1800.0,           # from 30:00 waves get +1 melee grunt, +1 more every sudden_every s
+	"sudden_every": 120.0,
+	"sudden_cap": 3,
+	"stage_timeout": 480.0,          # --demo-stage take ends at the next milestone or after this many game seconds
+}
+
 # ---------------- heroes ----------------
 # Both kits are original. "kit" ids are dispatched in player.gd / bot_hero.gd.
 const HEROES := {
