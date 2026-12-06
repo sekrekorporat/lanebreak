@@ -64,7 +64,8 @@ func _ready() -> void:
 	# win / lose jingles; the same voices in GDScript cost ~13 s of startup here)
 	for n in ["end_win", "end_lose"]:
 		var ep := "res://assets/audio/%s.wav" % n
-		if ResourceLoader.exists(ep): _streams[n] = load(ep)
+		var es = load(ep) if ResourceLoader.exists(ep) else null
+		if es: _streams[n] = es   # not imported yet (run --import once) -> no stinger rather than a null stream
 	_streams["creep_shot"] = _make(0.06, Callable(self, "_v_creep_shot"), SR_GUN)
 	_streams["tower_shot"] = _make(0.30, Callable(self, "_v_tower_shot"), SR_GUN)
 	_streams["hit"]   = _make(0.06, Callable(self, "_v_hit"))
