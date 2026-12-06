@@ -495,11 +495,32 @@ func _build_keystone(h: float) -> void:
 	# the arch and the wedge show through. Hit box and ring radius unchanged.
 	var sph := SphereMesh.new(); sph.radius = CORE_R; sph.height = CORE_R * 2.0; sph.radial_segments = 32; sph.rings = 16
 	_core.mesh = sph
-	_core_mat = _glow_mat(3.0)
+	# round 11 MAIN 3 item 2 (brief iter_11/visual/base.md, QA 10 S3 5: a flat white ball): a team-tinted shell
+	# (SHELL_COL, emission SHELL_E instead of 3.0, which washed to white) with 3 dark bands (#20242C, 8 % of the height
+	# each) so it reads as an object.
+	_core_mat = _glow_mat(SHELL_E)
+	_core_mat.albedo_color = SHELL_COL[team]
+	_core_mat.albedo_color.a = 0.88
+	_core_mat.emission = SHELL_COL[team]
+	_core_mat.rim = 0.3
 	_core_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	_core_mat.albedo_color.a = 0.5
 	_core_mat.cull_mode = BaseMaterial3D.CULL_BACK
 	_core.material_override = _core_mat
+	var band_mat := StandardMaterial3D.new()
+	band_mat.albedo_color = Color("#20242C"); band_mat.roughness = 0.8; band_mat.metallic = 0.1
+	var bh := CORE_R * 2.0 * 0.08
+	for by in [-0.45 * CORE_R, 0.0, 0.45 * CORE_R]:
+		var band := MeshInstance3D.new()
+		var cm := CylinderMesh.new(); cm.height = bh; cm.radial_segments = 32; cm.rings = 1
+		cm.top_radius = sqrt(maxf(0.0, CORE_R * CORE_R - pow(by + bh * 0.5, 2.0))) + 0.06
+		cm.bottom_radius = sqrt(maxf(0.0, CORE_R * CORE_R - pow(by - bh * 0.5, 2.0))) + 0.06
+		band.mesh = cm
+		band.material_override = band_mat
+		band.position = Vector3(0, by, 0)
+		band.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		band.name = "Band"
+		_core.add_child(band)
+		parts += 1
 	_core.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_core.position = Vector3(0, 0.6 + 1.5 + CORE_R * 1.06, 0)   # 1.5 m clear of the plinth even at the +6 % pulse
 	_core.name = "Core"
@@ -605,6 +626,8 @@ func in_ring(p: Vector3) -> bool:
 # Round 10 MAIN 2 item 4 [design, not in the reference; logged so it can be removed]: KS_FRAY_AFTER s after phase2_at
 # the defenders' block frays: 2+ defenders x0 -> x0.25, 1 defender x0.5 -> x0.75.
 const KS_FRAY_AFTER := 180.0
+const SHELL_COL := [Color("#4DA3FF"), Color("#FF5A4D")]   # round 11: Keystone shell, Covenant / Hollow (team 0 / 1)
+const SHELL_E := 1.2
 const CORE_R := 4.6                  # round 10 MAIN 3 item 1: Keystone core sphere radius (round 9: 1.6)
 static var shooter_pos := Vector3.INF   # set by a hero's hit code right before take_damage (cleared after)
 var ring_blocked := 0                   # hero hits blocked because the shooter stood outside (selftest / [ring] log)
@@ -678,12 +701,12 @@ func _animate(delta: float) -> void:
 	if _core:
 		var tc := Data.team_color(team)
 		if phase == 2:
-			_core_mat.emission = tc.lerp(Color(1, 1, 1), 0.4)
-			_core_mat.emission_energy_multiplier = 3.6
+			_core_mat.emission = SHELL_COL[team].lerp(Color(1, 1, 1), 0.25)
+			_core_mat.emission_energy_multiplier = SHELL_E * 1.4
 			_core.scale = Vector3.ONE * (1.0 + 0.06 * sin(_t * TAU))   # round 10: the big core pulses +-6 % (still 1.5 m over the plinth)
 		else:
-			_core_mat.emission = tc
-			_core_mat.emission_energy_multiplier = 3.0 * (0.9 + 0.1 * sin(_t * PI))
+			_core_mat.emission = SHELL_COL[team]
+			_core_mat.emission_energy_multiplier = SHELL_E * (0.9 + 0.1 * sin(_t * PI))
 			_core.scale = Vector3.ONE
 	for i in _rings.size():
 		_rings[i].rotation.y += deg_to_rad(12.0 if i == 0 else -9.0) * delta

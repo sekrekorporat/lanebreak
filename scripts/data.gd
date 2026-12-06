@@ -26,7 +26,7 @@ func team_name(team:int) -> String:
 # base two Wardstones (open once one lane's Gatewarden pair is down), then the Keystone (open once both Wardstones are
 # down). Real game: 3 lanes, a guardian pair at each base gate, 2 shrines, the core last (refs/FULL_FEATURES.md 1-2).
 # Distances are ours (the map is still short; rails and a longer map are round 10).
-const BUILD := "r10"
+const BUILD := "r11"
 const BLUE_BASE_Z := 56.0
 const RED_BASE_Z := -56.0
 # round 10 MUST 1 (William msg 38769 "why the lane like that not like deadlock map"): the lanes take the reference's

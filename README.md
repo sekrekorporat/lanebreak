@@ -1,4 +1,4 @@
-# LANEBREAK — v1.8
+# LANEBREAK — v1.9 (round 11)
 
 An original third-person **lane-pusher / hero shooter** made in **Godot 4.7**. You play offline, alone with bots, in a 3v3 match on three lanes (since v1.8; v1.7 was 2v2 on two lanes).
 The heroes, names, map, items, art direction and code are original. Third-party assets are CC0 only (see `CREDITS.md`).
@@ -17,6 +17,20 @@ The heroes, names, map, items, art direction and code are original. Third-party 
    walk onto the enemy's pad.
 4. **Known limits:** 2 heroes (Vess, Sable), 3 lanes, you + 2 bots against 3 bots, no online play; the Windows and
    Linux builds are made on an ARM machine and are unsigned (Windows: **More info → Run anyway**).
+
+## New in v1.9 (rounds 10–11; v1.8 was never published, its round-9 changes ship here too)
+- **Matches end.** When a lane's Bulwark and Colossus are down, bots of that team gather on it and push with the
+  waves (`[bot] push_call`); at the Keystone every bot goes. In the Keystone's phase 2, hero hits count 4× more than
+  before (×0.8, was ×0.2) and grunts a third less (×4, was ×6), so the ring fight is won by heroes standing in it.
+  From 20:00 living Gatewardens and Wardstones soften (+6 % damage taken per minute, at most +60 %); from 30:00 every
+  grunt wave grows by one grunt per 2 minutes (at most 3).
+- **The map.** Bowed lanes like the reference map (round 10); lane stripes in the lane's colour, flat dark ground
+  outside the walls, and no houses in the base plaza or on the base camera's line of sight (round 11).
+- **Fixes.** Bots keep their idol buffs when they buy (all four kinds now work for bots); a dash breaks a crate like
+  a slide; shard orbs count down and pay out in the physics step; objectives, grunts and orbs get network ids.
+- **For testers.** `--demo-stage=mid|gates|siege|ring` (+ `--stage-side=covenant`) starts a headless demo from a
+  prepared mid-match state; `--pace=key=value` overrides one pace number; `tools/pace.sh` runs five full bot matches
+  and draws them side by side (`pace_sheet.md` / `.jpg`).
 
 ## New in v1.8 (round 9)
 - **Jungle.** 14 dens in 3 tiers between the lanes: small ones open at 2:00, large ones at 5:00, the elder den at
