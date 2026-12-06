@@ -1881,6 +1881,47 @@ func _selftest_siege(R: Array, pr: Tower) -> void:
 	pr._gate_open_until = -1.0
 	if is_instance_valid(tg): tg.queue_free()
 	await get_tree().physics_frame
+	# round 7 MAIN 1b item 5: the cracking fallback is off by default; switched on, an unlocked Keystone loses 1 % / 2 s
+	var hp0 := pr.hp
+	var on0: bool = pr.CRACK_ON
+	pr.CRACK_ON = true
+	match_time = ua + 301.0
+	pr._crack_t = 0.0
+	pr._crack_tick(2.0)
+	var lost := hp0 - pr.hp
+	_check("Keystone cracking fallback off by default (%s); on: unlocked > 5:00 loses 1 %% of max hp per 2 s (%.0f of %.0f)" % [not on0, lost, pr.max_hp], (not on0) and is_equal_approx(lost, pr.max_hp * 0.01), R)
+	pr.hp = hp0; pr.dmg_crack = 0.0; pr._crack_told = false; pr._half_told = false; pr.CRACK_ON = on0
+	if pr._bar: pr._bar.set_ratio(pr.hp / pr.max_hp)
+	match_time = mt0
+	await _selftest_rejoin(R)
+
+# round 7 MAIN 2 item 1: a bot back from a retreat / respawn fights again only with support and >= 85 % hp
+func _selftest_rejoin(R: Array) -> void:
+	var b = null
+	for x in bots:
+		if is_instance_valid(x) and x.alive: b = x; break
+	if b == null:
+		_check("bot rejoin rule (no live bot to test)", false, R); return
+	var pm: int = b.process_mode
+	var pos0: Vector3 = b.global_position
+	var hp0: float = b.hp
+	b.process_mode = Node.PROCESS_MODE_DISABLED
+	b.global_position = Vector3(0, 60, 0)       # far from every grunt and objective
+	var alone: bool = b._supported()
+	var cr := Creep.new(); cr.setup(b.team, false, Vector3(0, 0, -1), 0.0); add_child(cr)
+	cr.global_position = b.global_position + Vector3(4, 0, 0)
+	var with_grunt: bool = b._supported()
+	cr.queue_free()
+	await get_tree().physics_frame
+	b._rejoin = true; b._retreating = false; b.hp = b.max_hp * 0.80
+	b.process_mode = pm
+	await get_tree().physics_frame
+	var went_heal: bool = b._retreating
+	b.process_mode = Node.PROCESS_MODE_DISABLED
+	b._retreating = false; b._rejoin = false; b.hp = hp0
+	b.global_position = pos0; b.velocity = Vector3.ZERO
+	b.process_mode = pm
+	_check("bot rejoin rule: no support alone (%s), own grunt at 4 m is support (%s), back from a retreat at 80 %% hp it goes to heal (%s)" % [not alone, with_grunt, went_heal], (not alone) and with_grunt and went_heal, R)
 
 func _run_selftest() -> void:
 	_start_match()
