@@ -845,7 +845,7 @@ func side08a(main: Node) -> Array:
 	var c_crack := centroid(Audio._streams.get("ks_crack"))
 	var c_ward := centroid(Audio._streams.get("ward_buzz"))
 	var apart := func(a: float, b: float) -> float: return absf(a - b) / maxf(b, 1.0)
-	var st_ok: bool = Audio._streams.get("ks_crack") != null and absf(Audio._streams["ks_crack"].get_length() - 0.8) < 0.01
+	var st_ok: bool = Audio._streams.get("ks_crack") != null and absf(Audio._streams["ks_crack"].get_length() - 1.2) < 0.01   # 0.8 s until round 8; spec 9 AUDIO 6 item 2 makes it 1.2 s
 	out.append(["late-game cues r8: log %s (second ward in 3 s blocked %s, double crack blocked %s); centroid alarm %.0f Hz, crack %.0f Hz (%.0f %% apart), ward buzz %.0f Hz (%.0f %% apart)" % [str(got_log), str(w1 and not w2), str(c1 and not c2), c_alarm, c_crack, 100.0 * apart.call(c_crack, c_alarm), c_ward, 100.0 * apart.call(c_ward, c_alarm)],
 		got_log == ["crack", "ward"] and c1 and not c2 and w1 and not w2 and st_ok and apart.call(c_crack, c_alarm) >= 0.15 and apart.call(c_ward, c_alarm) >= 0.15])
 	return out
@@ -1028,6 +1028,54 @@ func side09a(main: Node) -> Array:
 	var hero_ids_ok: bool = hs.size() >= 2 and uniq.size() == ids.size() and one_to_n and int(ids[0]) == 1
 	out.append(["NetIds: %d heroes ids %s (1..n, player = 1: %s); grunt id %d found %s, null after it is gone %s (%s)" % [hs.size(), str(ids), str(hero_ids_ok), gid, str(found_before), str(NetIds.node_of(gid) == null), "temp node" if made_tmp else "real grunt"],
 		hero_ids_ok and gid > 0 and found_before and NetIds.node_of(gid) == null and NetIds.count("hero") == hs.size()])
+	# 5. hero.lane on the player (QA 8 bug 4), set in the fixed tick
+	var lanes_got: Array = []
+	var keep_pos: Vector3 = pl.global_position
+	for x in [-28.0, 3.0, 31.0]:
+		pl.global_position = Vector3(x, keep_pos.y, keep_pos.z)
+		await tree.physics_frame
+		await tree.physics_frame
+		lanes_got.append(pl.lane)
+	pl.global_position = keep_pos
+	out.append(["hero.lane: player at x -28 / 3 / 31 -> lanes %s (want [0, 1, 2])" % str(lanes_got), lanes_got == [0, 1, 2]])
+	# 6. Tab board (QA 8 bug 2) with real key events: Tab held -> Esc (pause) -> hidden; shop open -> Tab -> stays hidden
+	var hud = main.hud
+	if hud and hud.has_method("board_allowed") and InputMap.has_action("scoreboard"):
+		var st0: int = main.state
+		var tab := InputEventKey.new(); tab.physical_keycode = KEY_TAB; tab.keycode = KEY_TAB; tab.pressed = true
+		main.state = 1
+		Input.parse_input_event(tab); Input.flush_buffered_events()
+		await tree.process_frame
+		await tree.process_frame
+		var opened: bool = hud.board_open()
+		var esc := InputEventKey.new(); esc.physical_keycode = KEY_ESCAPE; esc.keycode = KEY_ESCAPE; esc.pressed = true
+		Input.parse_input_event(esc); Input.flush_buffered_events()
+		await tree.process_frame
+		await tree.process_frame
+		var paused_state: int = main.state
+		if paused_state == 1: main.state = 2   # Esc did not pause in this harness: put PAUSE in by hand, the HUD rule is what is tested
+		await tree.process_frame
+		await tree.process_frame
+		var hidden_on_pause: bool = not hud.board_open()
+		var tab_up := tab.duplicate(); tab_up.pressed = false
+		Input.parse_input_event(tab_up); Input.flush_buffered_events()
+		var esc_up := esc.duplicate(); esc_up.pressed = false
+		Input.parse_input_event(esc_up); Input.flush_buffered_events()
+		await tree.process_frame
+		if paused_state == 2 and main.has_method("on_pause_key"):
+			main.on_pause_key()   # Esc again: resume
+			await tree.process_frame
+		main.state = 3   # SHOP
+		Input.parse_input_event(tab); Input.flush_buffered_events()
+		await tree.process_frame
+		await tree.process_frame
+		var hidden_in_shop: bool = not hud.board_open()
+		Input.parse_input_event(tab_up); Input.flush_buffered_events()
+		await tree.process_frame
+		main.state = st0
+		tree.paused = false
+		out.append(["Tab board: Tab in PLAY opens %s; Esc (state %d) -> hidden %s; Tab in the shop -> stays hidden %s" % [str(opened), paused_state, str(hidden_on_pause), str(hidden_in_shop)],
+			opened and hidden_on_pause and hidden_in_shop])
 	# 4. unknown sound names (MAIN's den/crate/idol calls before the merge) are silent no-ops
 	var ok_unknown: bool = not Audio.play_at("no_such_sound_r9", pl.global_position)
 	Audio.play("no_such_sound_r9"); Audio.play_ui("no_such_sound_r9")
