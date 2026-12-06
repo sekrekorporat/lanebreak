@@ -1291,6 +1291,26 @@ func side10a(main: Node) -> Array:
 			if c.is_in_group("dmg_number"): c.remove_from_group("dmg_number"); c.queue_free()
 	out.append(["damage numbers: juice.gd patch in %s; a (0,0,0) hit -> %d numbers (want 0), behind / off the frame -> %d (want 0), 20 hits in view -> %d on screen (want 12)" % [str(patched), n_zero, n_behind, n_cap],
 		patched and n_zero == 0 and n_behind == 0 and n_cap == 12])
+	# SIDE A 3 item 2: Audio.play("win") during the end fade waits, then the own 3 s stinger plays on the Music bus
+	var au = main.get_node_or_null("/root/Audio")
+	var pend := "?"; var playing := "?"; var lw := 0.0; var ll := 0.0
+	if au and au.has_method("queue_end_sting"):
+		var was_f: bool = au._fading
+		au._fading = true
+		au.play("win", -2.0)
+		pend = au.end_sting_pending()
+		au._fading = false
+		au._play_end_sting()   # what _end_fade_done does once the fade is over
+		playing = au.end_sting_playing()
+		var bus: String = au._end_p.bus if au._end_p else "?"
+		if au._end_p: au._end_p.stop()
+		au._fading = was_f
+		var sw = au._streams.get("end_win"); var sl = au._streams.get("end_lose")
+		lw = sw.get_length() if sw else 0.0
+		ll = sl.get_length() if sl else 0.0
+		pend += " / bus " + bus
+	out.append(["end stingers: play(\"win\") during the end fade -> pending %s, after the fade -> playing %s; end_win %.2f s, end_lose %.2f s (want >= 2.5)" % [pend, playing, lw, ll],
+		pend.begins_with("end_win / bus Music") and playing == "end_win" and lw >= 2.5 and ll >= 2.5])
 	return out
 
 func _fmt4(a: Array) -> String:

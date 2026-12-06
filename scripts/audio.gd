@@ -60,6 +60,11 @@ func _ready() -> void:
 	_streams["shoot"] = _make(0.14, Callable(self, "_v_gun_light"), SR_GUN)
 	_streams["shoot_heavy"] = _make(0.18, Callable(self, "_v_gun_heavy"), SR_GUN)
 	_streams["music_sting"] = _make(1.5, Callable(self, "_v_sting"), SR_GUN)
+	# round 10 SIDE A 3 item 2: own end stingers on the v3c horn, rendered offline by tools/sfx.py (replace the Kenney
+	# win / lose jingles; the same voices in GDScript cost ~13 s of startup here)
+	for n in ["end_win", "end_lose"]:
+		var ep := "res://assets/audio/%s.wav" % n
+		if ResourceLoader.exists(ep): _streams[n] = load(ep)
 	_streams["creep_shot"] = _make(0.06, Callable(self, "_v_creep_shot"), SR_GUN)
 	_streams["tower_shot"] = _make(0.30, Callable(self, "_v_tower_shot"), SR_GUN)
 	_streams["hit"]   = _make(0.06, Callable(self, "_v_hit"))
@@ -106,7 +111,7 @@ func _ready() -> void:
 	_streams["shop_open"] = _streams["ui"]
 	_streams["shop_close"] = _streams["ui"]
 	# CC0 files override the synthesized versions where present (guns stay our own synth, AUDIO 1 item 3)
-	for n in ["hit","crit","shield","dash","tower","ult","zap","buy","upgrade","ui","slide","win","lose","click","shop_open","shop_close"]:
+	for n in ["hit","crit","shield","dash","tower","ult","zap","buy","upgrade","ui","slide","click","shop_open","shop_close"]:   # win / lose: own end stingers (round 10)
 		var path := "res://assets/audio/%s.ogg" % n
 		if ResourceLoader.exists(path):
 			_streams[n] = load(path)
@@ -260,6 +265,8 @@ var _lp_on := false
 func play_music(on := true) -> void:
 	if music.stream == null: return
 	if on and (not music.playing or _fading):
+		_end_pending = ""
+		if _end_p and _end_p.playing: _end_p.stop()
 		if _end_tw and _end_tw.is_valid(): _end_tw.kill()
 		_fading = false
 		if not music.playing:
@@ -289,6 +296,7 @@ func _end_fade_done() -> void:
 	_fading = false
 	music.stop()
 	music_fight.stop()
+	if _end_pending != "": _play_end_sting()
 
 func is_fading() -> bool:
 	return _fading
@@ -383,6 +391,9 @@ func _amb_duck() -> void:
 
 # ---------------- playing ----------------
 func play(name: String, vol_db := -6.0, pitch := 1.0) -> void:
+	if END_STING.has(name):   # round 10: main.gd's Audio.play("win" / "lose") -> own stinger once the 2 s end fade is over
+		queue_end_sting(String(END_STING[name]))
+		return
 	if not _streams.has(name):
 		return
 	if name == "kill": kill_plays += 1
@@ -814,6 +825,43 @@ func _v_sting(t: float, dur: float) -> float:
 		br += sw * gains[v]
 	var env := minf(t / 0.06, 1.0) * (1.0 - smoothstep(0.35, dur, t)) * (0.85 + 0.15 * sin(TAU * 5.0 * t))
 	return drum + br * env * 0.32
+
+# Round 10 SIDE A 3 item 2 (AUDIO 7, carried AUDIO 5 item 3): own 3 s end stingers on the v3c horn (assets/audio/
+# end_win.wav, end_lose.wav from tools/sfx.py: win D minor -> D major resolve, lose a falling low-passed D minor line).
+# main.gd's Audio.play("win" / "lose") lands here; the stinger waits for the 2 s end fade and plays on the Music bus at
+# -1.5 dB like the intro sting. A music restart cancels it.
+const END_STING := {"win": "end_win", "lose": "end_lose"}
+const END_STING_DB := -1.5
+var _end_pending := ""
+var _end_p: AudioStreamPlayer = null
+
+func queue_end_sting(n: String) -> void:
+	if not _streams.has(n): return
+	_end_pending = n
+	if not _fading: _play_end_sting()
+
+func end_sting_pending() -> String:
+	return _end_pending
+
+func end_sting_playing() -> String:
+	if _end_p and _end_p.playing and _end_p.stream:
+		for k in END_STING.values():
+			if _streams.get(k) == _end_p.stream: return k
+	return ""
+
+func _play_end_sting() -> void:
+	var n := _end_pending
+	_end_pending = ""
+	if n == "" or not _streams.has(n): return
+	if _end_p == null:
+		_end_p = AudioStreamPlayer.new()
+		_end_p.bus = "Music"
+		_end_p.process_mode = Node.PROCESS_MODE_ALWAYS
+		add_child(_end_p)
+	_end_p.stream = _streams[n]
+	_end_p.volume_db = END_STING_DB
+	_end_p.play()
+	print("[audio] t=%.2f music %s" % [_t, n])
 
 func _noise() -> float:
 	return Data.fx_rng.randf_range(-1.0, 1.0)   # cosmetic (synth noise), not the gameplay Data.rng
