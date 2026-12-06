@@ -145,12 +145,38 @@ var cmd_tick := 0
 var damage_dealt := 0.0          # gun + ability damage this hero dealt (replay test, scoreboard later)
 var lane := 0                     # round 9 SIDE A 2 item 5 (QA 8 bug 4): index of the nearest lane centre, set each fixed tick
 
+# round 11 SIDE A 2 (MUST 1, row M7): lane rails ([design] numbers, see rail.gd). Mount = jump pressed on the ground
+# within 4.0 m (flat) of an own rail with no damage taken for 3 s; rise 0.4 s; ride 14.0 m/s toward the enemy along the
+# bends; can shoot, no dash / slide; off by jump (keeps 8 m/s forward), at the ride end (10 m before the nearest living
+# enemy objective of the lane) or knocked off by any damage >= 1; 3 s before the next mount. Fixed tick only.
+const RAIL_MOUNT_R := 4.0
+const RAIL_SPEED := 14.0
+const RAIL_RISE := 0.4
+const RAIL_HANG := 2.15           # feet below the cable (hands on it)
+const RAIL_JUMP_KEEP := 8.0       # jump off: forward speed kept
+const RAIL_KNOCK_KEEP := 4.0      # knocked off: forward speed kept [design]
+const RAIL_LOCK := 3.0            # after any dismount
+const RAIL_CLEAN := 3.0           # no damage taken for this long before a mount
+var riding := false
+var rail: Node = null             # the Rail ridden
+var rail_s := 0.0                 # arc length along it
+var rail_hint := false            # an own rail is within 4 m (HUD "SPACE — ride the rail")
+var rail_lock_t := 0.0
+var rail_hurt_t := 9.0            # seconds since damage taken
+var rail_rides := 0
+var rail_last_off := ""           # "jump" / "end" / "hit" / "death"
+var _rail_rise_t := 0.0
+var _rail_from := Vector3.ZERO
+var _qa_rail := false             # --qa=rail: fixed view, the hero mounts the Harbor rail 1 s into the demo
+var _qa_rail_t := 0.0
+
 signal died
 signal shards_changed(v)
 signal stats_changed
 signal ap_gained(n)
 
 func _ready() -> void:
+	_qa_rail = OS.get_cmdline_user_args().has("--qa=rail")
 	for flag in ["--demo", "--selftest", "--ruler", "--bench", "--hudcheck"]:
 		if flag in OS.get_cmdline_user_args(): unlock_all = true
 	add_to_group("unit")
@@ -364,6 +390,23 @@ func _physics_process(delta: float) -> void:
 	hold_slide = cmd.held(HeroCommand.SLIDE)
 	var on_floor := is_on_floor()
 	if on_floor: _air_jumps = 0
+	# --- round 11 SIDE A 2: lane rails ---
+	rail_hurt_t += delta
+	if rail_lock_t > 0.0: rail_lock_t = maxf(0.0, rail_lock_t - delta)
+	if _qa_rail:   # fixed view only (the demo autopilot never rides in play)
+		do_jump = false
+		_qa_rail_t += delta
+		if not riding and rail_rides == 0 and _qa_rail_t > 1.0: _qa_rail_mount()
+	if riding and do_jump:
+		rail_off("jump")
+		do_jump = false
+	elif not riding and do_jump and on_floor:
+		var near := rail_near()
+		if near.size() > 0 and rail_can_mount() and rail_on(near[0], near[1]):
+			do_jump = false
+	rail_hint = not riding and alive and not bot_mode and rail_near().size() > 0
+	if riding:
+		do_dash = false; hold_slide = false; wish = Vector3.ZERO; _sliding = false
 
 	# --- dash (stamina) ---
 	if do_dash and _dash_t <= 0.0 and stamina >= 1.0:
@@ -435,7 +478,11 @@ func _physics_process(delta: float) -> void:
 	# fov kick on sprint / dash
 	var tfov := fov_base + (5.0 if sprinting else 0.0) + (6.0 if _dash_t > 0.0 else 0.0)
 	cam.fov = lerp(cam.fov, tfov, delta * 8.0)
-	move_and_slide()
+	if riding:
+		_rail_step(delta)          # on the cable: position from the rail, no slide (the cable has no collider)
+		sprinting = false
+	else:
+		move_and_slide()
 	if model:
 		model.aim_pitch = pitch
 		model.aim_target = aim_point(60.0)
@@ -1072,6 +1119,9 @@ func take_damage(amount: float, from_team: int, crit := false, hit_pos := Vector
 		return
 	if spawn_safe_t > 0.0:   # round 7 MAIN 1a item 3: 3 s after a respawn
 		return
+	if amount > 0.0: rail_hurt_t = 0.0
+	if riding and amount >= 1.0:   # round 11 SIDE A 2: any damage >= 1 knocks the rider off
+		rail_off("hit")
 	amount *= (1.0 - dmg_reduction)
 	_combat_t = 0.0
 	if shield > 0.0:
@@ -1102,6 +1152,7 @@ func add_shards(v: int) -> void:
 
 func _die(from_team: int) -> void:
 	alive = false
+	if riding: rail_off("death")
 	deaths += 1
 	Audio.play("death", -4.0)
 	visible = false
@@ -1234,3 +1285,81 @@ func sell_item(item: Dictionary) -> void:
 var respawn_timer := 0.0
 func respawn_left() -> float:
 	return max(0.0, respawn_timer)
+
+
+# ---------------- round 11 SIDE A 2: lane rails (fixed tick only; HeroCommand only) ----------------
+## [rail, arc length] of the closest own rail within RAIL_MOUNT_R (flat), or [].
+func rail_near() -> Array:
+	if not is_inside_tree(): return []
+	var best: Array = []
+	var bd := RAIL_MOUNT_R
+	for r in get_tree().get_nodes_in_group("rail"):
+		if not is_instance_valid(r) or int(r.team) != team: continue
+		var c: Array = r.closest_flat(global_position)
+		if float(c[1]) <= bd:
+			bd = float(c[1])
+			best = [r, float(c[0])]
+	return best
+
+## Everything but the distance: on the ground, alive, a player (the demo autopilot and bots do not ride this round),
+## no damage taken for 3 s, the 3 s lock over.
+func rail_can_mount() -> bool:
+	return alive and not riding and not bot_mode and is_on_floor() and rail_lock_t <= 0.0 and rail_hurt_t >= RAIL_CLEAN
+
+func rail_on(r: Node, s: float) -> bool:
+	if s >= float(r.end_s(get_tree())) - 1.0: return false    # nothing left to ride before the enemy objective
+	riding = true
+	rail = r
+	rail_s = s
+	rail_rides += 1
+	_rail_rise_t = 0.0
+	_rail_from = global_position
+	_sliding = false
+	_dash_t = 0.0
+	velocity = Vector3.ZERO
+	return true
+
+func rail_off(why: String) -> void:
+	if not riding: return
+	var d: Vector3 = rail.dir_at(rail_s) if is_instance_valid(rail) else -global_basis.z
+	d.y = 0.0; d = d.normalized()
+	var keep := RAIL_JUMP_KEEP if why == "jump" or why == "end" else RAIL_KNOCK_KEEP
+	if why == "death": keep = 0.0
+	velocity = Vector3(d.x * keep, 0.0, d.z * keep)
+	riding = false
+	rail = null
+	rail_lock_t = RAIL_LOCK
+	rail_last_off = why
+
+## Where the rider's feet hang at arc length s.
+func rail_hang_at(s: float) -> Vector3:
+	return rail.point_at(s) - Vector3(0.0, RAIL_HANG, 0.0)
+
+func _rail_step(delta: float) -> void:
+	if not is_instance_valid(rail):
+		riding = false
+		return
+	var prev := global_position
+	if _rail_rise_t < RAIL_RISE:
+		_rail_rise_t = minf(RAIL_RISE, _rail_rise_t + delta)
+		var k := _rail_rise_t / RAIL_RISE
+		global_position = _rail_from.lerp(rail_hang_at(rail_s), k * k * (3.0 - 2.0 * k))
+	else:
+		var lim: float = rail.end_s(get_tree())
+		rail_s = minf(rail_s + RAIL_SPEED * delta, lim)
+		global_position = rail_hang_at(rail_s)
+		if rail_s >= lim - 0.001:
+			velocity = (global_position - prev) / maxf(delta, 0.0001)
+			rail_off("end")
+			return
+	velocity = (global_position - prev) / maxf(delta, 0.0001)
+
+func _qa_rail_mount() -> void:
+	for r in get_tree().get_nodes_in_group("rail"):
+		if int(r.team) != team or int(r.lane) != 0: continue
+		var c: Vector3 = r.point_at(6.0)
+		var d: Vector3 = r.dir_at(6.0); d.y = 0.0
+		var rt := d.normalized().cross(Vector3.UP)
+		global_position = Vector3(c.x + rt.x * 2.0, 0.05, c.z + rt.z * 2.0)
+		rail_on(r, 6.0)
+		return

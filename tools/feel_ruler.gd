@@ -1399,3 +1399,198 @@ func side11a(main: Node) -> Array:
 	if has_method("rails11a"):
 		for c in await call("rails11a", main): out.append(c)
 	return out
+
+# ---------------- round 11 SIDE A 2: lane rails (rail.gd + player.gd riding) ----------------
+func _rail11(tree: SceneTree, t: int, l: int) -> Node:
+	for r in tree.get_nodes_in_group("rail"):
+		if int(r.team) == t and int(r.lane) == l: return r
+	return null
+
+func _cmd11(pl: Node, buttons: int) -> HeroCommand:
+	var c := HeroCommand.new()
+	c.yaw = pl.yaw; c.pitch = pl.pitch; c.buttons = buttons
+	return c
+
+# stand on the road at flat distance d to the team's right of the cable at arc s, on the ground, nothing pressed
+func _stand11(pl: Node, r: Node, s: float, d: float) -> void:
+	var c: Vector3 = r.point_at(s)
+	var dir: Vector3 = r.dir_at(s); dir.y = 0.0; dir = dir.normalized()
+	var right := dir.cross(Vector3.UP).normalized()
+	pl.velocity = Vector3.ZERO
+	pl.global_position = Vector3(c.x + right.x * d, 0.05, c.z + right.z * d)
+	for i in 6:
+		pl.apply_command(_cmd11(pl, 0))
+		await pl.get_tree().physics_frame
+
+func _press11(pl: Node, b: int) -> void:
+	pl.apply_command(_cmd11(pl, b))
+	await pl.get_tree().physics_frame
+	pl.apply_command(_cmd11(pl, 0))
+	await pl.get_tree().physics_frame
+
+func rails11a(main: Node) -> Array:
+	var out: Array = []
+	var tree := main.get_tree()
+	var pl: Node = main.player
+	var rails := tree.get_nodes_in_group("rail")
+	var r := _rail11(tree, Data.BLUE, 0)    # Harbor, Covenant
+	if rails.size() != 6 or r == null or pl == null or pl.get("riding") == null:
+		out.append(["round 11 SIDE A 2 rails built: %d (target 6), player riding code %s" % [rails.size(), str(pl != null and pl.get("riding") != null)], false])
+		return out
+	var tps: float = float(Engine.physics_ticks_per_second)
+	# 0. geometry: 6.0 m up, 1.5 m to the team's right, no collision object under any rail, posts >= 3 m off centre
+	var geo_ok := true
+	var geo: Array = []
+	for rr in rails:
+		var cols := 0
+		for n in rr.find_children("*", "CollisionObject3D", true, false): cols += 1
+		var side_err := 0.0
+		var hy := 0.0
+		for i in rr.path.size():
+			var p: Vector3 = rr.path[i]
+			hy = maxf(hy, absf(p.y - 6.0))
+			var o: float = absf(p.x - Data.lane_x(int(rr.lane), p.z))
+			if i > 0 and i < rr.path.size() - 1: continue
+			side_err = maxf(side_err, absf(o - 1.5) if int(rr.lane) == 1 else 0.0)
+		var post_min := INF
+		for n in rr.get_children():
+			if str(n.name).begins_with("Post"):
+				var q: Vector3 = (n as Node3D).global_position
+				post_min = minf(post_min, absf(q.x - Data.lane_x(int(rr.lane), q.z)))
+		var nid: int = NetIds.id_of(rr)
+		geo_ok = geo_ok and cols == 0 and hy < 0.01 and side_err < 0.05 and post_min >= 3.0 and nid > 0
+		geo.append("%s %.1f m, %d posts (min %.1f m off), %d colliders, net id %d" % [rr.name, rr.length, rr.posts, post_min, cols, nid])
+	out.append(["round 11 SIDE A 2 rails: 6 cables 6.0 m up, 1.5 m right of centre, posts >= 3 m off, no collider, spawned as entities: %s" % "; ".join(geo), geo_ok])
+	# keep and isolate the player (no bot shot may knock the rider off during the timing lines)
+	var keep_pos: Vector3 = pl.global_position
+	var keep_hp: float = pl.hp
+	var keep_bot: bool = pl.bot_mode
+	var keep_src: Callable = pl.command_source
+	pl.bot_mode = false
+	pl.command_source = Callable()
+	pl.spawn_safe_t = 60.0
+	pl.rail_lock_t = 0.0; pl.rail_hurt_t = 9.0
+	# 1. mount within 4 m: 4.5 m -> no mount (a plain jump), 3.6 m -> mount
+	await _stand11(pl, r, 6.0, 4.5)
+	var hint_far: bool = pl.rail_hint
+	await _press11(pl, HeroCommand.JUMP)
+	var far_rides: bool = pl.riding
+	for i in int(tps * 1.2):
+		pl.apply_command(_cmd11(pl, 0)); await tree.physics_frame
+	await _stand11(pl, r, 6.0, 3.6)
+	var hint_near: bool = pl.rail_hint
+	var floor_ok: bool = pl.is_on_floor()
+	await _press11(pl, HeroCommand.JUMP)
+	var near_rides: bool = pl.riding
+	out.append(["round 11 SIDE A 2 mount within 4 m: at 3.6 m jump -> riding %s (on floor %s, hint %s); at 4.5 m -> riding %s (hint %s)" % [str(near_rides), str(floor_ok), str(hint_near), str(far_rides), str(hint_far)],
+		near_rides and not far_rides and hint_near and not hint_far])
+	# 2. speed over 2 s on a bent segment (after the 0.4 s rise)
+	var rise_frames := 0
+	while pl.riding and pl._rail_rise_t < 0.4 and rise_frames < 60:
+		pl.apply_command(_cmd11(pl, 0)); await tree.physics_frame
+		rise_frames += 1
+	var s0: float = pl.rail_s
+	var d0: Vector3 = r.dir_at(s0 + 0.01)
+	var prev: Vector3 = pl.global_position
+	var dist := 0.0
+	var n := int(round(tps * 2.0))
+	for i in n:
+		pl.apply_command(_cmd11(pl, HeroCommand.FIRE if i % 20 < 10 else 0)); await tree.physics_frame
+		dist += pl.global_position.distance_to(prev)
+		prev = pl.global_position
+	var d1: Vector3 = r.dir_at(pl.rail_s - 0.01)
+	var bend: float = rad_to_deg(Vector2(d0.x, d0.z).angle_to(Vector2(d1.x, d1.z)))
+	var spd: float = dist / 2.0
+	out.append(["round 11 SIDE A 2 ride speed %.2f m/s over 2 s (target 14.0 +- 0.5; run 6.8), s %.1f -> %.1f m, bend %.1f deg (> 10), rise %.2f s, still riding %s, shooting allowed" % [spd, s0, pl.rail_s, absf(bend), rise_frames / tps, str(pl.riding)],
+		absf(spd - 14.0) <= 0.5 and absf(bend) > 10.0 and pl.riding and absf(rise_frames / tps - 0.4) < 0.05])
+	# 3. knock-off on 1 damage
+	pl.spawn_safe_t = 0.0
+	var hp0: float = pl.hp
+	pl.take_damage(1.0, Data.RED)
+	var knocked: bool = not pl.riding and pl.rail_last_off == "hit"
+	pl.spawn_safe_t = 60.0
+	out.append(["round 11 SIDE A 2 knock-off on 1 damage: riding %s, off by '%s', hp %.1f -> %.1f, lock %.1f s" % [str(pl.riding), pl.rail_last_off, hp0, pl.hp, pl.rail_lock_t], knocked and pl.rail_lock_t >= 2.99])
+	# 4. remount lock 3 s (the hurt rule is cleared so only the lock is measured): count ticks until a mount is allowed,
+	#    a press at 1.5 s does not mount, a press after the lock does
+	pl.hp = keep_hp
+	for i in int(tps * 0.6):
+		pl.apply_command(_cmd11(pl, 0)); await tree.physics_frame
+	await _stand11(pl, r, 6.0, 2.0)
+	pl.rail_hurt_t = 9.0
+	await _press11(pl, HeroCommand.JUMP)
+	var early_rides: bool = pl.riding
+	var lock_ticks := int(round((3.0 - pl.rail_lock_t) * tps))
+	while pl.rail_lock_t > 0.0 and lock_ticks < int(tps * 5):
+		pl.apply_command(_cmd11(pl, 0)); await tree.physics_frame
+		lock_ticks += 1
+	await _stand11(pl, r, 6.0, 2.0)
+	pl.rail_hurt_t = 9.0
+	await _press11(pl, HeroCommand.JUMP)
+	var late_rides: bool = pl.riding
+	out.append(["round 11 SIDE A 2 remount lock %.2f s (target 3.0): press inside the lock -> riding %s, after it -> riding %s" % [lock_ticks / tps, str(early_rides), str(late_rides)],
+		absf(lock_ticks / tps - 3.0) <= 0.05 and not early_rides and late_rides])
+	if pl.riding: pl.rail_off("jump")
+	# 4b. no mount within 3 s of damage taken
+	for i in int(tps * 1.0):
+		pl.apply_command(_cmd11(pl, 0)); await tree.physics_frame
+	await _stand11(pl, r, 6.0, 2.0)
+	pl.rail_lock_t = 0.0
+	pl.spawn_safe_t = 0.0
+	pl.take_damage(1.0, Data.RED)
+	pl.spawn_safe_t = 60.0
+	await _press11(pl, HeroCommand.JUMP)
+	var hurt_rides: bool = pl.riding
+	out.append(["round 11 SIDE A 2 no mount within 3 s of damage: jump 2 ticks after a hit -> riding %s" % str(hurt_rides), not hurt_rides])
+	if pl.riding: pl.rail_off("jump")
+	pl.hp = keep_hp
+	for i in int(tps * 1.0):
+		pl.apply_command(_cmd11(pl, 0)); await tree.physics_frame
+	# 5. real input (Space through the InputSampler) at the Harbor gate: time to mid map (z <= 0), then the ride end
+	await _stand11(pl, r, 2.0, 2.0)
+	pl.rail_lock_t = 0.0; pl.rail_hurt_t = 9.0
+	var rides0: int = pl.rail_rides
+	var ev := InputEventKey.new(); ev.keycode = KEY_SPACE; ev.physical_keycode = KEY_SPACE; ev.pressed = true
+	Input.parse_input_event(ev); Input.flush_buffered_events()
+	var t_mid := -1.0
+	var ticks := 0
+	var released := false
+	var end_pos := Vector3.ZERO
+	var was_riding := false
+	while ticks < int(tps * 12.0):
+		await tree.physics_frame
+		ticks += 1
+		if ticks == 2 and not released:
+			var up := InputEventKey.new(); up.keycode = KEY_SPACE; up.physical_keycode = KEY_SPACE; up.pressed = false
+			Input.parse_input_event(up); Input.flush_buffered_events()
+			released = true
+		if pl.riding: was_riding = true
+		if t_mid < 0.0 and pl.global_position.z <= 0.0: t_mid = ticks / tps
+		if was_riding and not pl.riding:
+			end_pos = pl.global_position
+			break
+	var real_mount: bool = pl.rail_rides > rides0
+	out.append(["round 11 SIDE A 2 real input: Space at the Harbor gate mounts (%s), gate -> mid map (z <= 0) in %.2f s (target <= 5.5)" % [str(real_mount), t_mid], real_mount and t_mid > 0.0 and t_mid <= 5.5])
+	# 6. ride end >= 10 m before the nearest living enemy objective of the lane
+	var near_obj := INF
+	var near_name := "-"
+	for o in tree.get_nodes_in_group("tower"):
+		if not o.alive or int(o.team) == Data.BLUE or int(o.lane) != 0: continue
+		if not (str(o.kind) in ["Bulwark", "Colossus", "Gatewarden"]): continue
+		var fd: float = Vector2(end_pos.x, end_pos.z).distance_to(Vector2(o.global_position.x, o.global_position.z))
+		if fd < near_obj:
+			near_obj = fd
+			near_name = "%s at z %.0f" % [o.kind, o.global_position.z]
+	out.append(["round 11 SIDE A 2 ride end: off by '%s' at z %.1f, %.1f m before the nearest living enemy objective (%s; target >= 10)" % [pl.rail_last_off, end_pos.z, near_obj, near_name],
+		pl.rail_last_off == "end" and near_obj >= 10.0 and near_obj < INF])
+	# restore
+	for i in int(tps * 1.0):
+		pl.apply_command(_cmd11(pl, 0)); await tree.physics_frame
+	pl.velocity = Vector3.ZERO
+	pl.global_position = keep_pos
+	pl.hp = keep_hp
+	pl.bot_mode = keep_bot
+	pl.command_source = keep_src
+	pl.spawn_safe_t = 0.0
+	pl.rail_lock_t = 0.0
+	print("[rails11a] ", " | ".join(out.map(func(c): return ("PASS " if c[1] else "FAIL ") + str(c[0]))))
+	return out

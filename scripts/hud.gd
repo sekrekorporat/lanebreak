@@ -870,6 +870,20 @@ func update(delta: float) -> void:
 	var ha := clampf(1.0 - (mt - HINT_FADE_AT) / 1.5, 0.0, 1.0)
 	h.hint_plate.modulate.a = ha
 	h.hint_plate.visible = ha > 0.01
+	# round 11 SIDE A 2: "SPACE — ride the rail" while an own rail is within 4 m (player.rail_hint, set on the fixed tick)
+	if not h.has("rail_hint"):
+		var rcc2 := CenterContainer.new(); rcc2.set_anchors_preset(Control.PRESET_FULL_RECT); rcc2.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		root.add_child(rcc2)
+		var rpc2 := PanelContainer.new(); rpc2.add_theme_stylebox_override("panel", plate_style(STAT_PLATE, 10.0, 7))
+		rpc2.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		rpc2.custom_minimum_size = Vector2(0, 0)
+		var mc := MarginContainer.new(); mc.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		mc.add_theme_constant_override("margin_top", 260)   # below the crosshair
+		rcc2.add_child(mc); mc.add_child(rpc2)
+		h.rail_hint = label(rpc2, "SPACE — ride the rail", 20, TOAST_TEXT)
+		h.rail_hint.add_theme_constant_override("outline_size", 0)
+		h.rail_hint_plate = rpc2
+	h.rail_hint_plate.visible = player.alive and bool(player.get("rail_hint"))
 	# objective plate (round 8 SIDE A 1 item 3): the nearest enemy objective within 40 m in front of the player (any
 	# lane, any kind) gets the plate with its lane + kind + hp; else the front objective of the player's lane as before
 	var lane: int = main.player_lane()
