@@ -2,7 +2,7 @@
 
 ## Round 7 — the last loop round (BUILDER 7 MAIN = job fc61 + SIDE BUILDER a = job be90, 6 Dec 2026) → v1.7
 - State: master = MAIN round 7 + side/07a (15f1a94) merged at 09:52 (`iter_07/side_a_merge.py`: 2 × APPLIED) +
-  music v3b (William msg 38342) + mouse turning on Deadlock's scale (William msg 38348) + VERSION 1.7.
+  music v3c (William msgs 38342, 38352) + mouse turning on Deadlock's scale (William msg 38348) + VERSION 1.7.
   Selftest 88/88, ruler 37/37, hudcheck PASS (watermark v1.7). Release v1.7 (Linux + Windows) and the fixed views come
   from the heavy-queue ticket `lb-build07p` (`iter_07/final.sh`, release commit in `iter_07/final.go`).
 - End of match (1500 s headless demos, `iter_07/runs/`): standard [end] Covenant 11:30, heroes 39 % of the Keystone
