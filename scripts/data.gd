@@ -195,6 +195,8 @@ var PACE := {
 	"push_call": true,               # round 11: enemy Colossus down in a lane -> push_group bots of that team go there
 	"push_group": 2,                 # of 3 bots (a team with 2 bots, e.g. the player's, sends 1)
 	"push_group_keystone": 3,        # at the Keystone step every bot of the team goes (ring take lever 1; 0 = push_group)
+	"ks_p2_hero": 0.20,              # Keystone phase 2: hero damage factor (phase 1 keeps Tower.KEYSTONE_HERO 0.20)
+	"ks_p2_grunt": 6.0,              # Keystone phase 2: grunt damage factor (phase 1 keeps Tower.KEYSTONE_GRUNT 6.0)
 	"push_timeout": 25.0,            # s without an own wave in the push lane -> the push ends
 	"push_check": 1.0,               # s between push-call checks
 	"late_soften_from": 1200.0,      # from 20:00 living Gatewardens / Wardstones take more damage ...

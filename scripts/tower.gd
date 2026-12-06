@@ -865,7 +865,7 @@ func grunt_mult() -> float:
 	if kind == "Colossus":
 		return COLOSSUS_GRUNT
 	if kind == "Keystone":
-		return KEYSTONE_GRUNT
+		return float(Data.PACE.ks_p2_grunt) if phase == 2 else KEYSTONE_GRUNT
 	if kind == "Gatewarden" or kind == "Wardstone":
 		return GATE_GRUNT
 	return 1.0
@@ -878,7 +878,7 @@ func hero_mult() -> float:
 		var k := clampf((_match_time() - RAMP_FROM) / (RAMP_TO - RAMP_FROM), 0.0, 1.0)
 		return lerpf(HERO_RAMP_MIN, 1.0, k)
 	if kind == "Keystone":
-		return KEYSTONE_HERO
+		return float(Data.PACE.ks_p2_hero) if phase == 2 else KEYSTONE_HERO   # round 11: phase 2 from the pace table
 	return 1.0
 
 # a grunt's hit (melee, or a ranged grunt's shot: creep.gd applies it when it fires, its projectile is visual only)
