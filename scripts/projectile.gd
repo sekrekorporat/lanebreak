@@ -9,6 +9,11 @@ var damage := 0.0
 var _life := 4.0
 var color := Color(1,1,1)
 var on_impact: Callable = Callable()
+# round 10 SIDE A 1: where the shooter stood when it fired. setup() stores the fire point (the muzzle, <= 1.5 m from the
+# owner); a hero's own spawn code overwrites it with its exact position right after setup(). A direct hit on an
+# objective goes through hero_damage(src_pos), so a shot fired from inside the Keystone ring counts even when the
+# shooter has stepped out before it lands (spec 10 case E). Grunt shots at objectives carry 0 damage (creep.gd).
+var src_pos := Vector3.INF
 var trail := false        # round 5 (spec SIDE A 1b): Cinderbloom's lobbed ember leaves an ember trail (ability_fx dots)
 var _trail_k := 0
 var _mesh: MeshInstance3D
@@ -24,6 +29,7 @@ const STREAK_LEN := 1.6
 
 func setup(pos: Vector3, dir: Vector3, t: int, dmg: float, speed: float, col: Color, arc := false) -> void:
 	global_position = pos
+	src_pos = pos
 	team = t
 	damage = dmg
 	color = col
@@ -32,6 +38,8 @@ func setup(pos: Vector3, dir: Vector3, t: int, dmg: float, speed: float, col: Co
 	if arc:
 		vel += Vector3.UP * 6.0
 	_started = true
+	# round 10 SIDE A 1 item 5 (NET-READY rule 3): every projectile has a net_id from the moment it is set up
+	if NetIds.id_of(self) == 0: NetIds.register(self, "projectile")
 	_apply_color()
 	_orient_streak()
 
@@ -134,7 +142,10 @@ func _physics_process(delta: float) -> void:
 			return
 		if col and col.has_method("take_damage") and col.get("team") != team and damage > 0.0:
 			Juice.by_player = by_player
-			col.take_damage(damage, team, false, hit.position)
+			if col.has_method("hero_damage") and src_pos != Vector3.INF:
+				col.hero_damage(damage, team, src_pos, false, hit.position)
+			else:
+				col.take_damage(damage, team, false, hit.position)
 			Juice.by_player = false
 		_impact(hit.position)
 		return

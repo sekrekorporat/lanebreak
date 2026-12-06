@@ -1081,3 +1081,163 @@ func side09a(main: Node) -> Array:
 	Audio.play("no_such_sound_r9"); Audio.play_ui("no_such_sound_r9")
 	out.append(["unknown sound names are silent no-ops (play_at -> %s)" % str(not ok_unknown), ok_unknown])
 	return out
+
+# ---------------- round 10 SIDE A 1 ----------------
+# Spec 10 MAIN 2 acceptance cases A-E, played through the real fire paths: the player's gun (HeroCommand FIRE on its
+# own physics tick, the same _try_fire -> _fire -> deal_hit path a mouse click takes) and a bot hero's own _shoot()
+# projectile. Called from main._selftest_phase2 (side_a_merge.py) while `pr` is the attackers' target Keystone in
+# phase 2 and every hero is frozen. Everything touched is put back.
+func _aim_cmd(pl: Node, target: Vector3) -> HeroCommand:
+	var c := HeroCommand.new()
+	var from: Vector3 = pl.cam.global_position
+	var d := target - from
+	c.yaw = atan2(-d.x, -d.z)
+	c.pitch = atan2(d.y, Vector2(d.x, d.z).length())
+	return c
+
+func _gun_once(main: Node, pl: Node, pr: Node, at: Vector3) -> float:
+	var tree: SceneTree = main.get_tree()
+	pl.global_position = at
+	pl.velocity = Vector3.ZERO
+	var aim: Vector3 = pr.global_position + Vector3(0, 2.0, 0)
+	for i in 6:   # land, and let the camera take the look
+		pl.apply_command(_aim_cmd(pl, aim))
+		await tree.physics_frame
+	pl.global_position = at
+	pl.ammo = pl.gun_mag; pl._reloading = false; pl._reload_t = 0.0; pl._fire_cd = 0.0
+	pl._burst = 0; pl._capacitor_t = 0.0; pl._sliding = false; pl.alive = true
+	var c := _aim_cmd(pl, aim)
+	c.press(HeroCommand.FIRE)
+	var hp0: float = pr.hp
+	pl.apply_command(c)
+	await tree.physics_frame
+	var nf := HeroCommand.new(); nf.yaw = c.yaw; nf.pitch = c.pitch
+	pl.apply_command(nf)   # release FIRE: exactly one shot
+	await tree.physics_frame
+	return hp0 - pr.hp
+
+func ring_cases(main: Node, pr: Node) -> Array:
+	var out: Array = []
+	var tree: SceneTree = main.get_tree()
+	var pl: Node = main.player
+	var away := signf(pr.global_position.z)       # +1: the Keystone is at +z, attackers come from -z
+	var kp: Vector3 = pr.global_position
+	var heroes: Array = main.all_heroes()
+	var saved: Array = []
+	for h in heroes: saved.append([h, h.global_position, h.alive, h.process_mode])
+	var hp_save: float = pr.hp
+	var mt_save: float = main.match_time
+	var gd_save: float = pl.gun_damage
+	var bot_save: bool = pl.bot_mode
+	var cap_save: float = pl._capacitor_t
+	pl.bot_mode = false
+	pl.process_mode = Node.PROCESS_MODE_INHERIT
+	pl.gun_damage = 100.0
+	pr.hp = pr.max_hp * 0.35
+	pr._invuln_until = -1.0
+	main.match_time = pr.phase2_at + Tower.CRACK_INVULN + 1.0
+	var reds: Array = heroes.filter(func(h): return h.team != pl.team and h != pl)
+	var blues: Array = heroes.filter(func(h): return h.team == pl.team and h != pl)
+	for h in heroes:
+		if h != pl: h.global_position = Vector3(kp.x + 60.0, 0, kp.z - away * 30.0)
+	var full: float = 100.0 * pr.hero_mult()
+	var inside := kp + Vector3(0, 0.5, -away * 5.0)
+	var outside := kp + Vector3(0, 0.5, -away * 15.0)
+	# A: shooter 5 m inside, team mate 20 m outside, 0 defenders -> full
+	blues[0].global_position = kp + Vector3(16.0, 0, -away * 12.0)
+	var a: float = await _gun_once(main, pl, pr, inside)
+	# B: shooter 15 m outside, team mate inside -> 0
+	blues[0].global_position = kp + Vector3(5.0, 0, -away * 3.0)
+	var b: float = await _gun_once(main, pl, pr, outside)
+	blues[0].global_position = kp + Vector3(16.0, 0, -away * 12.0)
+	# C: shooter inside, 1 defender in the ring (behind the Keystone, off the line of fire) -> x0.5
+	reds[0].alive = true; reds[0].global_position = kp + Vector3(-4.0, 0, away * 4.0)
+	var c: float = await _gun_once(main, pl, pr, inside)
+	# D: shooter inside, 2 defenders -> 0, and x0.25 after the fray when MAIN 2 item 4 is in (KS_FRAY_AFTER)
+	reds[1].alive = true; reds[1].global_position = kp + Vector3(4.0, 0, away * 4.0)
+	var d: float = await _gun_once(main, pl, pr, inside)
+	var consts: Dictionary = pr.get_script().get_script_constant_map()
+	var fray_in: bool = consts.has("KS_FRAY_AFTER")
+	var d_fray := -1.0
+	if fray_in:
+		main.match_time = pr.phase2_at + float(consts["KS_FRAY_AFTER"]) + 1.0
+		await tree.physics_frame
+		d_fray = await _gun_once(main, pl, pr, inside)
+		main.match_time = pr.phase2_at + Tower.CRACK_INVULN + 1.0
+		if pr.get("_frayed") != null: pr.set("_frayed", false)
+	reds[0].global_position = Vector3(kp.x + 60.0, 0, kp.z - away * 30.0)
+	reds[1].global_position = Vector3(kp.x + 60.0, 0, kp.z - away * 30.0)
+	pl.global_position = kp + Vector3(30.0, 0.5, -away * 25.0)
+	# E: a bot hero's own shot fired from 5 m inside; the bot steps out to 20 m before it lands -> full
+	var sb = blues[0]
+	sb.global_position = kp + Vector3(0, 0, -away * 5.0)
+	sb._capacitor_t = 0.0
+	var e_hp0: float = pr.hp
+	var pdmg: float = sb.atk_dmg * (1.0 + sb.gun_pct)
+	sb._shoot(pr)
+	sb.global_position = kp + Vector3(0, 0, -away * 20.0)
+	for i in 30: await tree.physics_frame
+	var e: float = e_hp0 - pr.hp
+	var e_full: float = pdmg * pr.hero_mult()
+	# put everything back
+	for s in saved:
+		s[0].global_position = s[1]; s[0].alive = s[2]; s[0].process_mode = s[3]
+	pl.gun_damage = gd_save; pl.bot_mode = bot_save; pl._capacitor_t = cap_save
+	pr.hp = hp_save
+	main.match_time = mt_save
+	var near := func(x: float, want: float) -> bool: return absf(x - want) <= maxf(0.5, want * 0.01)
+	out.append(["ring A (player's gun, real FIRE command): shooter 5 m inside, team mate 20 m outside, 0 defenders -> %.1f (full %.1f)" % [a, full], near.call(a, full)])
+	out.append(["ring B (player's gun): shooter 15 m outside, team mate inside -> %.1f (want 0)" % b, near.call(b, 0.0)])
+	out.append(["ring C (player's gun): shooter inside, 1 defender -> %.1f (want %.1f)" % [c, full * 0.5], near.call(c, full * 0.5)])
+	if fray_in:
+		out.append(["ring D (player's gun): shooter inside, 2 defenders -> %.1f (want 0); after the fray -> %.1f (want %.1f)" % [d, d_fray, full * 0.25], near.call(d, 0.0) and near.call(d_fray, full * 0.25)])
+	else:
+		out.append(["ring D (player's gun): shooter inside, 2 defenders -> %.1f (want 0); fray: KS_FRAY_AFTER not in tower.gd yet (MAIN 2 item 4)" % d, near.call(d, 0.0)])
+	out.append(["ring E (bot hero's own _shoot projectile): fired 5 m inside, shooter at 20 m when it lands -> %.1f (full %.1f)" % [e, e_full], e_full > 0.0 and near.call(e, e_full)])
+	return out
+
+# Idol buffs survive the shop (QA 9 S2): one idol of each kind through Breakable.give_idol (the claim path), then a
+# purchase and a sale; weapon / health / arcane / move speed equal before and after both.
+func side10a(main: Node) -> Array:
+	var out: Array = []
+	var pl: Node = main.player
+	var keep_items: Array = pl.items_owned.duplicate()
+	var keep_shards: int = pl.shards
+	var keep_meta: Dictionary = pl.get_meta("idol_buffs", {}).duplicate()
+	var keep_hp: float = pl.hp
+	pl.items_owned.clear()
+	pl.set_meta("idol_buffs", {})
+	pl.apply_items()
+	for ik in ["weapon", "health", "arcane", "move", "weapon"]:
+		Breakable.give_idol(pl, ik, null)
+	var before := [pl.gun_damage, pl.max_hp, pl.arcane, pl.move_speed]
+	var item: Dictionary = {}
+	for it in Data.ITEMS:
+		if it.cost <= 2000 and not it.has("active"): item = it; break
+	pl.shards = 99999
+	var bought: bool = pl.buy_item(item)
+	var with_item := [pl.gun_damage, pl.max_hp, pl.arcane, pl.move_speed]
+	pl.sell_item(item)
+	var after := [pl.gun_damage, pl.max_hp, pl.arcane, pl.move_speed]
+	var same := true
+	for i in 4: same = same and is_equal_approx(float(before[i]), float(after[i]))
+	# with the item on, each idol stat is still above the plain item build (the buff is not dropped by the purchase)
+	pl.set_meta("idol_buffs", {})
+	if not pl.owns(item.id): pl.buy_item(item)
+	pl.apply_items()
+	var plain := [pl.gun_damage, pl.max_hp, pl.arcane, pl.move_speed]
+	var kept_with_item := true
+	for i in 4: kept_with_item = kept_with_item and float(with_item[i]) > float(plain[i]) + 0.0001
+	pl.sell_item(item)
+	# restore
+	pl.items_owned = keep_items
+	pl.set_meta("idol_buffs", keep_meta)
+	pl.apply_items()
+	pl.shards = keep_shards
+	pl.hp = keep_hp
+	out.append(["idol buffs after purchase and after sale (2 weapon, 1 health, 1 arcane, 1 move; item %s bought %s): before %s / after sale %s, idols kept with the item on %s" % [str(item.get("id", "?")), str(bought), _fmt4(before), _fmt4(after), str(kept_with_item)],
+		bought and same and kept_with_item])
+	return out
+
+func _fmt4(a: Array) -> String:
+	return "[%.2f, %.0f, %.2f, %.3f]" % [float(a[0]), float(a[1]), float(a[2]), float(a[3])]
